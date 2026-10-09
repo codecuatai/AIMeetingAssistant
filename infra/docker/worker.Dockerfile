@@ -1,0 +1,19 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+COPY services/worker/pyproject.toml /app/services/worker/pyproject.toml
+COPY services/worker/src /app/services/worker/src
+
+RUN pip install --upgrade pip \
+    && pip install /app/services/worker \
+    && useradd --create-home --uid 10001 appuser \
+    && chown -R appuser:appuser /app
+
+USER appuser
+
+CMD ["celery", "-A", "worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues=meeting-processing,llm-extraction"]

@@ -1,0 +1,88 @@
+"use client";
+
+import { CheckCircle2, AlertTriangle, Play, Sparkles } from "lucide-react";
+import type { MeetingOutput } from "@ai-meeting/contracts";
+
+interface SummaryViewProps {
+  output: MeetingOutput["executiveSummary8Groups"];
+  onSeekTo: (sourceId: string) => void;
+}
+
+export function SummaryView({ output, onSeekTo }: SummaryViewProps) {
+  const agreedDecision = output.finalDecisions[0];
+  const unresolvedIssue = output.unresolvedIssues[0];
+
+  return (
+    <section className="tab-view">
+      <div className="content-heading">
+        <div>
+          <span className="eyebrow">Nhìn nhanh toàn bộ cuộc họp</span>
+          <h2>Tóm tắt cuộc họp</h2>
+          <p>Những điều quan trọng được AI tổng hợp để bạn không phải nghe lại từ đầu.</p>
+        </div>
+      </div>
+
+      <article className="summary-hero">
+        <span className="eyebrow" style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+          <Sparkles size={12} color="var(--brand)" /> Tóm tắt điều hành
+        </span>
+        <h3>{output.overview}</h3>
+        <p>{output.lateJoinerBriefing}</p>
+      </article>
+
+      <section className="insight-section">
+        <div className="section-heading">
+          <h3>Chủ đề chính được thảo luận</h3>
+          <span>{output.technicalTopics.length} chủ đề</span>
+        </div>
+        <div className="topic-list">
+          {output.technicalTopics.map((topic) => (
+            <span className="topic-chip" key={topic}>
+              #{topic}
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <section className="summary-columns">
+        <div className="summary-note good">
+          <span>
+            <CheckCircle2 size={16} />
+          </span>
+          <div>
+            <strong>Điều đã thống nhất</strong>
+            <p>{agreedDecision?.statement ?? "Chưa có quyết định nào được chốt."}</p>
+            {agreedDecision?.sourceIds?.[0] && (
+              <button
+                type="button"
+                className="listen-button"
+                onClick={() => onSeekTo(agreedDecision.sourceIds[0])}
+              >
+                <Play size={11} /> Nghe đoạn liên quan
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="summary-note caution">
+          <span>
+            <AlertTriangle size={16} />
+          </span>
+          <div>
+            <strong>Điều còn bỏ ngỏ</strong>
+            <p>{unresolvedIssue?.statement ?? "Không có vấn đề tồn đọng."}</p>
+            {unresolvedIssue?.sourceIds?.[0] && (
+              <button
+                type="button"
+                className="listen-button"
+                onClick={() => onSeekTo(unresolvedIssue.sourceIds[0])}
+              >
+                <Play size={11} /> Nghe đoạn liên quan
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+    </section>
+  );
+}

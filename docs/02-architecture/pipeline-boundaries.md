@@ -1,0 +1,49 @@
+# Ranh giới pipeline
+
+Tài liệu này là bản đồ triển khai cho các stage xử lý. Ranh giới folder trước hết là ranh giới code; nó chỉ trở thành ranh giới deploy khi độ trễ queue, khả năng cô lập tài nguyên hoặc ownership của team thực sự cần.
+
+![Ranh giới 7 stage trong Pipeline và hướng tách Worker Service](../asset/pipeline-boundaries-and-scaling.png)
+
+```text
+media_ingestion
+  → audio_preprocessing
+  → speech_to_text
+  → speaker_diarization
+  → intelligence
+  → rag.indexing
+  → exports
+```
+
+## Phạm vi sở hữu của từng stage
+
+| Stage | Phụ trách | Input | Output | Tài nguyên chính |
+| --- | --- | --- | --- | --- |
+| `media_ingestion` | signature, kích thước và đăng ký asset | upload/object key | asset đã kiểm tra | API + storage |
+| `audio_preprocessing` | FFmpeg, resampling, echo, VAD, peak | media asset | audio đã normalize | CPU |
+| `speech_to_text` | ASR streaming/batch và năm filter | audio đã normalize | transcript segment | CPU/GPU/API |
+| `speaker_diarization` | turn, overlap alignment, voice sample | audio + segment | segment đã gán nhãn | GPU |
+| `intelligence` | alias và chuẩn bị input cho agent | transcript đã gán nhãn | proposal JSON | CPU |
+| `rag.indexing` | chunking và embedding | transcript đã verify | vector chunk | CPU/GPU/API |
+| `exports` | Markdown, JSON và PDF | meeting đã confirm | export asset | CPU |
+
+## Ranh giới bắt buộc
+
+- Các stage giao tiếp qua typed model và durable checkpoint, không truy cập trực tiếp database table của stage khác.
+- Provider SDK chỉ được import từ adapter trong `providers/`.
+- Agent trả về proposal. API/domain intelligence module quyết định output có hợp lệ và được publish hay không.
+- Code frontend không bao giờ gọi trực tiếp model provider.
+- Worker retry phải an toàn với `(meeting_id, pipeline_revision, stage)`.
+
+## Hướng tách service về sau
+
+Bản deploy đầu tiên có thể chạy tất cả stage trong một worker image với các queue khác nhau. Về sau, các nhóm sau là ứng viên an toàn để tách:
+
+```text
+media-worker        ← media_ingestion + audio_preprocessing
+speech-worker       ← speech_to_text + speaker_diarization
+intelligence-worker ← agents + intelligence
+rag-worker          ← rag.indexing + retrieval
+export-worker       ← exports
+```
+
+API contract và event envelope vẫn phải ổn định trong quá trình tách.

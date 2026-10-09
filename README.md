@@ -1,0 +1,134 @@
+# AI Meeting Assistant
+
+> Baseline kỹ thuật và MVP chạy local cho trợ lý họp tiếng Việt dựa trên bằng chứng.
+
+**Trạng thái dự án:** đang phát triển. Repository phù hợp cho phát triển local và review kiến trúc; chưa phải là một hệ thống AI production hoàn chỉnh.
+
+Đây là monorepo baseline theo định hướng production cho trợ lý họp kỹ thuật tiếng Việt, hỗ trợ thu âm realtime, audit sau cuộc họp ở chế độ offline, biên bản dựa trên bằng chứng và quy trình human-in-the-loop.
+
+Repository chuyển `AI_Meeting_Assistant_PRD_Hop_Nhat_v3.docx` thành một baseline kỹ thuật có thể chạy được. Sản phẩm bắt đầu dưới dạng modular monolith kết hợp boundary worker bất đồng bộ. Cách này giúp một team nhỏ vận hành được bản phát hành đầu tiên, đồng thời giữ các ranh giới rõ ràng để tách service về sau.
+
+Điểm cần phân biệt được ghi rõ trong toàn bộ repository: interface và bộ xử lý deterministic được triển khai trước, còn provider AI bên ngoài và hạ tầng production được bổ sung phía sau các adapter. README này không coi provider đã kết nối chỉ vì port tương ứng đã tồn tại.
+
+## Định hướng sản phẩm
+
+- Nhận bản ghi từ microphone và system audio trên trình duyệt, hoặc media upload offline tối đa 200 MB.
+- Tạo transcript tiếng Việt cho lời nói IT code-switching, có speaker diarization và voice sample tạm thời để con người gán nhãn.
+- Tạo biên bản, quyết định và Agile action item theo hướng thận trọng.
+- Bắt buộc mỗi item được tạo phải trỏ tới source alias như `[s2]` và loại claim không có bằng chứng trước khi đưa lên UI.
+- Tách quyết định chưa chốt khỏi quyết định FINAL và hiển thị rõ công việc chưa được giao.
+- Cho phép mọi evidence reference seek tới audio player và highlight utterance gốc.
+
+## Những gì đã chạy được
+
+| Khả năng | Trạng thái |
+| --- | --- |
+| Khung workspace họp bằng Next.js | đã triển khai |
+| Health endpoint bằng FastAPI | đã triển khai |
+| Luồng create/process/get-summary cho meeting | đã triển khai với in-memory repository |
+| Kiểm tra evidence và hydrate timestamp | đã triển khai và test bằng JSON Schema |
+| Folder pipeline worker và provider port | đã triển khai dưới dạng boundary |
+| Audio upload thật, FFmpeg, ASR, diarization, LLM và RAG | chưa kết nối |
+| Authentication, tenant isolation và persistence bền vững | chưa kết nối |
+
+## Bản đồ repository
+
+```text
+apps/web/              lớp presentation bằng Next.js 15
+services/api/          HTTP boundary FastAPI, domain rule deterministic và realtime adapter theo kế hoạch
+services/worker/       orchestration Celery cho job media, ASR, diarization và extraction
+packages/contracts/    JSON Schema có version và contract type TypeScript
+infra/                 dependency local PostgreSQL/pgvector, Redis và S3-compatible storage
+docs/                  tài liệu product, kiến trúc, API, data, vận hành và research
+```
+
+## Bắt đầu nhanh
+
+Điều kiện cần: Node.js 22+, pnpm 9+, Python 3.12+ và Docker Desktop. FFmpeg và GPU chỉ cần khi triển khai media/model adapter thật.
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build
+```
+
+Sau khi Compose báo các container `healthy`/`Up`, mở web app tại `http://localhost:3000`, API tại `http://localhost:8000/docs` và S3-compatible storage tại `http://localhost:4566`.
+
+Nếu cần hot reload khi phát triển frontend, dùng chế độ native thay cho service `web` trong Compose:
+
+```powershell
+pnpm install
+pnpm dev:web
+```
+
+Trong trường hợp đó, dừng riêng container web bằng `docker compose stop web`; API, worker và infrastructure vẫn có thể chạy bằng Docker.
+
+Nếu cần chạy API native để debug, vẫn chạy từ thư mục gốc repository trong terminal thứ hai:
+
+```powershell
+python -m venv services/api/.venv
+.\services\api\.venv\Scripts\Activate.ps1
+python -m pip install -e "services/api[dev]"
+python -m uvicorn app.main:app --app-dir services/api/src --reload --port 8000
+```
+
+API cung cấp `/api/health/live`, `/api/health/ready` và `/docs`. Web app chạy tại `http://localhost:3000`.
+
+Lệnh `docker compose up -d --build` khởi động toàn bộ local stack gồm web, API, Celery worker, PostgreSQL/pgvector, Redis và LocalStack S3-compatible. LocalStack được dùng thay cho MinIO trong môi trường phát triển vì image MinIO không còn pull ổn định từ registry Docker Hub hiện tại; adapter production vẫn giữ chuẩn S3/MinIO-compatible.
+
+### Route UI demo
+
+Frontend hiện dùng mock repository có type để review trực quan luồng sản phẩm trước khi kết nối persistence/API đầy đủ:
+
+```text
+http://localhost:3000/meetings
+http://localhost:3000/meetings/new
+http://localhost:3000/meetings/mtg_sprint14_auth_hotfix
+```
+
+Demo bao gồm trang tổng quan, form tạo cuộc họp, danh sách cuộc họp đã lưu, tìm kiếm bản ghi, nghe lại theo từng đoạn, thanh phát ghi âm, tóm tắt, quyết định, việc cần làm và mục hỏi đáp. Dữ liệu demo nằm tại `apps/web/src/mocks/fixtures/` và được truy cập qua repository interface thay vì gọi trực tiếp từ UI component.
+
+Đọc [docs/00-getting-started.md](docs/00-getting-started.md) để xem đầy đủ quy trình onboarding và hướng xử lý lỗi.
+
+### Chạy local vertical slice đã triển khai
+
+Slice có thể chạy đầu tiên sử dụng in-memory repository và candidate input deterministic. Slice này dùng để kiểm tra contract và domain; không giả định rằng ASR hoặc LLM provider thật đang chạy.
+
+```powershell
+$env:PYTHONPATH = "services/api/src;services/worker/src"
+python -m pytest services/api/tests services/worker/tests -q
+```
+
+Khi API đang chạy, tạo và xử lý meeting qua:
+
+```text
+POST /api/v1/meetings
+POST /api/v1/meetings/{meetingId}/process
+GET  /api/v1/meetings/{meetingId}/summary
+```
+
+Request fixture có thể tái sử dụng là [sprint14_process.json](services/api/tests/fixtures/sprint14_process.json). API chỉ trả về decision/action item đã được kiểm tra evidence và đặt candidate bị từ chối vào `rejectedItems`.
+
+## Quy tắc kỹ thuật
+
+1. Nguồn sự thật chuẩn cho meeting output được tạo ra là contract có version tại `packages/contracts/json/meeting-output.schema.json`.
+2. Không bao giờ tin trực tiếp output của LLM. Output phải qua kiểm tra evidence, đối chiếu quote và hydrate timestamp từ backend.
+3. Gợi ý AI giữ ở trạng thái `PROPOSED` cho tới khi con người xác nhận. Không tự động tạo ticket bên ngoài.
+4. Audio gốc và voice sample là private asset có retention policy rõ ràng; speaker embedding không bao giờ được lưu như cơ sở dữ liệu identity toàn cục.
+5. Code realtime nhạy với latency và phải tách khỏi batch job nặng. Tác vụ nặng thuộc worker queue.
+6. Mọi feature production phải có unit, integration và acceptance coverage liên kết với requirement hoặc business rule ID.
+
+## Tài liệu
+
+Bắt đầu với [docs/00-getting-started.md](docs/00-getting-started.md) để chạy dự án, sau đó dùng [docs/README.md](docs/README.md) để chọn tài liệu kỹ thuật phù hợp với vai trò. Chỉ mục tài liệu ánh xạ đủ 14 phần của Master PRD được cung cấp vào các tài liệu trong repository và chỉ rõ artifact nào là nguồn chuẩn cho từng concern.
+
+## Đóng góp và vệ sinh dự án
+
+Đọc [CONTRIBUTING.md](CONTRIBUTING.md) trước khi tạo thay đổi. Không commit `.env`, credential, bản ghi của khách hàng, voice sample hoặc transcript gốc. Mọi thay đổi hành vi phải cập nhật test, contract và tài liệu phụ trách.
+
+## Trạng thái baseline hiện tại
+
+Repository hiện có local MVP slice có thể chạy cùng các boundary theo hướng production: meeting lifecycle của API, stage của worker pipeline, agent/provider port, primitive media/ASR/RAG deterministic, event contract và test. Đây vẫn chưa phải sản phẩm AI hoàn chỉnh. External model provider, FFmpeg execution thật, repository bền vững, authentication và public realtime route được cố ý đặt phía sau adapter cho tới khi credential, model version, consent policy và evaluation dataset được phê duyệt. Xem [technology-stack.md](docs/02-architecture/technology-stack.md) để đọc ma trận triển khai.
+
+## License
+
+Repository hiện chưa chọn license open source. Trước khi công khai hoặc nhận đóng góp bên ngoài, chủ dự án phải thêm license và quy định chính sách cho PRD nguồn, dataset, bản ghi và credential của model/provider.

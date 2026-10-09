@@ -1,0 +1,64 @@
+{
+  "utterances": [
+    {
+      "sourceId": "s2",
+      "startTime": 16,
+      "endTime": 42,
+      "speakerLabel": "Duy",
+      "text": "Hải nhận task refactor API refresh token trước 17h."
+    },
+    {
+      "sourceId": "s3",
+      "startTime": 43,
+      "endTime": 58,
+      "speakerLabel": "Hải",
+      "text": "Em cam kết hoàn thành trước 17h."
+    },
+    {
+      "sourceId": "s7",
+      "startTime": 135,
+      "endTime": 158,
+      "speakerLabel": "Trọng",
+      "text": "bắt buộc phải viết một kịch bản k6 stress-test đạt 5.000 CCU, chưa biết giao cho ai."
+    }
+  ],
+  "overview": "Nhóm rà soát tiến độ Sprint 14 và thống nhất xử lý hotfix xác thực.",
+  "technicalTopics": ["refresh token API", "k6 stress-test"],
+  "finalDecisions": [
+    {
+      "decisionId": "DEC-01",
+      "status": "FINAL",
+      "statement": "Ưu tiên refactor API refresh token trong Sprint 14.",
+      "rationale": "Đây là hạng mục hotfix có tác động trực tiếp đến xác thực.",
+      "sourceIds": ["s2"],
+      "exactQuote": "Hải nhận task refactor API refresh token trước 17h."
+    }
+  ],
+  "tentativeDecisions": [],
+  "unresolvedIssues": [],
+  "actionItems": [
+    {
+      "taskId": "ACT-01",
+      "taskDescription": "Refactor API refresh token",
+      "assignee": "Hải",
+      "priority": "HIGH",
+      "category": "HOTFIX",
+      "deadlineIso": "2026-10-08T17:00:00+07:00",
+      "status": "PROPOSED_BY_AI",
+      "sourceIds": ["s2", "s3"],
+      "exactQuote": "Hải nhận task refactor API refresh token trước 17h."
+    },
+    {
+      "taskId": "ACT-02",
+      "taskDescription": "Write a k6 stress-test script for 5,000 CCU",
+      "assignee": null,
+      "priority": "HIGH",
+      "category": "TESTING",
+      "deadlineIso": "2026-10-31T23:59:59+07:00",
+      "status": "PROPOSED_BY_AI",
+      "sourceIds": ["s7"],
+      "exactQuote": "bắt buộc phải viết một kịch bản k6 stress-test đạt 5.000 CCU, chưa biết giao cho ai."
+    }
+  ],
+  "lateJoinerBriefing": "Nhóm đã chốt ưu tiên hotfix refresh token; k6 stress-test vẫn chưa có người nhận."
+}
