@@ -14,6 +14,7 @@ from worker.infrastructure.storage import MemoryObjectStore
 from worker.pipelines.audio_preprocessing.vad import detect_voice_spans
 from worker.pipelines.exports.renderers import render_json, render_markdown, render_pdf
 from worker.pipelines.rag.indexing.service import RagIndexer
+from worker.pipelines.speech_to_text.models import TranscriptSegment
 from worker.pipelines.runner import PipelineRunner
 from worker.core.config import WorkerSettings
 from worker.providers.asr.sidecar import SidecarAsrProvider
@@ -83,7 +84,22 @@ def test_cloud_asr_splits_large_wav_without_running_a_local_model() -> None:
     provider.max_file_bytes = 1_000
     chunks = provider._chunks(_wav_with_voice())
     assert len(chunks) > 1
-    assert sum(item[2] for item in chunks) == 1.0
+    assert chunks[1][0] < chunks[0][0] + chunks[0][2]
+    assert sum(item[2] for item in chunks) > 1.0
+
+
+def test_cloud_asr_merges_duplicate_segments_from_chunk_overlap() -> None:
+    merged = OpenAICompatibleAsrProvider._merge_segments(
+        [
+            TranscriptSegment("s1", 0.0, 2.0, "Hello from the meeting", 0.9),
+            TranscriptSegment("s1", 1.5, 2.5, "Hello from the meeting", 0.8),
+            TranscriptSegment("s1", 3.0, 4.0, "Next sentence", 0.9),
+        ]
+    )
+    assert [segment.source_id for segment in merged] == ["s1", "s2"]
+    assert [segment.text for segment in merged] == ["Hello from the meeting", "Next sentence"]
+    assert merged[0].start_time == 0.0
+    assert merged[0].end_time == 2.5
 
 
 def test_grounding_verifier_rejects_unsupported_claim() -> None:
@@ -171,8 +187,11 @@ def test_pipeline_runner_executes_all_stages_with_offline_adapters() -> None:
     )
 
     class _PassthroughNormalizer:
+        def process_stage(self, payload: bytes, filename: str, stage: str) -> tuple[bytes, str]:
+            return _wav_with_voice(), "sha256"
+
         def normalize(self, payload: bytes, filename: str) -> tuple[bytes, str]:
-            return payload, "sha256"
+            return _wav_with_voice(), "sha256"
 
     runner.normalizer = _PassthroughNormalizer()
     result = runner.run(meeting_id)
@@ -183,6 +202,40 @@ def test_pipeline_runner_executes_all_stages_with_offline_adapters() -> None:
     assert meetings.summary["executiveSummary8Groups"]["finalDecisions"]
     assert [asset["kind"] for asset in meetings.assets_by_meeting[meeting_id]] == [
         "ORIGINAL_MEDIA",
+        "ECHO_REDUCED_AUDIO",
+        "NOISE_REDUCED_AUDIO",
+        "VOICE_ACTIVITY_AUDIO",
+        "NORMALIZED_AUDIO",
+        "PEAKS",
+    ]
+
+
+def test_video_media_adds_audio_extraction_artifact() -> None:
+    meeting_id = str(uuid4())
+    original_key = f"meetings/{meeting_id}/original/video.mp4"
+    store = MemoryObjectStore()
+    store.put(original_key, b"\x00\x00\x00\x00ftyp" + b"\x00" * 32, content_type="video/mp4")
+    meetings = _FakeMeetingStore(meeting_id, {"assetId": str(uuid4()), "kind": "ORIGINAL_MEDIA", "objectKey": original_key})
+    runner = PipelineRunner(
+        settings=WorkerSettings(object_storage_backend="memory", state_backend="memory", asr_provider="sidecar"),
+        store=store,
+        state=MemoryPipelineStateStore(),
+        meetings=meetings,
+    )
+
+    class _PassthroughNormalizer:
+        def process_stage(self, payload: bytes, filename: str, stage: str) -> tuple[bytes, str]:
+            return _wav_with_voice(), "sha256"
+
+        def normalize(self, payload: bytes, filename: str) -> tuple[bytes, str]:
+            return _wav_with_voice(), "sha256"
+
+    runner.normalizer = _PassthroughNormalizer()
+    result = runner.run_media(meeting_id)
+
+    assert result["media"]["mediaKind"] == "VIDEO"
+    assert [asset["kind"] for asset in meetings.assets_by_meeting[meeting_id]] == [
+        "ORIGINAL_MEDIA",
         "DECODED_AUDIO",
         "ECHO_REDUCED_AUDIO",
         "NOISE_REDUCED_AUDIO",
@@ -190,3 +243,37 @@ def test_pipeline_runner_executes_all_stages_with_offline_adapters() -> None:
         "NORMALIZED_AUDIO",
         "PEAKS",
     ]
+
+
+def test_pipeline_normalizes_noise_reduced_audio_not_vad_gated_audio() -> None:
+    meeting_id = str(uuid4())
+    original_key = f"meetings/{meeting_id}/original/audio.wav"
+    store = MemoryObjectStore()
+    store.put(original_key, b"original", content_type="audio/wav")
+    meetings = _FakeMeetingStore(meeting_id, {"assetId": str(uuid4()), "kind": "ORIGINAL_MEDIA", "objectKey": original_key})
+    runner = PipelineRunner(
+        settings=WorkerSettings(object_storage_backend="memory", state_backend="memory", asr_provider="sidecar"),
+        store=store,
+        state=MemoryPipelineStateStore(),
+        meetings=meetings,
+    )
+    normalize_input: tuple[bytes, str] | None = None
+
+    class _CapturingNormalizer:
+        def process_stage(self, payload: bytes, filename: str, stage: str) -> tuple[bytes, str]:
+            return stage.encode(), stage
+
+        def normalize(self, payload: bytes, filename: str) -> tuple[bytes, str]:
+            nonlocal normalize_input
+            normalize_input = (payload, filename)
+            return _wav_with_voice(), "sha256"
+
+    runner.normalizer = _CapturingNormalizer()
+    runner._preprocess(
+        meeting_id,
+        1,
+        meetings.assets(meeting_id, "ORIGINAL_MEDIA")[0],
+        {"mediaKind": "AUDIO"},
+    )
+
+    assert normalize_input == (b"NOISE_REDUCED_AUDIO", "noise-reduced.wav")

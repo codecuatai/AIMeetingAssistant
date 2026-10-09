@@ -20,6 +20,7 @@ export interface MeetingFixture {
   pipelineRevision: number;
   transcript: TranscriptUtterance[];
   output: MeetingOutput;
+  mediaKind?: "AUDIO" | "VIDEO";
   audioUrl?: string;
   assets?: Array<{
     kind: string;

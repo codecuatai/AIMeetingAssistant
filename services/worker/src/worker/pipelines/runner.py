@@ -232,8 +232,18 @@ class PipelineRunner:
     def _ingest(self, asset: dict[str, Any]) -> dict[str, Any]:
         payload = self.objects.get(asset["objectKey"])
         filename = str(asset["objectKey"]).rsplit("/", 1)[-1]
-        detected = detect_media_format(payload, filename, max_bytes=self.settings.media_max_bytes)
-        return {"objectKey": asset["objectKey"], "format": detected.detected_format, "byteSize": detected.byte_size}
+        detected = detect_media_format(
+            payload,
+            filename,
+            max_bytes=self.settings.media_max_bytes,
+            content_type=str(asset.get("contentType") or ""),
+        )
+        return {
+            "objectKey": asset["objectKey"],
+            "format": detected.detected_format,
+            "mediaKind": detected.media_kind.value,
+            "byteSize": detected.byte_size,
+        }
 
     def _preprocess(self, meeting_id: str, revision: int, original: dict[str, Any], media: dict[str, Any]) -> dict[str, Any]:
         payload = self.objects.get(original["objectKey"])
@@ -253,32 +263,44 @@ class PipelineRunner:
 
         current_payload = payload
         current_filename = filename
-        for stage, slug, label, description in (
+        # Keep ASR on the denoised signal. The VAD artifact is intentionally
+        # still produced for inspection and diagnostics, but an aggressive gate
+        # can remove quiet syllables and hurt transcription.
+        asr_payload = current_payload
+        asr_filename = current_filename
+        stage_specs: list[tuple[str, str, str, str]] = []
+        if media.get("mediaKind") == "VIDEO":
+            stage_specs.append(
+                (
+                    "DECODED_AUDIO",
+                    "decoded",
+                    "Tách audio khỏi video",
+                    "Tách phần audio khỏi video và đưa về PCM mono để xử lý ổn định.",
+                )
+            )
+        stage_specs.extend(
             (
-                "DECODED_AUDIO",
-                "decoded",
-                "Giải mã & đưa về PCM",
-                "Tách phần audio khỏi video và đưa về PCM mono để xử lý ổn định.",
-            ),
-            (
-                "ECHO_REDUCED_AUDIO",
-                "echo-reduced",
-                "Giảm vọng & âm phòng",
-                "Lọc dải trầm/cao gây ù vọng và nén động học để giọng nói rõ hơn.",
-            ),
-            (
-                "NOISE_REDUCED_AUDIO",
-                "noise-reduced",
-                "Khử nhiễu nền",
-                "Giảm nhiễu nền liên tục bằng bộ lọc phổ của FFmpeg.",
-            ),
-            (
-                "VOICE_ACTIVITY_AUDIO",
-                "voice-gated",
-                "Lọc khoảng lặng & VAD",
-                "Giảm mức các khoảng không có tiếng nói nhưng vẫn giữ nguyên timeline audio.",
-            ),
-        ):
+                (
+                    "ECHO_REDUCED_AUDIO",
+                    "echo-reduced",
+                    "Giảm vọng & âm phòng",
+                    "Lọc dải trầm/cao gây ù vọng và nén động học để giọng nói rõ hơn.",
+                ),
+                (
+                    "NOISE_REDUCED_AUDIO",
+                    "noise-reduced",
+                    "Khử nhiễu nền",
+                    "Giảm nhiễu nền liên tục bằng bộ lọc phổ của FFmpeg.",
+                ),
+                (
+                    "VOICE_ACTIVITY_AUDIO",
+                    "voice-gated",
+                    "Lọc khoảng lặng & VAD",
+                    "Giảm mức các khoảng không có tiếng nói nhưng vẫn giữ nguyên timeline audio.",
+                ),
+            )
+        )
+        for stage, slug, label, description in stage_specs:
             process_stage = getattr(self.normalizer, "process_stage", None)
             if callable(process_stage):
                 current_payload, sha256 = process_stage(current_payload, current_filename, stage)
@@ -299,8 +321,11 @@ class PipelineRunner:
             self.meetings.save_asset(meeting_id, asset)
             audio_stages.append({**asset, "label": label, "description": description})
             current_filename = f"{slug}.wav"
+            if stage == "NOISE_REDUCED_AUDIO":
+                asr_payload = current_payload
+                asr_filename = current_filename
 
-        normalized_payload, sha256 = self.normalizer.normalize(current_payload, current_filename)
+        normalized_payload, sha256 = self.normalizer.normalize(asr_payload, asr_filename)
         asset_id = str(uuid5(NAMESPACE_URL, f"{meeting_id}:{revision}:normalized"))
         normalized_key = f"meetings/{meeting_id}/audio-stages/{asset_id}-normalized.wav"
         self.objects.put(normalized_key, normalized_payload, content_type="audio/wav")
@@ -329,6 +354,7 @@ class PipelineRunner:
             "byteSize": len(normalized_payload),
             "voiceSpans": len(detect_voice_spans(normalized_payload)),
             "audioStages": audio_stages,
+            "asrSourceKind": "NOISE_REDUCED_AUDIO",
         }
 
     def _transcribe(self, meeting_id: str, normalized: dict[str, Any]) -> dict[str, Any]:

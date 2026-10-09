@@ -147,7 +147,17 @@ export function LiveRecordingPanel({
           throw new Error("Không nhận được âm thanh. Hãy chọn đúng tab cuộc họp và bật “Chia sẻ âm thanh”.");
         }
       }
-      microphoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      microphoneStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          // Let the browser clean the microphone signal before it is mixed with
+          // the shared meeting/tab audio. This is the only point where the
+          // browser still has access to the microphone input independently.
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
 
       let recorderStream = microphoneStream;
       if (meetingAudioStream) {

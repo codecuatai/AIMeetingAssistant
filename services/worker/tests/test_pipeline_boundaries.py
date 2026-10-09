@@ -23,6 +23,15 @@ def test_media_validator_accepts_browser_recording_webm_signature() -> None:
     assert result.detected_format == "webm"
 
 
+def test_media_validator_uses_webm_content_type_to_detect_video() -> None:
+    result = detect_media_format(
+        b"\x1a\x45\xdf\xa3" + b"\x00" * 20,
+        "meeting.webm",
+        content_type="video/webm",
+    )
+    assert result.media_kind == MediaKind.VIDEO
+
+
 def test_media_validator_rejects_extension_spoofing() -> None:
     try:
         detect_media_format(b"not-a-wav", "meeting.wav")

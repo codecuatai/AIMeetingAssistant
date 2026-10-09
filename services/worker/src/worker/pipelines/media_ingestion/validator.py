@@ -4,7 +4,13 @@ from .models import InvalidMedia, MediaKind, MediaValidationResult
 
 MAX_MEDIA_BYTES = 209_715_200
 
-def detect_media_format(data: bytes, filename: str, *, max_bytes: int = MAX_MEDIA_BYTES) -> MediaValidationResult:
+def detect_media_format(
+    data: bytes,
+    filename: str,
+    *,
+    max_bytes: int = MAX_MEDIA_BYTES,
+    content_type: str | None = None,
+) -> MediaValidationResult:
     if not data:
         raise InvalidMedia("media payload is empty")
     if len(data) > max_bytes:
@@ -16,7 +22,8 @@ def detect_media_format(data: bytes, filename: str, *, max_bytes: int = MAX_MEDI
     if extension == ".mp3" and (data[:3] == b"ID3" or data[:2] in {b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"}):
         return MediaValidationResult(MediaKind.AUDIO, "mp3", len(data))
     if extension == ".webm" and data[:4] == b"\x1a\x45\xdf\xa3":
-        return MediaValidationResult(MediaKind.AUDIO, "webm", len(data))
+        media_kind = MediaKind.VIDEO if content_type and content_type.startswith("video/") else MediaKind.AUDIO
+        return MediaValidationResult(media_kind, "webm", len(data))
     if extension == ".ogg" and data[:4] == b"OggS":
         return MediaValidationResult(MediaKind.AUDIO, "ogg", len(data))
     if extension in {".mp4", ".m4a"} and data[4:8] == b"ftyp":

@@ -1,7 +1,7 @@
 import type { MeetingFixture } from "../../features/meetings/model";
 import { AlertTriangle, Check, Clock, FileAudio, Users, CheckCircle2, Loader2, Play, Volume2 } from "lucide-react";
 
-const processingSteps = [
+const commonAudioSteps = [
   {
     number: "01",
     title: "Đã nhận tệp",
@@ -10,35 +10,36 @@ const processingSteps = [
   },
   {
     number: "02",
-    title: "Giải mã & đưa về PCM",
-    description: "Tách phần audio khỏi video và đưa về PCM mono để các bộ lọc xử lý ổn định.",
-    assetKind: "DECODED_AUDIO",
-  },
-  {
-    number: "03",
     title: "Giảm vọng & âm phòng",
     description: "Lọc dải âm gây ù vọng và nén động học để giọng nói rõ hơn.",
     assetKind: "ECHO_REDUCED_AUDIO",
   },
   {
-    number: "04",
+    number: "03",
     title: "Khử nhiễu nền",
     description: "Giảm nhiễu nền liên tục bằng bộ lọc phổ của FFmpeg.",
     assetKind: "NOISE_REDUCED_AUDIO",
   },
   {
-    number: "05",
+    number: "04",
     title: "Lọc khoảng lặng & VAD",
-    description: "Giảm mức các khoảng không có tiếng nói nhưng giữ nguyên timeline audio.",
+    description: "Tạo bản nghe tham khảo và mốc giọng nói; không dùng bản đã gate để làm mất các âm tiết nhỏ khi nhận dạng.",
     assetKind: "VOICE_ACTIVITY_AUDIO",
   },
   {
-    number: "06",
+    number: "05",
     title: "Chuẩn hóa audio cuối",
     description: "Chuẩn hóa thành mono 16 kHz PCM trước khi chuyển giọng nói thành văn bản.",
     assetKind: "NORMALIZED_AUDIO",
   },
 ];
+
+const videoExtractionStep = {
+  number: "02",
+  title: "Tách audio khỏi video",
+  description: "Tách phần audio khỏi video và đưa về PCM mono để các bộ lọc xử lý ổn định.",
+  assetKind: "DECODED_AUDIO",
+};
 
 export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFixture; duration: number }) {
   const minutes = Math.floor(duration / 60);
@@ -48,6 +49,10 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
   ).size;
   const assets = fixture.assets ?? [];
   const assetByKind = new Map(assets.map((asset) => [asset.kind, asset]));
+  const isVideo = fixture.mediaKind === "VIDEO";
+  const processingSteps = isVideo
+    ? [commonAudioSteps[0], videoExtractionStep, ...commonAudioSteps.slice(1)]
+    : commonAudioSteps;
   const ready = fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
   const failed = fixture.status === "FAILED";
   const completedSteps = processingSteps.filter((step) => assetByKind.has(step.assetKind)).length;
@@ -60,7 +65,9 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
         <div>
           <span className="eyebrow">Quy trình tự động</span>
           <h2>Quy trình xử lý âm thanh</h2>
-          <p>Nghe lại kết quả sau từng bước từ tệp ghi âm thô đến audio cuối cùng trước khi chuyển thành văn bản.</p>
+          <p>{isVideo
+            ? "Nghe lại kết quả từ video gốc sau từng bước tách và làm sạch audio trước khi chuyển thành văn bản."
+            : "Nghe lại kết quả từ audio đầu vào sau từng bước làm sạch trước khi chuyển thành văn bản."}</p>
         </div>
         <span className="ready-label">
           <i /> Đã hoàn tất {completedSteps}/{processingSteps.length} bước
@@ -77,7 +84,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
             {failed
               ? "Hãy kiểm tra lại tệp ghi âm hoặc thử xử lý lại cuộc họp."
               : ready
-              ? "Bạn có thể nghe từng kết quả để đánh giá hiệu quả của bộ lọc."
+              ? `Bạn có thể nghe từng kết quả ${isVideo ? "từ bước tách audio đến audio cuối cùng" : "từ audio gốc đến audio cuối cùng"}.`
               : "Trang sẽ tự động cập nhật và thêm bản nghe mới khi từng bước tiền xử lý hoàn thành."}
           </p>
         </div>

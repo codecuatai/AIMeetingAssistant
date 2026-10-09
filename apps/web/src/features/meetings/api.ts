@@ -35,6 +35,9 @@ export function toMeetingFixture(
 ): MeetingFixture {
   const output = (summary ?? emptyMeetingOutput(meeting)) as MeetingOutput;
   const original = assets.find((asset) => asset.kind === "ORIGINAL_MEDIA");
+  const mediaKind = original?.contentType.startsWith("video/") || original?.objectKey.toLowerCase().endsWith(".mp4")
+    ? "VIDEO"
+    : "AUDIO";
   return {
     id: meeting.meetingId,
     title: meeting.title,
@@ -44,6 +47,7 @@ export function toMeetingFixture(
     pipelineRevision: meeting.pipelineRevision,
     transcript: mapTranscript(transcript),
     output,
+    mediaKind,
     audioUrl: original?.downloadUrl ?? undefined,
     assets: assets.map((asset) => ({
       kind: asset.kind,
