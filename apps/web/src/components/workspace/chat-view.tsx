@@ -19,16 +19,15 @@ const initialMessages: ChatMessage[] = [
   {
     id: "m1",
     sender: "assistant",
-    text: "Chào bạn! Tôi là trợ lý AI của cuộc họp này. Bạn có thể hỏi tôi bất kỳ thông tin nào về nội dung, cam kết công việc, hoặc lý do đằng sau các quyết định.",
-    citations: ["s4", "s5"],
+    text: "Chào bạn! Hãy hỏi tôi về nội dung, quyết định hoặc việc cần làm trong cuộc họp này. Tôi sẽ trả lời dựa trên bản ghi hiện có.",
   },
 ];
 
 const quickQuestions = [
-  "Hôm nay cả nhóm đã thống nhất điều gì?",
+  "Cuộc họp đã thống nhất những điều gì?",
   "Việc nào đang chưa có người nhận?",
-  "Tại sao chưa chốt chuyển sang Kafka?",
-  "Hạn chót của task Auth rate limiting là khi nào?",
+  "Các rủi ro hoặc vấn đề còn bỏ ngỏ là gì?",
+  "Ai phụ trách các việc cần làm?",
 ];
 
 export function ChatView({ onSeekTo, meetingId }: ChatViewProps) {
@@ -56,7 +55,7 @@ export function ChatView({ onSeekTo, meetingId }: ChatViewProps) {
         id: `a-${Date.now()}`,
         sender: "assistant",
         text: response.answer,
-        citations: response.citations.flatMap((citation) => citation.sourceIds),
+        citations: [...new Set(response.citations.flatMap((citation) => citation.sourceIds))],
       }]);
     } catch (reason) {
       setMessages((prev) => [...prev, { id: `a-${Date.now()}`, sender: "assistant", text: reason instanceof Error ? reason.message : "Không thể hỏi đáp lúc này." }]);

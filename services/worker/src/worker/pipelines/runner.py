@@ -59,8 +59,8 @@ class PipelineRunner:
         self.initialize()
         meeting = self.meetings.meeting(meeting_id)
         revision = int(revision or meeting["revision"] or 1)
-        self.run_media(meeting_id, revision)
-        speech = self.run_speech(meeting_id, revision)
+        media = self.run_media(meeting_id, revision)
+        speech = self.run_speech(meeting_id, revision, normalized=media["normalized"])
         intelligence = self.run_intelligence(meeting_id, revision)
         rag = self.run_rag(meeting_id, revision)
         export = None
@@ -82,22 +82,31 @@ class PipelineRunner:
         self.initialize()
         original = self._original_asset(meeting_id)
         media = self._stage(meeting_id, revision, "MEDIA_INGESTION", lambda: self._ingest(original))
+        preprocessing_stage = "AUDIO_PREPROCESSING"
+        previous_preprocessing = self.state.get(meeting_id, revision, preprocessing_stage)
+        if previous_preprocessing and previous_preprocessing.status == "COMPLETED" and "audioStages" not in previous_preprocessing.output:
+            # Existing local databases may have a completed two-artifact version
+            # of this stage. Run the expanded artifact-producing version once
+            # without invalidating the old durable checkpoint.
+            preprocessing_stage = "AUDIO_PREPROCESSING_ARTIFACTS"
         normalized = self._stage(
             meeting_id,
             revision,
-            "AUDIO_PREPROCESSING",
+            preprocessing_stage,
             lambda: self._preprocess(meeting_id, revision, original, media),
             status="UPLOADING",
         )
         return {"media": media, "normalized": normalized}
 
-    def run_speech(self, meeting_id: str, revision: int = 1) -> dict[str, Any]:
+    def run_speech(self, meeting_id: str, revision: int = 1, *, normalized: dict[str, Any] | None = None) -> dict[str, Any]:
         self.initialize()
-        normalized_state = self.state.get(meeting_id, revision, "AUDIO_PREPROCESSING")
-        if normalized_state is None or normalized_state.status != "COMPLETED":
+        if normalized is None:
+            normalized = self._normalized_output(meeting_id, revision)
+        if normalized is None:
             self.run_media(meeting_id, revision)
-            normalized_state = self.state.get(meeting_id, revision, "AUDIO_PREPROCESSING")
-        normalized = normalized_state.output
+            normalized = self._normalized_output(meeting_id, revision)
+        if normalized is None:
+            raise RuntimeError("audio preprocessing did not produce a normalized asset")
         transcript = self._stage(
             meeting_id,
             revision,
@@ -113,6 +122,13 @@ class PipelineRunner:
             status="ALIGNING_SPEAKERS",
         )
         return {"transcript": transcript, "aligned": aligned}
+
+    def _normalized_output(self, meeting_id: str, revision: int) -> dict[str, Any] | None:
+        for stage in ("AUDIO_PREPROCESSING_ARTIFACTS", "AUDIO_PREPROCESSING"):
+            state = self.state.get(meeting_id, revision, stage)
+            if state and state.status == "COMPLETED":
+                return state.output
+        return None
 
     def run_intelligence(self, meeting_id: str, revision: int = 1) -> dict[str, Any]:
         self.initialize()
@@ -222,9 +238,71 @@ class PipelineRunner:
     def _preprocess(self, meeting_id: str, revision: int, original: dict[str, Any], media: dict[str, Any]) -> dict[str, Any]:
         payload = self.objects.get(original["objectKey"])
         filename = str(original["objectKey"]).rsplit("/", 1)[-1]
-        normalized_payload, sha256 = self.normalizer.normalize(payload, filename)
+        original_sha256 = str(original.get("sha256") or hashlib.sha256(payload).hexdigest())
+        audio_stages: list[dict[str, Any]] = [
+            {
+                "kind": "ORIGINAL_MEDIA",
+                "label": "Đã nhận tệp",
+                "description": "Tệp gốc được kiểm tra và lưu nguyên bản để đối chiếu.",
+                "objectKey": original["objectKey"],
+                "contentType": original.get("contentType", "application/octet-stream"),
+                "byteSize": int(original.get("byteSize", len(payload))),
+                "sha256": original_sha256,
+            }
+        ]
+
+        current_payload = payload
+        current_filename = filename
+        for stage, slug, label, description in (
+            (
+                "DECODED_AUDIO",
+                "decoded",
+                "Giải mã & đưa về PCM",
+                "Tách phần audio khỏi video và đưa về PCM mono để xử lý ổn định.",
+            ),
+            (
+                "ECHO_REDUCED_AUDIO",
+                "echo-reduced",
+                "Giảm vọng & âm phòng",
+                "Lọc dải trầm/cao gây ù vọng và nén động học để giọng nói rõ hơn.",
+            ),
+            (
+                "NOISE_REDUCED_AUDIO",
+                "noise-reduced",
+                "Khử nhiễu nền",
+                "Giảm nhiễu nền liên tục bằng bộ lọc phổ của FFmpeg.",
+            ),
+            (
+                "VOICE_ACTIVITY_AUDIO",
+                "voice-gated",
+                "Lọc khoảng lặng & VAD",
+                "Giảm mức các khoảng không có tiếng nói nhưng vẫn giữ nguyên timeline audio.",
+            ),
+        ):
+            process_stage = getattr(self.normalizer, "process_stage", None)
+            if callable(process_stage):
+                current_payload, sha256 = process_stage(current_payload, current_filename, stage)
+            else:
+                # Lightweight test doubles can keep the pipeline contract without ffmpeg.
+                sha256 = hashlib.sha256(current_payload).hexdigest()
+            asset_id = str(uuid5(NAMESPACE_URL, f"{meeting_id}:{revision}:{stage.lower()}"))
+            object_key = f"meetings/{meeting_id}/audio-stages/{asset_id}-{slug}.wav"
+            self.objects.put(object_key, current_payload, content_type="audio/wav")
+            asset = {
+                "assetId": asset_id,
+                "kind": stage,
+                "objectKey": object_key,
+                "contentType": "audio/wav",
+                "byteSize": len(current_payload),
+                "sha256": sha256,
+            }
+            self.meetings.save_asset(meeting_id, asset)
+            audio_stages.append({**asset, "label": label, "description": description})
+            current_filename = f"{slug}.wav"
+
+        normalized_payload, sha256 = self.normalizer.normalize(current_payload, current_filename)
         asset_id = str(uuid5(NAMESPACE_URL, f"{meeting_id}:{revision}:normalized"))
-        normalized_key = f"meetings/{meeting_id}/normalized/{asset_id}.wav"
+        normalized_key = f"meetings/{meeting_id}/audio-stages/{asset_id}-normalized.wav"
         self.objects.put(normalized_key, normalized_payload, content_type="audio/wav")
         peaks_payload = build_wav_peaks(normalized_payload)
         peaks_id = str(uuid5(NAMESPACE_URL, f"{meeting_id}:{revision}:peaks"))
@@ -237,9 +315,21 @@ class PipelineRunner:
             if self.objects.exists(sidecar_key):
                 self.objects.put(f"{normalized_key}.transcript.json", self.objects.get(sidecar_key), content_type="application/json")
                 break
-        self.meetings.save_asset(meeting_id, {"assetId": asset_id, "kind": "NORMALIZED_AUDIO", "objectKey": normalized_key, "contentType": "audio/wav", "byteSize": len(normalized_payload), "sha256": sha256})
+        normalized_asset = {"assetId": asset_id, "kind": "NORMALIZED_AUDIO", "objectKey": normalized_key, "contentType": "audio/wav", "byteSize": len(normalized_payload), "sha256": sha256}
+        self.meetings.save_asset(meeting_id, normalized_asset)
         self.meetings.save_asset(meeting_id, {"assetId": peaks_id, "kind": "PEAKS", "objectKey": peaks_key, "contentType": "application/json", "byteSize": len(peaks_payload), "sha256": hashlib.sha256(peaks_payload).hexdigest()})
-        return {"objectKey": normalized_key, "peaksKey": peaks_key, "byteSize": len(normalized_payload), "voiceSpans": len(detect_voice_spans(normalized_payload))}
+        audio_stages.append({
+            **normalized_asset,
+            "label": "Chuẩn hóa audio cuối",
+            "description": "Chuẩn hóa thành mono 16 kHz PCM để chuyển giọng nói thành văn bản.",
+        })
+        return {
+            "objectKey": normalized_key,
+            "peaksKey": peaks_key,
+            "byteSize": len(normalized_payload),
+            "voiceSpans": len(detect_voice_spans(normalized_payload)),
+            "audioStages": audio_stages,
+        }
 
     def _transcribe(self, meeting_id: str, normalized: dict[str, Any]) -> dict[str, Any]:
         segments = apply_filters(self.asr.transcribe(normalized["objectKey"], []))

@@ -26,8 +26,8 @@ export function SummaryView({ output, onSeekTo }: SummaryViewProps) {
         <span className="eyebrow" style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
           <Sparkles size={12} color="var(--brand)" /> Tóm tắt điều hành
         </span>
-        <h3>{output.overview}</h3>
-        <p>{output.lateJoinerBriefing}</p>
+        <h3>{output.overview || "Chưa có tóm tắt cho cuộc họp này."}</h3>
+        {output.lateJoinerBriefing && <p>{output.lateJoinerBriefing}</p>}
       </article>
 
       <section className="insight-section">
@@ -35,13 +35,13 @@ export function SummaryView({ output, onSeekTo }: SummaryViewProps) {
           <h3>Chủ đề chính được thảo luận</h3>
           <span>{output.technicalTopics.length} chủ đề</span>
         </div>
-        <div className="topic-list">
-          {output.technicalTopics.map((topic) => (
-            <span className="topic-chip" key={topic}>
-              #{topic}
-            </span>
-          ))}
-        </div>
+        {output.technicalTopics.length > 0 ? (
+          <div className="topic-list">
+            {output.technicalTopics.map((topic) => <span className="topic-chip" key={topic}>#{topic}</span>)}
+          </div>
+        ) : (
+          <div className="inline-empty">Chưa trích xuất được chủ đề chính từ bản ghi.</div>
+        )}
       </section>
 
       <section className="summary-columns">

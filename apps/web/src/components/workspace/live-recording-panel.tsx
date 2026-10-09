@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Mic, Monitor, Radio, Square } from "lucide-react";
 import { api } from "../../features/meetings/api";
+import type { TranscriptUtterance } from "../../features/meetings/model";
 import { connectMeetingStream, type MeetingStreamClient, type RealtimeEvent } from "../../lib/websocket-client";
 
 type RecordingPhase = "idle" | "recording" | "stopping" | "processing" | "complete";
@@ -31,14 +32,16 @@ export function LiveRecordingPanel({
   meetingId,
   meetingStatus,
   onRefresh,
+  onTranscriptUpdate,
 }: {
   meetingId: string;
   meetingStatus: string;
   onRefresh?: () => Promise<void>;
+  onTranscriptUpdate?: (segments: TranscriptUtterance[], isFinal: boolean) => void;
 }) {
   const [phase, setPhase] = useState<RecordingPhase>("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [liveTranscript, setLiveTranscript] = useState("");
+  const [liveSegmentCount, setLiveSegmentCount] = useState(0);
   const [error, setError] = useState("");
   const [captureMode, setCaptureMode] = useState<CaptureMode>("full");
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -72,9 +75,47 @@ export function LiveRecordingPanel({
 
   function handleLiveEvent(event: RealtimeEvent) {
     const eventType = String(event.eventType ?? event.type ?? "");
-    const payload = event.payload as { text?: string; message?: string } | undefined;
+    const payload = event.payload as {
+      text?: string;
+      message?: string;
+      durationSeconds?: number;
+      isFinal?: boolean;
+      segments?: Array<{
+        sourceId?: string;
+        startTime?: number;
+        endTime?: number;
+        speakerLabel?: string;
+        text?: string;
+      }>;
+    } | undefined;
     if (eventType === "transcript.partial" || eventType === "transcript.finalized") {
-      if (payload?.text) setLiveTranscript(payload.text);
+      const isFinal = eventType === "transcript.finalized" || payload?.isFinal === true;
+      const segments = (payload?.segments ?? [])
+        .filter((segment) => segment.text?.trim())
+        .map((segment, index) => ({
+          sourceId: segment.sourceId ?? `live-${index + 1}`,
+          startTime: Number(segment.startTime ?? 0),
+          endTime: Number(segment.endTime ?? payload?.durationSeconds ?? 0),
+          speakerLabel: segment.speakerLabel || "SPEAKER_01",
+          text: segment.text?.trim() ?? "",
+          isRetracted: false,
+          isLive: true,
+          isFinal,
+        }));
+      if (segments.length === 0 && payload?.text?.trim()) {
+        segments.push({
+          sourceId: "live-1",
+          startTime: 0,
+          endTime: Number(payload.durationSeconds ?? 0),
+          speakerLabel: "SPEAKER_01",
+          text: payload.text.trim(),
+          isRetracted: false,
+          isLive: true,
+          isFinal,
+        });
+      }
+      setLiveSegmentCount(segments.length);
+      onTranscriptUpdate?.(segments, isFinal);
     }
     if (eventType === "realtime.error") {
       setError(payload?.message ?? "Không thể chuyển giọng nói thành chữ trực tiếp.");
@@ -94,7 +135,8 @@ export function LiveRecordingPanel({
     let audioContext: AudioContext | undefined;
     try {
       setError("");
-      setLiveTranscript("");
+      setLiveSegmentCount(0);
+      onTranscriptUpdate?.([], false);
       if (captureMode === "full") {
         if (!navigator.mediaDevices.getDisplayMedia) {
           throw new Error("Trình duyệt này chưa hỗ trợ chia sẻ âm thanh từ tab hoặc cửa sổ.");
@@ -193,7 +235,7 @@ export function LiveRecordingPanel({
           });
       };
 
-      recorder.start(2500);
+      recorder.start(1500);
       recorderRef.current = recorder;
       setRecordingSeconds(0);
       setPhase("recording");
@@ -235,7 +277,7 @@ export function LiveRecordingPanel({
           <h3>{isRecording ? "Đang ghi âm cuộc họp" : "Sẵn sàng ghi âm"}</h3>
           <p>
             {isRecording
-              ? "Âm thanh đang được gửi theo từng đoạn. Văn bản sẽ xuất hiện bên dưới sau vài giây."
+              ? "Âm thanh đang được gửi liên tục. Văn bản sẽ xuất hiện ngay trong nội dung chính bên dưới."
               : captureMode === "full"
                 ? "Thu cả microphone của bạn và âm thanh từ tab/cửa sổ cuộc họp đã chia sẻ."
                 : "Chỉ thu microphone của bạn và xem bản ghi realtime ngay trong trang này."}
@@ -285,18 +327,13 @@ export function LiveRecordingPanel({
 
       {isRecording && (
         <div className="live-recording-progress" aria-live="polite">
-          <span className="live-dot" /> Đang streaming audio · cập nhật văn bản khoảng mỗi 5 giây
+          <span className="live-dot" /> Đang streaming audio · cập nhật bản ghi khoảng mỗi 2–3 giây
+          {liveSegmentCount > 0 && <strong>{liveSegmentCount} đoạn đang nhận diện</strong>}
         </div>
       )}
 
-      {liveTranscript && (
-        <div className="live-recording-transcript" aria-live="polite">
-          <div>
-            <span>Văn bản realtime</span>
-            <small>Đang nhận diện</small>
-          </div>
-          <p>{liveTranscript}</p>
-        </div>
+      {isRecording && (
+        <p className="live-recording-hint">Mỗi câu sẽ được thêm vào bản ghi theo dạng <strong>SPEAKER_01: nội dung...</strong>. Nhãn người nói sẽ được worker hoàn thiện sau khi dừng ghi.</p>
       )}
 
       {phase === "complete" && (

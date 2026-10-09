@@ -55,6 +55,14 @@ export function AppShell({ children, meetings: suppliedMeetings }: { children: R
     meeting.title.toLowerCase().includes(searchQuery.toLowerCase().trim())
   );
 
+  const formatMeetingDate = (value: string) => new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -84,39 +92,21 @@ export function AppShell({ children, meetings: suppliedMeetings }: { children: R
           </Link>
         </nav>
 
-        <div className="saved-meetings" style={{ overflowY: "auto", flex: "1 1 0" }}>
+        <div className="saved-meetings">
           <div className="saved-heading">
             <span>Cuộc họp đã lưu</span>
             <span className="saved-count">{meetings.length}</span>
           </div>
 
           {meetings.length > 3 && (
-            <div style={{ padding: "0 8px 10px" }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  padding: "4px 8px",
-                  borderRadius: "6px",
-                  border: "1px solid var(--border)",
-                  background: "var(--surface-soft)",
-                }}
-              >
+            <div className="saved-search-wrap">
+              <div className="saved-search">
                 <Search size={12} color="var(--muted)" />
                 <input
                   type="text"
                   placeholder="Lọc cuộc họp..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{
-                    border: "none",
-                    background: "transparent",
-                    fontSize: "11px",
-                    width: "100%",
-                    outline: "none",
-                    color: "var(--text)",
-                  }}
                 />
               </div>
             </div>
@@ -133,7 +123,7 @@ export function AppShell({ children, meetings: suppliedMeetings }: { children: R
               </span>
               <span>
                 <strong>{meeting.title}</strong>
-                <small>06 tháng 10, 14:00</small>
+                <small>{formatMeetingDate(meeting.anchorDatetime)}</small>
               </span>
             </Link>
           ))}

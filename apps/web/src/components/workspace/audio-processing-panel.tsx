@@ -1,18 +1,42 @@
 import type { MeetingFixture } from "../../features/meetings/model";
-import { Check, Clock, FileAudio, Users, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, Check, Clock, FileAudio, Users, CheckCircle2, Loader2, Play, Volume2 } from "lucide-react";
 
 const processingSteps = [
   {
     number: "01",
     title: "Đã nhận tệp",
-    description: "Tệp video hoặc audio đã được kiểm tra tính toàn vẹn và lưu trữ an toàn.",
-    result: "Đã nhận",
+    description: "Tệp video hoặc audio gốc được kiểm tra và lưu lại để đối chiếu.",
+    assetKind: "ORIGINAL_MEDIA",
   },
   {
     number: "02",
-    title: "Chuẩn hóa âm thanh",
-    description: "Chuyển về audio mono 16 kHz và tạo dữ liệu âm thanh cuối cùng cho bước nhận dạng.",
-    result: "Đã xong",
+    title: "Giải mã & đưa về PCM",
+    description: "Tách phần audio khỏi video và đưa về PCM mono để các bộ lọc xử lý ổn định.",
+    assetKind: "DECODED_AUDIO",
+  },
+  {
+    number: "03",
+    title: "Giảm vọng & âm phòng",
+    description: "Lọc dải âm gây ù vọng và nén động học để giọng nói rõ hơn.",
+    assetKind: "ECHO_REDUCED_AUDIO",
+  },
+  {
+    number: "04",
+    title: "Khử nhiễu nền",
+    description: "Giảm nhiễu nền liên tục bằng bộ lọc phổ của FFmpeg.",
+    assetKind: "NOISE_REDUCED_AUDIO",
+  },
+  {
+    number: "05",
+    title: "Lọc khoảng lặng & VAD",
+    description: "Giảm mức các khoảng không có tiếng nói nhưng giữ nguyên timeline audio.",
+    assetKind: "VOICE_ACTIVITY_AUDIO",
+  },
+  {
+    number: "06",
+    title: "Chuẩn hóa audio cuối",
+    description: "Chuẩn hóa thành mono 16 kHz PCM trước khi chuyển giọng nói thành văn bản.",
+    assetKind: "NORMALIZED_AUDIO",
   },
 ];
 
@@ -22,20 +46,13 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
   const speakerCount = new Set(
     fixture.transcript.map((row) => row.speakerLabel.split(" · ")[0])
   ).size;
+  const assets = fixture.assets ?? [];
+  const assetByKind = new Map(assets.map((asset) => [asset.kind, asset]));
   const ready = fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
-  const audioReady = [
-    "PROCESSING_SPEECH",
-    "ALIGNING_SPEAKERS",
-    "EXTRACTING_LLM",
-    "RAG_INDEXING",
-    "VERIFIED_READY",
-    "EXPORTED",
-  ].includes(fixture.status);
-  const completedSteps = ready || audioReady
-    ? processingSteps.length
-    : fixture.status === "UPLOADING" || fixture.status === "RECORDING"
-      ? 1
-      : 0;
+  const failed = fixture.status === "FAILED";
+  const completedSteps = processingSteps.filter((step) => assetByKind.has(step.assetKind)).length;
+  const activeStepIndex = processingSteps.findIndex((step) => !assetByKind.has(step.assetKind));
+  const hasStageAudio = processingSteps.some((step) => step.assetKind !== "ORIGINAL_MEDIA" && assetByKind.get(step.assetKind)?.downloadUrl);
 
   return (
     <section className="tab-view audio-processing-view">
@@ -43,34 +60,40 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
         <div>
           <span className="eyebrow">Quy trình tự động</span>
           <h2>Quy trình xử lý âm thanh</h2>
-          <p>Theo dõi các bước từ tệp ghi âm thô đến audio cuối cùng trước khi chuyển thành văn bản.</p>
+          <p>Nghe lại kết quả sau từng bước từ tệp ghi âm thô đến audio cuối cùng trước khi chuyển thành văn bản.</p>
         </div>
         <span className="ready-label">
-          <i /> {ready ? "Đã hoàn tất 2/2 bước" : `Đang xử lý · ${fixture.status}`}
+          <i /> Đã hoàn tất {completedSteps}/{processingSteps.length} bước
         </span>
       </div>
 
       <div className="processing-banner">
-        <span className="processing-banner-icon">
-          <Check size={14} />
+          <span className={`processing-banner-icon ${failed ? "failed" : ""}`}>
+          {failed ? <AlertTriangle size={14} /> : ready ? <Check size={14} /> : <Loader2 size={14} className="animate-spin" />}
         </span>
         <div>
-          <strong>{ready ? "Âm thanh đã được chuẩn hóa hoàn tất" : "Worker đang chuẩn bị âm thanh"}</strong>
+          <strong>{failed ? "Xử lý âm thanh gặp lỗi" : ready ? "Các bản audio trung gian đã được lưu" : "Worker đang xử lý từng lớp audio"}</strong>
           <p>
-            {ready
-              ? "Audio cuối cùng đã sẵn sàng để chuyển sang bước nhận dạng giọng nói."
-              : "Trang sẽ tự động cập nhật khi từng bước tiền xử lý hoàn thành."}
+            {failed
+              ? "Hãy kiểm tra lại tệp ghi âm hoặc thử xử lý lại cuộc họp."
+              : ready
+              ? "Bạn có thể nghe từng kết quả để đánh giá hiệu quả của bộ lọc."
+              : "Trang sẽ tự động cập nhật và thêm bản nghe mới khi từng bước tiền xử lý hoàn thành."}
           </p>
         </div>
       </div>
 
       <div className="processing-layout">
         <div className="processing-timeline">
-          {processingSteps.map((step, index) => (
-            <article className="processing-step" key={step.number}>
+          {processingSteps.map((step, index) => {
+            const asset = assetByKind.get(step.assetKind);
+            const isComplete = Boolean(asset);
+            const isActive = !isComplete && index === activeStepIndex && !failed && !ready;
+            return (
+            <article className={`processing-step ${isComplete ? "is-complete" : isActive ? "is-active" : ""}`} key={step.number}>
               <div className="processing-step-marker">
                 <span>
-                  {index < completedSteps ? (
+                  {isComplete ? (
                     <Check size={12} />
                   ) : (
                     step.number
@@ -81,15 +104,25 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
               <div className="processing-step-content">
                 <div className="processing-step-heading">
                   <h3>{step.title}</h3>
-                  <span className="processing-result">
-                    {index < completedSteps && <CheckCircle2 size={11} style={{ marginRight: "3px", display: "inline" }} />}
-                    {index < completedSteps ? "Đã xong" : index === completedSteps && !ready ? "Đang xử lý" : "Chờ xử lý"}
+                  <span className={`processing-result ${isActive ? "is-active" : !isComplete ? "is-pending" : ""}`}>
+                    {isComplete && <CheckCircle2 size={11} style={{ marginRight: "3px", display: "inline" }} />}
+                    {isComplete ? "Đã xong" : isActive ? "Đang xử lý" : "Chờ xử lý"}
                   </span>
                 </div>
                 <p>{step.description}</p>
+                {asset?.downloadUrl && step.assetKind !== "PEAKS" && (
+                  <div className="processing-audio-result">
+                    <div className="processing-audio-label"><Volume2 size={14} /> Nghe audio sau bước này</div>
+                    <audio controls preload="metadata" src={asset.downloadUrl} aria-label={`Audio sau bước ${step.number}`} />
+                  </div>
+                )}
+                {!asset && isActive && (
+                  <span className="processing-audio-pending"><Loader2 size={12} className="animate-spin" /> Đang tạo bản audio trung gian...</span>
+                )}
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
 
         <aside className="processing-summary">
@@ -101,7 +134,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
                 <Clock size={12} /> Thời lượng
               </dt>
               <dd>
-                {minutes}:{seconds}
+                {duration > 0 ? `${minutes}:${seconds}` : "Chưa xác định"}
               </dd>
             </div>
             <div>
@@ -125,6 +158,10 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
               </dd>
             </div>
           </dl>
+          <div className="processing-audio-note">
+            <Play size={13} />
+            {hasStageAudio ? "Mỗi bước đã có một file audio riêng để so sánh." : "Audio từng bước sẽ xuất hiện khi worker xử lý xong."}
+          </div>
         </aside>
       </div>
     </section>

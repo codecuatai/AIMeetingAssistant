@@ -181,3 +181,12 @@ def test_pipeline_runner_executes_all_stages_with_offline_adapters() -> None:
     assert result["ragChunks"] == 1
     assert meetings.summary is not None
     assert meetings.summary["executiveSummary8Groups"]["finalDecisions"]
+    assert [asset["kind"] for asset in meetings.assets_by_meeting[meeting_id]] == [
+        "ORIGINAL_MEDIA",
+        "DECODED_AUDIO",
+        "ECHO_REDUCED_AUDIO",
+        "NOISE_REDUCED_AUDIO",
+        "VOICE_ACTIVITY_AUDIO",
+        "NORMALIZED_AUDIO",
+        "PEAKS",
+    ]

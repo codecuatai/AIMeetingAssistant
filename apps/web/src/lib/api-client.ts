@@ -106,6 +106,16 @@ export function createApiClient(baseUrl: string) {
         method: "PATCH",
         body: JSON.stringify(payload),
       }),
+    createAction: (meetingId: string, payload: {
+      taskDescription: string;
+      assignee?: string | null;
+      priority: "HIGH" | "MEDIUM" | "LOW";
+      category: string;
+      deadlineIso?: string | null;
+    }) => request<Record<string, unknown>>(`/v1/meetings/${meetingId}/actions`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
     review: (meetingId: string, decision: "CONFIRM" | "REJECT") =>
       request<ApiMeeting>(`/v1/meetings/${meetingId}/review`, {
         method: "POST",

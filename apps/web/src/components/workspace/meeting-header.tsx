@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Sparkles, Check, Bookmark, CheckCircle2, Trash2 } from "lucide-react";
 import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 
@@ -18,10 +18,15 @@ interface MeetingHeaderProps {
 
 export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, onExport, onDelete, isSaving }: MeetingHeaderProps) {
   const [isApproved, setIsApproved] = useState(fixture.status === "EXPORTED");
+  const [isBusy, setIsBusy] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const canReview = ["VERIFIED_READY", "EXPORTED"].includes(fixture.status);
   const isLiveMeeting = fixture.operationalMode === "REALTIME_STREAMING";
+
+  useEffect(() => {
+    setIsApproved(fixture.status === "EXPORTED");
+  }, [fixture.status]);
 
   const formattedDate = new Intl.DateTimeFormat("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -35,14 +40,28 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
   };
 
   const handleApprove = async () => {
-    await onApprove();
-    setIsApproved(true);
-    showToast("Đã duyệt biên bản cuộc họp thành công!");
+    setIsBusy(true);
+    try {
+      await onApprove();
+      setIsApproved(true);
+      showToast("Đã duyệt biên bản cuộc họp thành công!");
+    } catch (reason) {
+      showToast(reason instanceof Error ? reason.message : "Không thể duyệt biên bản");
+    } finally {
+      setIsBusy(false);
+    }
   };
 
   const handleSaveDraft = async () => {
-    await onExport();
-    showToast("Đã xuất bản ghi cuộc họp thành công!");
+    setIsBusy(true);
+    try {
+      await onExport();
+      showToast("Đã xuất bản ghi cuộc họp thành công!");
+    } catch (reason) {
+      showToast(reason instanceof Error ? reason.message : "Không thể xuất bản ghi");
+    } finally {
+      setIsBusy(false);
+    }
   };
 
   const handleDelete = async () => {
@@ -91,8 +110,8 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
               className="button button-ghost"
               type="button"
               title="Lưu nháp vào máy"
-              onClick={handleSaveDraft}
-              disabled={isSaving}
+              onClick={() => void handleSaveDraft()}
+              disabled={isSaving || isBusy}
             >
               <Bookmark size={14} /> Lưu bản ghi
             </button>
@@ -102,7 +121,7 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
             type="button"
             title="Xóa cuộc họp"
             onClick={handleDelete}
-            disabled={isSaving || isDeleting}
+            disabled={isSaving || isDeleting || isBusy}
           >
             <Trash2 size={14} /> {isDeleting ? "Đang xóa..." : "Xóa cuộc họp"}
           </button>
@@ -111,8 +130,8 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
               className={`button ${isApproved ? "button-secondary" : "button-primary"}`}
               type="button"
               title="Xác nhận nội dung biên bản"
-              onClick={handleApprove}
-              disabled={isSaving || isApproved}
+              onClick={() => void handleApprove()}
+              disabled={isSaving || isApproved || isBusy}
             >
               <Check size={14} /> {isApproved ? "Đã duyệt" : "Duyệt biên bản"}
             </button>

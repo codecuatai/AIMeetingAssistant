@@ -30,12 +30,29 @@ function toVietnamIso(value: string): string {
   return new Date(`${withSeconds}+07:00`).toISOString();
 }
 
+function defaultVietnamDateTime(): string {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now).reduce<Record<string, string>>((result, part) => {
+    result[part.type] = part.value;
+    return result;
+  }, {});
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
 export function NewMeetingForm() {
   const router = useRouter();
   const [title, setTitle] = useState("Sprint 14 Review & Auth Hotfix");
   const [mode, setMode] = useState<MeetingSource>("upload");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [anchorDatetime, setAnchorDatetime] = useState("2026-10-06T14:00");
+  const [anchorDatetime, setAnchorDatetime] = useState(defaultVietnamDateTime);
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -223,18 +240,13 @@ export function NewMeetingForm() {
                 <Mic size={18} />
               </span>
               <div>
-                <strong>Mở bản ghi cuộc họp</strong>
-                <p>Chuyển thẳng vào không gian bản ghi để bắt đầu ghi âm và xem văn bản realtime ngay trên cùng một màn hình.</p>
+                <strong>Sẵn sàng ghi âm trực tiếp</strong>
+                <p>Nhấn “Bắt đầu ghi âm” để mở bản ghi cuộc họp. Bạn có thể thu microphone và âm thanh từ tab/cửa sổ cuộc họp, đồng thời xem văn bản realtime.</p>
+                <div className="record-guidance">
+                  <span><Check size={13} /> Cho phép microphone khi trình duyệt hỏi</span>
+                  <span><Check size={13} /> Chọn tab/cửa sổ và bật chia sẻ âm thanh</span>
+                </div>
               </div>
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={() => void openRealtimeMeeting()}
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Mic size={14} />} Bắt đầu ghi âm
-              </button>
-              <span className="record-note">Ghi âm trong cuộc họp</span>
             </div>
           )}
 

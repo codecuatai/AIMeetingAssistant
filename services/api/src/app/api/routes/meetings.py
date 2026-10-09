@@ -16,6 +16,7 @@ from app.modules.media.policy import UploadPolicy, InvalidUpload, validate_media
 from app.modules.meetings.lifecycle import InvalidMeetingTransition, MeetingStatus, transition
 from app.modules.meetings.schemas import (
     ActionUpdateRequest,
+    ActionCreateRequest,
     AssetResponse,
     ChatRequest,
     ChatResponse,
@@ -301,6 +302,39 @@ async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequ
     return item
 
 
+@router.post("/{meeting_id}/actions")
+@router.post("/{meeting_id}/action-items")
+async def create_action(meeting_id: str, request: ActionCreateRequest) -> dict[str, object]:
+    record = await _record(meeting_id)
+    if record.summary is None:
+        raise HTTPException(status_code=409, detail="meeting has not been processed")
+
+    groups = record.summary.setdefault("executiveSummary8Groups", {})
+    task_id = f"manual-{uuid4()}"
+    item = {
+        "taskId": task_id,
+        "taskDescription": request.task_description.strip(),
+        "assignee": request.assignee.strip() if request.assignee else None,
+        "isUnassigned": not bool(request.assignee and request.assignee.strip()),
+        "priority": request.priority,
+        "category": request.category.strip(),
+        "deadlineIso": request.deadline_iso.isoformat() if request.deadline_iso else None,
+        "status": "CONFIRMED_BY_HUMAN" if request.assignee else "UNASSIGNED_ALERT",
+        "sourceIds": [],
+        "exactQuote": "Được thêm thủ công sau cuộc họp.",
+        "startTime": 0,
+        "endTime": 0,
+        "verificationScore": 1,
+    }
+    groups.setdefault("actionItems", []).append(item)
+    if item["isUnassigned"]:
+        groups.setdefault("unassignedAlerts", []).append(item)
+    record.summary["executiveSummary8Groups"] = groups
+    await meeting_service.save(record)
+    await event_hub.publish(meeting_id, "review.action.created", {"taskId": task_id})
+    return item
+
+
 def _rank_citations(question: str, rows: list[dict[str, object]], limit: int) -> list[dict[str, object]]:
     terms = {term.casefold() for term in question.split() if len(term) > 2}
     ranked: list[tuple[int, dict[str, object]]] = []
@@ -449,7 +483,10 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
             if binary_payload:
                 audio_buffer.extend(binary_payload)
                 chunk_count += 1
-                if chunk_count >= 2 and chunk_count % 2 == 0:
+                # The first two MediaRecorder chunks establish a valid WebM
+                # container. After that, re-transcribe the growing buffer for
+                # low-latency partial results instead of waiting five seconds.
+                if chunk_count >= 2:
                     await publish_live_transcript(final=False)
                 continue
             raw_text = message.get("text")

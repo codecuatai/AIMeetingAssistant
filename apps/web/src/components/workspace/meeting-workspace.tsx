@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
+import type { ActionItem } from "@ai-meeting/contracts";
+import type { MeetingFixture, MeetingTab, TranscriptUtterance } from "../../features/meetings/model";
 import { api } from "../../features/meetings/api";
 import { AppShell } from "../layout/app-shell";
 import { AudioProcessingPanel } from "./audio-processing-panel";
@@ -31,6 +32,14 @@ const tabItems: Array<{ key: MeetingTab; label: string; icon: ReactNode }> = [
   { key: "chat", label: "Hỏi đáp", icon: <MessageCircle size={16} /> },
 ];
 
+const validTabs = new Set<MeetingTab>(tabItems.map((item) => item.key));
+
+function tabFromHash(defaultTab: MeetingTab): MeetingTab {
+  if (typeof window === "undefined") return defaultTab;
+  const value = window.location.hash.replace(/^#/, "") as MeetingTab;
+  return validTabs.has(value) ? value : defaultTab;
+}
+
 export function MeetingWorkspace({
   fixture,
   onRefresh,
@@ -42,12 +51,13 @@ export function MeetingWorkspace({
 }) {
   const [currentFixture, setCurrentFixture] = useState(fixture);
   const [activeTab, setActiveTab] = useState<MeetingTab>(
-    fixture.operationalMode === "REALTIME_STREAMING" ? "transcript" : "audio",
+    tabFromHash(fixture.operationalMode === "REALTIME_STREAMING" ? "transcript" : "audio"),
   );
   const [activeSource, setActiveSource] = useState("s2");
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDuration, setMediaDuration] = useState(0);
+  const [liveTranscript, setLiveTranscript] = useState<TranscriptUtterance[]>([]);
 
   useEffect(() => {
     setCurrentFixture(fixture);
@@ -55,32 +65,32 @@ export function MeetingWorkspace({
     setActiveSource("s2");
     setIsPlaying(false);
     setMediaDuration(fixture.transcript.at(-1)?.endTime ?? 0);
+    setActiveTab(tabFromHash(fixture.operationalMode === "REALTIME_STREAMING" ? "transcript" : "audio"));
+    if (["VERIFIED_READY", "EXPORTED"].includes(fixture.status)) setLiveTranscript([]);
   }, [fixture]);
 
   const output = currentFixture.output.executiveSummary8Groups;
-  const duration = mediaDuration || currentFixture.transcript.at(-1)?.endTime || 0;
-  const speakerCount = new Set(currentFixture.transcript.map((row) => row.speakerLabel.split(" · ")[0])).size;
+  const transcript = [...currentFixture.transcript, ...liveTranscript];
+  const duration = mediaDuration || transcript.at(-1)?.endTime || 0;
+  const speakerCount = new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])).size;
 
   useEffect(() => {
-    if (!isPlaying || currentFixture.audioUrl) return;
-    const timer = window.setInterval(() => {
-      setCurrentTime((value) => {
-        if (value >= duration) {
-          setIsPlaying(false);
-          return 0;
-        }
-        return value + 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [currentFixture.audioUrl, duration, isPlaying]);
+    const handleHashChange = () => setActiveTab(tabFromHash(activeTab));
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, [activeTab]);
 
   function seekTo(sourceId: string) {
-    const source = currentFixture.transcript.find((row) => row.sourceId === sourceId);
+    const source = transcript.find((row) => row.sourceId === sourceId);
     if (!source) return;
     setActiveSource(sourceId);
     setCurrentTime(source.startTime);
-    setIsPlaying(true);
+    if (currentFixture.audioUrl) setIsPlaying(true);
+  }
+
+  function changeTab(tab: MeetingTab) {
+    setActiveTab(tab);
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${tab}`);
   }
 
   async function approveMeeting() {
@@ -115,6 +125,31 @@ export function MeetingWorkspace({
     });
   }
 
+  async function createAction(payload: {
+    taskDescription: string;
+    assignee?: string | null;
+    priority: ActionItem["priority"];
+    category: string;
+    deadlineIso?: string | null;
+  }) {
+    const created = await api.createAction(currentFixture.id, payload);
+    const item = created as unknown as ActionItem;
+    setCurrentFixture((previous) => {
+      const groups = previous.output.executiveSummary8Groups;
+      return {
+        ...previous,
+        output: {
+          ...previous.output,
+          executiveSummary8Groups: {
+            ...groups,
+            actionItems: [...groups.actionItems, item],
+            unassignedAlerts: item.isUnassigned ? [...groups.unassignedAlerts, item] : groups.unassignedAlerts,
+          },
+        },
+      };
+    });
+  }
+
   const allDecisions = [
     ...output.finalDecisions,
     ...output.tentativeDecisions,
@@ -127,7 +162,7 @@ export function MeetingWorkspace({
         <MeetingHeader
           fixture={currentFixture}
           speakerCount={speakerCount}
-          setActiveTab={setActiveTab}
+          setActiveTab={changeTab}
           onApprove={approveMeeting}
           onExport={exportMeeting}
           onDelete={onDelete}
@@ -139,7 +174,7 @@ export function MeetingWorkspace({
             <button
               className={`meeting-tab ${activeTab === tab.key ? "active" : ""}`}
               key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => changeTab(tab.key)}
               role="tab"
               aria-selected={activeTab === tab.key}
               type="button"
@@ -161,10 +196,11 @@ export function MeetingWorkspace({
                   meetingId={currentFixture.id}
                   meetingStatus={currentFixture.status}
                   onRefresh={onRefresh}
+                  onTranscriptUpdate={(segments) => setLiveTranscript(segments)}
                 />
               )}
               <TranscriptView
-                transcript={currentFixture.transcript}
+                transcript={transcript}
                 activeSource={activeSource}
                 onSeekTo={seekTo}
               />
@@ -180,6 +216,7 @@ export function MeetingWorkspace({
               actionItems={output.actionItems}
               onSeekTo={seekTo}
               onUpdate={updateAction}
+              onCreate={createAction}
             />
           )}
 
@@ -192,11 +229,14 @@ export function MeetingWorkspace({
 
         <AudioPlayerBar
           isPlaying={isPlaying}
-          onTogglePlay={() => setIsPlaying((v) => !v)}
+          onTogglePlay={() => {
+            if (currentFixture.audioUrl) setIsPlaying((v) => !v);
+          }}
           currentTime={currentTime}
           duration={duration}
           onSeek={(sec) => setCurrentTime(sec)}
           audioUrl={currentFixture.audioUrl}
+          disabled={!currentFixture.audioUrl}
           onDurationChange={(seconds) => {
             if (Number.isFinite(seconds) && seconds > 0) setMediaDuration(seconds);
           }}

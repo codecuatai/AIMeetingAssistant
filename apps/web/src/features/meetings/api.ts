@@ -49,6 +49,7 @@ export function toMeetingFixture(
       kind: asset.kind,
       downloadUrl: asset.downloadUrl,
       contentType: asset.contentType,
+      byteSize: asset.byteSize,
     })),
   };
 }

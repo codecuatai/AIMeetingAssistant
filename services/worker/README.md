@@ -19,10 +19,18 @@ Queue boundary hiện tại:
 Pipeline local đã chạy đủ theo thứ tự:
 
 ```text
-media ingestion → FFmpeg normalize/peaks/VAD → Groq Whisper hoặc OpenAI-compatible ASR
+media ingestion → decode PCM → giảm vọng/âm phòng → khử nhiễu → voice gate/VAD
+→ normalize 16 kHz/peaks → Groq Whisper hoặc OpenAI-compatible ASR
 → energy diarization → grounded LLM extraction/verification
 → hashing embedding + pgvector RAG → Markdown/JSON/PDF export
 ```
+
+Mỗi bước audio đều được lưu thành một asset WAV riêng trong object storage:
+`DECODED_AUDIO`, `ECHO_REDUCED_AUDIO`, `NOISE_REDUCED_AUDIO`,
+`VOICE_ACTIVITY_AUDIO` và `NORMALIZED_AUDIO`. API tự cấp signed URL cho các
+asset này để giao diện phát và so sánh từng bước. Bước giảm vọng hiện là xử lý
+best-effort trên một track đã trộn; acoustic echo cancellation chính xác cần
+giữ microphone và far-end reference thành hai kênh riêng ngay lúc ghi âm.
 
 Các task được dispatch qua `meeting-processing`, `media-processing`,
 `speech-processing`, `llm-extraction`, `rag-indexing` và `exports`. API có thể

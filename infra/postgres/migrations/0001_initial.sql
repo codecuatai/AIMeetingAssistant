@@ -43,7 +43,7 @@ CREATE INDEX meetings_org_status_idx ON meetings (organization_id, status, creat
 CREATE TABLE meeting_assets (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     meeting_id UUID NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL CHECK (kind IN ('ORIGINAL_MEDIA', 'NORMALIZED_AUDIO', 'PEAKS', 'VOICE_SAMPLE', 'EXPORT')),
+    kind TEXT NOT NULL CHECK (kind IN ('ORIGINAL_MEDIA', 'DECODED_AUDIO', 'ECHO_REDUCED_AUDIO', 'NOISE_REDUCED_AUDIO', 'VOICE_ACTIVITY_AUDIO', 'NORMALIZED_AUDIO', 'PEAKS', 'VOICE_SAMPLE', 'EXPORT')),
     object_key TEXT NOT NULL UNIQUE,
     content_type TEXT NOT NULL,
     byte_size BIGINT NOT NULL CHECK (byte_size >= 0),

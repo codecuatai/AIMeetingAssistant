@@ -44,6 +44,18 @@ def test_backend_exposes_transcript_chat_review_and_export() -> None:
         assert updated.status_code == 200
         assert updated.json()["status"] == "IN_PROGRESS"
 
+        created = client.post(
+            f"/api/v1/meetings/{meeting_id}/actions",
+            json={
+                "taskDescription": "Gửi checklist triển khai",
+                "assignee": "Mai",
+                "priority": "MEDIUM",
+                "category": "Thủ công",
+            },
+        )
+        assert created.status_code == 200, created.text
+        assert created.json()["taskDescription"] == "Gửi checklist triển khai"
+
         exported = client.post(f"/api/v1/meetings/{meeting_id}/export", json={"format": "markdown"})
         assert exported.status_code == 200
         assert exported.json()["asset"]["kind"] == "EXPORT"
@@ -104,7 +116,7 @@ def test_realtime_stream_emits_partial_and_final_transcript(monkeypatch) -> None
                     "startTime": 0.0,
                     "endTime": duration_seconds,
                     "text": "Xin chào cuộc họp",
-                    "speakerLabel": "Đang nhận diện",
+                    "speakerLabel": "SPEAKER_01",
                 }
             ],
             duration_seconds=duration_seconds,
@@ -125,6 +137,7 @@ def test_realtime_stream_emits_partial_and_final_transcript(monkeypatch) -> None
                 events.append(socket.receive_json())
             partial = next(event for event in events if event.get("eventType") == "transcript.partial")
             assert partial["payload"]["text"] == "Xin chào cuộc họp"
+            assert partial["payload"]["segments"][0]["speakerLabel"] == "SPEAKER_01"
 
             socket.send_json({"type": "stream.stop"})
             final_events: list[dict[str, object]] = []

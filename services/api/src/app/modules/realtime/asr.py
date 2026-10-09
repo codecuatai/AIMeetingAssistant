@@ -84,7 +84,9 @@ class RealtimeAsr:
                     "startTime": float(row.get("start", 0.0)),
                     "endTime": float(row.get("end", duration_seconds)),
                     "text": text,
-                    "speakerLabel": "Đang nhận diện",
+                    # Groq Whisper returns speech segments but not diarization. The
+                    # worker replaces this provisional label with real speakers later.
+                    "speakerLabel": "SPEAKER_01",
                 }
             )
         text = " ".join(str(row["text"]) for row in segments)
@@ -97,7 +99,7 @@ class RealtimeAsr:
                     "startTime": 0.0,
                     "endTime": duration_seconds,
                     "text": text,
-                    "speakerLabel": "Đang nhận diện",
+                    "speakerLabel": "SPEAKER_01",
                 }
             ]
         return RealtimeTranscript(text, segments, duration_seconds)

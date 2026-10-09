@@ -8,14 +8,29 @@ interface ActionItemsViewProps {
   actionItems: ActionItem[];
   onSeekTo: (sourceId: string) => void;
   onUpdate: (taskId: string, update: { status?: ActionItem["status"]; assignee?: string }) => Promise<void>;
+  onCreate: (payload: {
+    taskDescription: string;
+    assignee?: string | null;
+    priority: ActionItem["priority"];
+    category: string;
+    deadlineIso?: string | null;
+  }) => Promise<void>;
 }
 
 function priorityLabel(priority: ActionItem["priority"]): string {
   return priority === "HIGH" ? "Ưu tiên cao" : priority === "MEDIUM" ? "Bình thường" : "Có thể làm sau";
 }
 
-export function ActionItemsView({ actionItems, onSeekTo, onUpdate }: ActionItemsViewProps) {
+export function ActionItemsView({ actionItems, onSeekTo, onUpdate, onCreate }: ActionItemsViewProps) {
   const [completedIds, setCompletedIds] = useState<Record<string, boolean>>({});
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [taskDescription, setTaskDescription] = useState("");
+  const [assignee, setAssignee] = useState("");
+  const [priority, setPriority] = useState<ActionItem["priority"]>("MEDIUM");
+  const [category, setCategory] = useState("Thủ công");
+  const [deadline, setDeadline] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
 
   const toggleComplete = async (taskId: string, checked: boolean) => {
     setCompletedIds((prev) => ({ ...prev, [taskId]: checked }));
@@ -32,10 +47,54 @@ export function ActionItemsView({ actionItems, onSeekTo, onUpdate }: ActionItems
           <h2>Việc cần làm ({actionItems.length})</h2>
           <p>Kiểm tra người phụ trách và thời hạn trước khi bàn giao cho team.</p>
         </div>
-        <button className="button button-secondary" type="button">
+        <button className="button button-secondary" type="button" onClick={() => { setCreateError(""); setShowCreateForm(true); }}>
           <Plus size={14} /> Thêm việc
         </button>
       </div>
+
+      {showCreateForm && (
+        <form
+          className="action-create-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const description = taskDescription.trim();
+            if (!description) return;
+            setIsCreating(true);
+            void onCreate({
+              taskDescription: description,
+              assignee: assignee.trim() || null,
+              priority,
+              category: category.trim() || "Thủ công",
+              deadlineIso: deadline ? new Date(deadline).toISOString() : null,
+            }).then(() => {
+              setTaskDescription("");
+              setAssignee("");
+              setDeadline("");
+              setShowCreateForm(false);
+              setCreateError("");
+            }).catch((reason: unknown) => {
+              setCreateError(reason instanceof Error ? reason.message : "Không thể thêm việc.");
+            }).finally(() => setIsCreating(false));
+          }}
+        >
+          <div className="action-create-heading">
+            <div>
+              <strong>Thêm việc cần làm</strong>
+              <span>Việc này được lưu như một cam kết thủ công của cuộc họp.</span>
+            </div>
+            <button type="button" className="icon-button" aria-label="Đóng biểu mẫu" onClick={() => setShowCreateForm(false)}>×</button>
+          </div>
+          <label className="field-label">Nội dung công việc<input value={taskDescription} onChange={(event) => setTaskDescription(event.target.value)} placeholder="Ví dụ: Gửi báo cáo kiểm thử OAuth2" required /></label>
+          <div className="action-create-grid">
+            <label className="field-label">Người phụ trách<input value={assignee} onChange={(event) => setAssignee(event.target.value)} placeholder="Chưa giao" /></label>
+            <label className="field-label">Hạn chót<input type="datetime-local" value={deadline} onChange={(event) => setDeadline(event.target.value)} /></label>
+            <label className="field-label">Mức ưu tiên<select value={priority} onChange={(event) => setPriority(event.target.value as ActionItem["priority"])}><option value="HIGH">Ưu tiên cao</option><option value="MEDIUM">Bình thường</option><option value="LOW">Có thể làm sau</option></select></label>
+            <label className="field-label">Nhóm công việc<input value={category} onChange={(event) => setCategory(event.target.value)} /></label>
+          </div>
+          {createError && <p className="form-error" role="alert">{createError}</p>}
+          <div className="action-create-actions"><button type="button" className="button button-ghost" onClick={() => setShowCreateForm(false)}>Hủy</button><button type="submit" className="button button-primary" disabled={isCreating}>{isCreating ? "Đang lưu..." : "Lưu việc"}</button></div>
+        </form>
+      )}
 
       <div className="action-summary">
         <div>

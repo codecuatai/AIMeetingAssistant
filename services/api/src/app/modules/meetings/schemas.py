@@ -131,6 +131,14 @@ class ActionUpdateRequest(ApiModel):
     assignee: str | None = None
 
 
+class ActionCreateRequest(ApiModel):
+    task_description: str = Field(min_length=1, max_length=500)
+    assignee: str | None = Field(default=None, max_length=200)
+    priority: str = Field(default="MEDIUM", pattern=r"^(HIGH|MEDIUM|LOW)$")
+    category: str = Field(default="Thủ công", min_length=1, max_length=100)
+    deadline_iso: datetime | None = None
+
+
 class ChatRequest(ApiModel):
     question: str = Field(min_length=1, max_length=2000)
     limit: int = Field(default=6, ge=1, le=20)

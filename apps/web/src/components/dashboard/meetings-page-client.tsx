@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, toMeetingFixture } from "../../features/meetings/api";
+import { api, loadMeeting, toMeetingFixture } from "../../features/meetings/api";
 import type { MeetingFixture } from "../../features/meetings/model";
 import { MeetingDashboard } from "./meeting-dashboard";
 
@@ -26,7 +26,13 @@ export function MeetingsPageClient() {
     let active = true;
     api.listMeetings()
       .then(async (response) => {
-        const loaded = response.items.map((meeting) => toMeetingFixture(meeting));
+        const loaded = await Promise.all(response.items.map(async (meeting) => {
+          try {
+            return await loadMeeting(meeting.meetingId);
+          } catch {
+            return toMeetingFixture(meeting);
+          }
+        }));
         if (active) setMeetings(loaded);
       })
       .catch((reason: Error) => {

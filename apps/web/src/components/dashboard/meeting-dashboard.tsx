@@ -56,7 +56,7 @@ export function MeetingDashboard({
   loading?: boolean;
   onDelete?: (meeting: MeetingFixture) => Promise<void>;
 }) {
-  const [filterMode, setFilterMode] = useState<"all" | "review" | "completed">("all");
+  const [filterMode, setFilterMode] = useState<"all" | "review" | "processing" | "completed" | "failed">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
 
@@ -97,9 +97,21 @@ export function MeetingDashboard({
       if (filterMode === "completed") {
         return meeting.status === "EXPORTED";
       }
+      if (filterMode === "processing") {
+        return ["CREATED", "RECORDING", "UPLOADING", "PROCESSING_SPEECH", "ALIGNING_SPEAKERS", "EXTRACTING_LLM"].includes(meeting.status);
+      }
+      if (filterMode === "failed") {
+        return meeting.status === "FAILED";
+      }
       return true;
     });
   }, [meetings, searchQuery, filterMode]);
+
+  const latestMeeting = useMemo(
+    () => [...meetings].sort((a, b) => Date.parse(b.anchorDatetime) - Date.parse(a.anchorDatetime))[0],
+    [meetings],
+  );
+  const latestReady = latestMeeting && ["VERIFIED_READY", "EXPORTED"].includes(latestMeeting.status);
 
   return (
     <AppShell meetings={meetings}>
@@ -119,20 +131,24 @@ export function MeetingDashboard({
 
         <section className="welcome-card">
           <div>
-            <span className="welcome-icon">
-              <Sparkles size={20} />
-            </span>
+            <span className="welcome-icon"><Sparkles size={20} /></span>
             <div>
-              <strong>Cuộc họp gần nhất của bạn</strong>
-              <h2>{meetings[0]?.title}</h2>
-              <p>Biên bản đã sẵn sàng. Bạn còn 1 việc cần giao người phụ trách.</p>
+              <strong>{latestMeeting ? "Cuộc họp gần nhất của bạn" : "Bắt đầu với cuộc họp đầu tiên"}</strong>
+              <h2>{latestMeeting?.title ?? "Chưa có cuộc họp nào"}</h2>
+              <p>
+                {latestMeeting
+                  ? latestReady
+                    ? "Biên bản đã sẵn sàng để xem lại và chia sẻ."
+                    : `Trạng thái hiện tại: ${statusLabel(latestMeeting.status)}.`
+                  : "Tải bản ghi hoặc bắt đầu ghi âm trực tiếp để tạo biên bản."}
+              </p>
             </div>
           </div>
           <Link
             className="button button-light"
-            href={`/meetings/${meetings[0]?.id ?? "mtg_sprint14_auth_hotfix"}` as Route}
+            href={(latestMeeting ? `/meetings/${latestMeeting.id}` : "/meetings/new") as Route}
           >
-            Mở cuộc họp <ArrowRight size={14} />
+            {latestMeeting ? "Mở cuộc họp" : "Tạo cuộc họp"} <ArrowRight size={14} />
           </Link>
         </section>
 
@@ -182,122 +198,49 @@ export function MeetingDashboard({
               <p>Mở lại bản ghi, biên bản hoặc danh sách việc cần làm bất cứ lúc nào.</p>
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "6px 12px",
-                  borderRadius: "8px",
-                  border: "1px solid var(--border)",
-                  backgroundColor: "var(--surface-soft)",
-                }}
-              >
+            <div className="panel-controls">
+              <div className="dashboard-search">
                 <Search size={14} color="var(--muted)" />
                 <input
                   type="text"
                   placeholder="Tìm kiếm cuộc họp..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{
-                    border: "none",
-                    outline: "none",
-                    background: "transparent",
-                    fontSize: "12px",
-                    color: "var(--text)",
-                    width: "160px",
-                  }}
                 />
               </div>
 
-              <div style={{ position: "relative" }}>
+              <div className="filter-control">
                 <button
                   type="button"
                   className="filter-button"
                   onClick={() => setShowFilterDropdown(!showFilterDropdown)}
                 >
                   <Filter size={13} />
-                  {filterMode === "all"
-                    ? "Tất cả cuộc họp"
-                    : filterMode === "review"
-                    ? "Chờ duyệt"
-                    : "Đã hoàn tất"}
+                  {filterMode === "all" ? "Tất cả cuộc họp" : filterMode === "review" ? "Chờ duyệt" : filterMode === "processing" ? "Đang xử lý" : filterMode === "failed" ? "Có lỗi" : "Đã hoàn tất"}
                   <ChevronDown size={14} />
                 </button>
 
                 {showFilterDropdown && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      top: "calc(100% + 4px)",
-                      right: 0,
-                      background: "var(--surface)",
-                      border: "1px solid var(--border)",
-                      borderRadius: "10px",
-                      boxShadow: "var(--shadow)",
-                      zIndex: 30,
-                      minWidth: "160px",
-                      overflow: "hidden",
-                    }}
-                  >
+                  <div className="filter-menu">
+                    {([
+                      ["all", "Tất cả cuộc họp"],
+                      ["review", "Đang chờ duyệt"],
+                      ["processing", "Đang xử lý"],
+                      ["completed", "Đã hoàn tất"],
+                      ["failed", "Có lỗi"],
+                    ] as const).map(([value, label]) => (
                     <button
                       type="button"
-                      style={{
-                        display: "block",
-                        width: "100%",
-                        padding: "8px 12px",
-                        textAlign: "left",
-                        fontSize: "12px",
-                        color: filterMode === "all" ? "var(--brand)" : "var(--text)",
-                        fontWeight: filterMode === "all" ? 700 : 500,
-                        backgroundColor: filterMode === "all" ? "var(--brand-soft)" : "transparent",
-                      }}
+                      className={filterMode === value ? "selected" : ""}
+                      key={value}
                       onClick={() => {
-                        setFilterMode("all");
+                        setFilterMode(value);
                         setShowFilterDropdown(false);
                       }}
                     >
-                      Tất cả cuộc họp
+                      {label}
                     </button>
-                    <button
-                      type="button"
-                      style={{
-                        display: "block",
-                        width: "100%",
-                        padding: "8px 12px",
-                        textAlign: "left",
-                        fontSize: "12px",
-                        color: filterMode === "review" ? "var(--brand)" : "var(--text)",
-                        fontWeight: filterMode === "review" ? 700 : 500,
-                        backgroundColor: filterMode === "review" ? "var(--brand-soft)" : "transparent",
-                      }}
-                      onClick={() => {
-                        setFilterMode("review");
-                        setShowFilterDropdown(false);
-                      }}
-                    >
-                      Đang chờ duyệt
-                    </button>
-                    <button
-                      type="button"
-                      style={{
-                        display: "block",
-                        width: "100%",
-                        padding: "8px 12px",
-                        textAlign: "left",
-                        fontSize: "12px",
-                        color: filterMode === "completed" ? "var(--brand)" : "var(--text)",
-                        fontWeight: filterMode === "completed" ? 700 : 500,
-                        backgroundColor: filterMode === "completed" ? "var(--brand-soft)" : "transparent",
-                      }}
-                      onClick={() => {
-                        setFilterMode("completed");
-                        setShowFilterDropdown(false);
-                      }}
-                    >
-                      Đã hoàn tất
-                    </button>
+                    ))}
                   </div>
                 )}
               </div>
@@ -329,7 +272,7 @@ export function MeetingDashboard({
                         {output.finalDecisions.length + output.unresolvedIssues.length} điều cần nhớ
                       </span>
                     </span>
-                    <span className="status-pill status-review">
+                    <span className={`status-pill ${meeting.status === "FAILED" ? "status-failed" : meeting.status === "EXPORTED" ? "status-complete" : meeting.status === "VERIFIED_READY" ? "status-review" : "status-processing"}`}>
                       <i />
                       {statusLabel(meeting.status)}
                     </span>
@@ -359,8 +302,7 @@ export function MeetingDashboard({
                 <span>Thử thay đổi từ khóa tìm kiếm hoặc bỏ bộ lọc.</span>
                 <button
                   type="button"
-                  className="button button-ghost"
-                  style={{ marginTop: "8px" }}
+                  className="button button-ghost empty-reset-button"
                   onClick={() => {
                     setSearchQuery("");
                     setFilterMode("all");

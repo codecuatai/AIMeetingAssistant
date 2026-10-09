@@ -7,6 +7,8 @@ export interface TranscriptUtterance {
   speakerLabel: string;
   text: string;
   isRetracted: boolean;
+  isLive?: boolean;
+  isFinal?: boolean;
 }
 
 export interface MeetingFixture {
@@ -19,7 +21,12 @@ export interface MeetingFixture {
   transcript: TranscriptUtterance[];
   output: MeetingOutput;
   audioUrl?: string;
-  assets?: Array<{ kind: string; downloadUrl?: string | null; contentType: string }>;
+  assets?: Array<{
+    kind: string;
+    downloadUrl?: string | null;
+    contentType: string;
+    byteSize?: number;
+  }>;
 }
 
 export type MeetingTab = "audio" | "transcript" | "summary" | "actions" | "decisions" | "chat";

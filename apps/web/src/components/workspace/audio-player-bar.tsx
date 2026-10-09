@@ -11,6 +11,7 @@ interface AudioPlayerBarProps {
   onSeek: (seconds: number) => void;
   audioUrl?: string;
   onDurationChange?: (seconds: number) => void;
+  disabled?: boolean;
 }
 
 function formatTime(seconds: number): string {
@@ -27,18 +28,21 @@ export function AudioPlayerBar({
   onSeek,
   audioUrl,
   onDurationChange,
+  disabled = false,
 }: AudioPlayerBarProps) {
   const [playbackRate, setPlaybackRate] = useState<1 | 1.25 | 1.5>(1);
+  const [audioError, setAudioError] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
+    setAudioError(false);
     const audio = audioRef.current;
-    if (!audio || !audioUrl) return;
+    if (!audio || !audioUrl || disabled) return;
     audio.currentTime = currentTime;
     audio.playbackRate = playbackRate;
     if (isPlaying) void audio.play().catch(() => undefined);
     else audio.pause();
-  }, [audioUrl, currentTime, isPlaying, playbackRate]);
+  }, [audioUrl, currentTime, disabled, isPlaying, playbackRate]);
 
   const cycleRate = () => {
     if (playbackRate === 1) setPlaybackRate(1.25);
@@ -47,6 +51,7 @@ export function AudioPlayerBar({
   };
 
   const togglePlayback = () => {
+    if (disabled) return;
     if (audioUrl && audioRef.current) {
       if (isPlaying) audioRef.current.pause();
       else void audioRef.current.play().catch(() => undefined);
@@ -55,12 +60,14 @@ export function AudioPlayerBar({
   };
 
   const handleWaveformClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (disabled || duration <= 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
     onSeek(Math.floor(ratio * duration));
   };
 
   const rewind10 = () => {
+    if (disabled) return;
     onSeek(Math.max(0, currentTime - 10));
   };
 
@@ -71,32 +78,26 @@ export function AudioPlayerBar({
         onClick={togglePlayback}
         aria-label={isPlaying ? "Tạm dừng ghi âm" : "Phát ghi âm"}
         type="button"
+        disabled={disabled}
       >
         {isPlaying ? <Pause size={18} /> : <Play size={18} style={{ marginLeft: "2px" }} />}
       </button>
 
       <button
+        className="rewind-button"
         type="button"
         onClick={rewind10}
         title="Tua lại 10 giây"
-        style={{
-          width: "30px",
-          height: "30px",
-          display: "grid",
-          placeItems: "center",
-          borderRadius: "8px",
-          color: "var(--muted)",
-          border: "1px solid var(--border)",
-        }}
+        disabled={disabled}
       >
         <RotateCcw size={14} />
       </button>
 
       <div className="audio-track">
         <div className="audio-track-top">
-          <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-            <Volume2 size={13} color="var(--brand)" />
-            {isPlaying ? "Đang phát ghi âm cuộc họp" : "Ghi âm cuộc họp (Chất lượng cao)"}
+          <strong className="audio-track-title">
+            <Volume2 size={13} color={disabled ? "var(--muted)" : "var(--brand)"} />
+            {disabled ? "Chưa có tệp audio để phát" : isPlaying ? "Đang phát ghi âm cuộc họp" : "Ghi âm cuộc họp (Chất lượng cao)"}
           </strong>
           <span>
             {formatTime(currentTime)} / {formatTime(duration)}
@@ -104,12 +105,13 @@ export function AudioPlayerBar({
         </div>
 
         <button
-          className="waveform"
+          className={`waveform ${disabled ? "disabled" : ""}`}
           onClick={handleWaveformClick}
           aria-label="Chọn vị trí trong bản ghi âm"
           type="button"
+          disabled={disabled}
         >
-          {Array.from({ length: 96 }, (_, index) => {
+          {duration > 0 && Array.from({ length: 96 }, (_, index) => {
             const played = index / 96 < currentTime / duration;
             // Generate a natural-looking audio waveform height pattern
             const barHeight = 10 + ((index * 23 + (index % 5) * 11) % 22);
@@ -130,6 +132,7 @@ export function AudioPlayerBar({
           src={audioUrl}
           preload="metadata"
           onLoadedMetadata={(event) => onDurationChange?.(event.currentTarget.duration)}
+          onError={() => setAudioError(true)}
           onTimeUpdate={(event) => onSeek(event.currentTarget.currentTime)}
           onEnded={() => onTogglePlay()}
           aria-label="Audio cuộc họp"
@@ -140,21 +143,14 @@ export function AudioPlayerBar({
         type="button"
         onClick={cycleRate}
         title="Tốc độ phát"
-        style={{
-          padding: "4px 8px",
-          borderRadius: "6px",
-          border: "1px solid var(--border)",
-          fontSize: "11px",
-          fontWeight: 700,
-          color: "var(--text-secondary)",
-          background: "var(--surface)",
-        }}
+        className="playback-rate-button"
+        disabled={disabled}
       >
         {playbackRate}x
       </button>
 
-      <span className="audio-status">
-        <i /> {audioUrl ? "Audio từ kho lưu trữ" : "Chưa có audio"}
+      <span className={`audio-status ${disabled || audioError ? "unavailable" : ""}`}>
+        <i /> {audioError ? "Không thể tải audio" : audioUrl ? "Audio từ kho lưu trữ" : "Chưa có audio"}
       </span>
     </footer>
   );

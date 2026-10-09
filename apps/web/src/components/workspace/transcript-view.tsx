@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Play, Check, Copy } from "lucide-react";
 import type { TranscriptUtterance } from "../../features/meetings/model";
 
@@ -20,6 +20,14 @@ export function TranscriptView({ transcript, activeSource, onSeekTo }: Transcrip
   const [search, setSearch] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("Tất cả");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const transcriptListRef = useRef<HTMLDivElement>(null);
+  const hasLiveTranscript = transcript.some((row) => row.isLive);
+  const lastTranscriptText = transcript.at(-1)?.text;
+
+  useEffect(() => {
+    if (!hasLiveTranscript || !transcriptListRef.current) return;
+    transcriptListRef.current.scrollTop = transcriptListRef.current.scrollHeight;
+  }, [hasLiveTranscript, lastTranscriptText, transcript.length]);
 
   const speakers = useMemo(() => {
     return ["Tất cả", ...Array.from(new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])))];
@@ -49,8 +57,8 @@ export function TranscriptView({ transcript, activeSource, onSeekTo }: Transcrip
           <h2>Bản ghi cuộc họp</h2>
           <p>Nhấn vào một câu để nghe lại đúng đoạn audio đó.</p>
         </div>
-        <span className="ready-label">
-          <i /> Đã ghi âm đầy đủ ({transcript.length} đoạn)
+        <span className={`ready-label ${hasLiveTranscript ? "live-ready-label" : ""}`}>
+          <i /> {hasLiveTranscript ? `Đang nhận diện · ${transcript.filter((row) => row.isLive).length} đoạn realtime` : `Đã ghi âm đầy đủ (${transcript.length} đoạn)`}
         </span>
       </div>
 
@@ -79,7 +87,7 @@ export function TranscriptView({ transcript, activeSource, onSeekTo }: Transcrip
         </div>
       </div>
 
-      <div className="transcript-list" aria-label="Danh sách bản ghi" role="feed">
+      <div className="transcript-list" aria-label="Danh sách bản ghi" role="feed" aria-live="polite" ref={transcriptListRef}>
         {filteredTranscript.map((utterance) => {
           const isSelected = activeSource === utterance.sourceId;
           return (
@@ -92,7 +100,7 @@ export function TranscriptView({ transcript, activeSource, onSeekTo }: Transcrip
               <span className="transcript-time">{formatTime(utterance.startTime)}</span>
               <span className="transcript-content">
                 <span className="transcript-meta">
-                  <strong>{utterance.speakerLabel}</strong>
+                  <strong>{utterance.speakerLabel}:</strong>
                   <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                     <button
                       type="button"
@@ -116,6 +124,7 @@ export function TranscriptView({ transcript, activeSource, onSeekTo }: Transcrip
                     <span className="listen-label">
                       <Play size={10} /> Nghe đoạn này
                     </span>
+                    {utterance.isLive && <span className={`transcript-live-badge ${utterance.isFinal ? "final" : ""}`}>{utterance.isFinal ? "Đã chốt" : "Realtime"}</span>}
                   </span>
                 </span>
                 <span className="transcript-text">{utterance.text}</span>
