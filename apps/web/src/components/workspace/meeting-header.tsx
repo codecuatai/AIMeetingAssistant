@@ -3,21 +3,28 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { useState } from "react";
-import { ArrowLeft, Sparkles, Check, Bookmark, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Sparkles, Check, Bookmark, CheckCircle2, Trash2 } from "lucide-react";
 import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 
 interface MeetingHeaderProps {
   fixture: MeetingFixture;
   speakerCount: number;
   setActiveTab: (tab: MeetingTab) => void;
+  onApprove: () => Promise<void>;
+  onExport: () => Promise<void>;
+  onDelete: () => Promise<void>;
+  isSaving: boolean;
 }
 
-export function MeetingHeader({ fixture, speakerCount, setActiveTab }: MeetingHeaderProps) {
+export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, onExport, onDelete, isSaving }: MeetingHeaderProps) {
   const [isApproved, setIsApproved] = useState(fixture.status === "EXPORTED");
+  const [isDeleting, setIsDeleting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const canReview = ["VERIFIED_READY", "EXPORTED"].includes(fixture.status);
+  const isLiveMeeting = fixture.operationalMode === "REALTIME_STREAMING";
 
   const formattedDate = new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Bangkok",
+    timeZone: "Asia/Ho_Chi_Minh",
     dateStyle: "full",
     timeStyle: "short",
   }).format(new Date(fixture.anchorDatetime));
@@ -27,13 +34,28 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab }: MeetingHe
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const handleApprove = () => {
+  const handleApprove = async () => {
+    await onApprove();
     setIsApproved(true);
     showToast("Đã duyệt biên bản cuộc họp thành công!");
   };
 
-  const handleSaveDraft = () => {
-    showToast("Đã lưu bản ghi cuộc họp vào thiết bị!");
+  const handleSaveDraft = async () => {
+    await onExport();
+    showToast("Đã xuất bản ghi cuộc họp thành công!");
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm(`Bạn có chắc muốn xóa cuộc họp “${fixture.title}”? Dữ liệu audio, bản ghi và tóm tắt cũng sẽ bị xóa.`)) {
+      return;
+    }
+    setIsDeleting(true);
+    try {
+      await onDelete();
+    } catch (reason) {
+      setIsDeleting(false);
+      showToast(reason instanceof Error ? reason.message : "Không thể xóa cuộc họp");
+    }
   };
 
   return (
@@ -49,6 +71,10 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab }: MeetingHe
               <span className="badge badge-success" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
                 <CheckCircle2 size={13} /> Đã hoàn tất & duyệt
               </span>
+            ) : isLiveMeeting && !canReview ? (
+              <span className="status-pill status-review">
+                <i /> {fixture.status === "RECORDING" ? "Đang ghi âm" : "Sẵn sàng ghi âm"}
+              </span>
             ) : (
               <span className="status-pill status-review">
                 <i /> Đang chờ bạn xem lại
@@ -60,22 +86,37 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab }: MeetingHe
           </p>
         </div>
         <div className="workspace-actions">
+          {canReview && (
+            <button
+              className="button button-ghost"
+              type="button"
+              title="Lưu nháp vào máy"
+              onClick={handleSaveDraft}
+              disabled={isSaving}
+            >
+              <Bookmark size={14} /> Lưu bản ghi
+            </button>
+          )}
           <button
-            className="button button-ghost"
+            className="button button-danger"
             type="button"
-            title="Lưu nháp vào máy"
-            onClick={handleSaveDraft}
+            title="Xóa cuộc họp"
+            onClick={handleDelete}
+            disabled={isSaving || isDeleting}
           >
-            <Bookmark size={14} /> Lưu bản ghi
+            <Trash2 size={14} /> {isDeleting ? "Đang xóa..." : "Xóa cuộc họp"}
           </button>
-          <button
-            className={`button ${isApproved ? "button-secondary" : "button-primary"}`}
-            type="button"
-            title="Xác nhận nội dung biên bản"
-            onClick={handleApprove}
-          >
-            <Check size={14} /> {isApproved ? "Đã duyệt" : "Duyệt biên bản"}
-          </button>
+          {canReview && (
+            <button
+              className={`button ${isApproved ? "button-secondary" : "button-primary"}`}
+              type="button"
+              title="Xác nhận nội dung biên bản"
+              onClick={handleApprove}
+              disabled={isSaving || isApproved}
+            >
+              <Check size={14} /> {isApproved ? "Đã duyệt" : "Duyệt biên bản"}
+            </button>
+          )}
         </div>
       </header>
 
@@ -109,11 +150,15 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab }: MeetingHe
             <Sparkles size={18} />
           </span>
           <div>
-            <strong>Bản ghi và nội dung cuộc họp đã sẵn sàng</strong>
-            <span>Hãy xem lại những điều đã thống nhất và giao người phụ trách cho các việc còn thiếu.</span>
+            <strong>{isLiveMeeting && !canReview ? "Cuộc họp trực tiếp đã sẵn sàng" : "Bản ghi và nội dung cuộc họp đã sẵn sàng"}</strong>
+            <span>
+              {isLiveMeeting && !canReview
+                ? "Mở tab Bản ghi để bắt đầu ghi âm và xem văn bản realtime ngay trong cuộc họp."
+                : "Hãy xem lại những điều đã thống nhất và giao người phụ trách cho các việc còn thiếu."}
+            </span>
           </div>
-          <button className="text-button" type="button" onClick={() => setActiveTab("actions")}>
-            Xem việc cần làm →
+          <button className="text-button" type="button" onClick={() => setActiveTab(isLiveMeeting && !canReview ? "transcript" : "actions")}>
+            {isLiveMeeting && !canReview ? "Mở bản ghi →" : "Xem việc cần làm →"}
           </button>
         </div>
       )}

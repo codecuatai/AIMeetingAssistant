@@ -6,6 +6,7 @@ export class MeetingStreamClient {
   private retryCount = 0;
   private closedByCaller = false;
   private readonly seenEventIds = new Set<string>();
+  private readonly pendingMessages: Array<string | ArrayBuffer> = [];
 
   constructor(
     private readonly url: string,
@@ -20,7 +21,13 @@ export class MeetingStreamClient {
     if (this.closedByCaller) return;
     const socket = new WebSocket(this.url);
     this.socket = socket;
-    socket.onopen = () => { this.retryCount = 0; };
+    socket.onopen = () => {
+      this.retryCount = 0;
+      while (this.pendingMessages.length > 0) {
+        const payload = this.pendingMessages.shift();
+        if (payload !== undefined) socket.send(payload);
+      }
+    };
     socket.onmessage = (message) => {
       try {
         const event = JSON.parse(message.data) as RealtimeEvent;
@@ -42,7 +49,8 @@ export class MeetingStreamClient {
 
   send(payload: string | ArrayBuffer): void {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
-      throw new Error("meeting stream is not connected");
+      if (!this.closedByCaller) this.pendingMessages.push(payload);
+      return;
     }
     this.socket.send(payload);
   }

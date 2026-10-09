@@ -7,6 +7,7 @@ from worker.pipelines.meeting_pipeline import MeetingPipeline, PipelineStage
 from worker.pipelines.rag.indexing.chunker import chunk_transcript
 from worker.pipelines.speech_to_text.filters.filters import apply_filters
 from worker.pipelines.speech_to_text.models import TranscriptSegment
+from worker.providers.llm.heuristic import HeuristicStructuredLlm
 
 
 def test_media_validator_accepts_wav_signature() -> None:
@@ -14,6 +15,12 @@ def test_media_validator_accepts_wav_signature() -> None:
     result = detect_media_format(payload, "meeting.wav")
     assert result.media_kind == MediaKind.AUDIO
     assert result.detected_format == "wav"
+
+
+def test_media_validator_accepts_browser_recording_webm_signature() -> None:
+    result = detect_media_format(b"\x1a\x45\xdf\xa3" + b"\x00" * 20, "meeting.webm")
+    assert result.media_kind == MediaKind.AUDIO
+    assert result.detected_format == "webm"
 
 
 def test_media_validator_rejects_extension_spoofing() -> None:
@@ -54,3 +61,13 @@ def test_pipeline_exposes_stable_stage_order() -> None:
     checkpoint = MeetingPipeline().plan("mtg-1")
     assert checkpoint.next_stage() == PipelineStage.MEDIA_INGESTION
     assert len(MeetingPipeline.stages) == 7
+
+
+def test_heuristic_llm_returns_evidence_anchored_proposal() -> None:
+    proposal = HeuristicStructuredLlm().generate(
+        "extract",
+        schema_name="meeting-output/1.0.0",
+        context=["[s1] Chốt giữ nguyên schema.", "[s2] Lan sẽ cập nhật API."],
+    )
+    assert proposal["decisions"][0]["sourceIds"] == ["s1"]
+    assert proposal["actionItems"][0]["sourceIds"] == ["s2"]

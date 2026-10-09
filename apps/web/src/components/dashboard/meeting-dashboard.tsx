@@ -18,6 +18,7 @@ import {
   ArrowRight,
   Search,
   Filter,
+  Trash2,
 } from "lucide-react";
 
 function statusLabel(status: MeetingFixture["status"]): string {
@@ -37,7 +38,7 @@ function statusLabel(status: MeetingFixture["status"]): string {
 
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Bangkok",
+    timeZone: "Asia/Ho_Chi_Minh",
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -46,7 +47,15 @@ function formatDate(value: string): string {
   }).format(new Date(value));
 }
 
-export function MeetingDashboard({ meetings }: { meetings: MeetingFixture[] }) {
+export function MeetingDashboard({
+  meetings,
+  loading = false,
+  onDelete,
+}: {
+  meetings: MeetingFixture[];
+  loading?: boolean;
+  onDelete?: (meeting: MeetingFixture) => Promise<void>;
+}) {
   const [filterMode, setFilterMode] = useState<"all" | "review" | "completed">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
@@ -70,6 +79,7 @@ export function MeetingDashboard({ meetings }: { meetings: MeetingFixture[] }) {
     day: "2-digit",
     month: "long",
     year: "numeric",
+    timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date());
   const currentDate = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
 
@@ -92,7 +102,7 @@ export function MeetingDashboard({ meetings }: { meetings: MeetingFixture[] }) {
   }, [meetings, searchQuery, filterMode]);
 
   return (
-    <AppShell>
+    <AppShell meetings={meetings}>
       <div className="page-shell">
         <header className="page-header">
           <div>
@@ -294,41 +304,51 @@ export function MeetingDashboard({ meetings }: { meetings: MeetingFixture[] }) {
             </div>
           </div>
 
-          <div className="meeting-list" aria-label="Danh sách cuộc họp">
+          {loading && <div className="empty-state"><strong>Đang tải danh sách cuộc họp...</strong></div>}
+          {!loading && <div className="meeting-list" aria-label="Danh sách cuộc họp">
             {filteredMeetings.map((meeting) => {
               const output = meeting.output.executiveSummary8Groups;
               return (
-                <Link
-                  className="meeting-card"
-                  href={`/meetings/${meeting.id}` as Route}
-                  key={meeting.id}
-                >
-                  <span className="meeting-card-mark">
-                    <FileText size={16} />
-                  </span>
-                  <span className="meeting-card-main">
-                    <strong>{meeting.title}</strong>
-                    <small>
-                      {formatDate(meeting.anchorDatetime)} ·{" "}
-                      {meeting.operationalMode === "HYBRID_AUDIT"
-                        ? "Ghi âm và xem lại"
-                        : "Ghi âm trực tiếp"}
-                    </small>
-                  </span>
-                  <span className="meeting-card-summary">
-                    <span>{output.actionItems.length} việc</span>
-                    <span>
-                      {output.finalDecisions.length + output.unresolvedIssues.length} điều cần nhớ
+                <div className="meeting-card" key={meeting.id}>
+                  <Link className="meeting-card-link" href={`/meetings/${meeting.id}` as Route}>
+                    <span className="meeting-card-mark">
+                      <FileText size={16} />
                     </span>
-                  </span>
-                  <span className="status-pill status-review">
-                    <i />
-                    {statusLabel(meeting.status)}
-                  </span>
-                  <span className="row-arrow">
-                    <ChevronRight size={18} />
-                  </span>
-                </Link>
+                    <span className="meeting-card-main">
+                      <strong>{meeting.title}</strong>
+                      <small>
+                        {formatDate(meeting.anchorDatetime)} ·{" "}
+                        {meeting.operationalMode === "HYBRID_AUDIT"
+                          ? "Ghi âm và xem lại"
+                          : "Ghi âm trực tiếp"}
+                      </small>
+                    </span>
+                    <span className="meeting-card-summary">
+                      <span>{output.actionItems.length} việc</span>
+                      <span>
+                        {output.finalDecisions.length + output.unresolvedIssues.length} điều cần nhớ
+                      </span>
+                    </span>
+                    <span className="status-pill status-review">
+                      <i />
+                      {statusLabel(meeting.status)}
+                    </span>
+                    <span className="row-arrow">
+                      <ChevronRight size={18} />
+                    </span>
+                  </Link>
+                  {onDelete && (
+                    <button
+                      type="button"
+                      className="meeting-delete-button"
+                      aria-label={`Xóa cuộc họp ${meeting.title}`}
+                      title="Xóa cuộc họp"
+                      onClick={() => void onDelete(meeting)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  )}
+                </div>
               );
             })}
 
@@ -350,7 +370,7 @@ export function MeetingDashboard({ meetings }: { meetings: MeetingFixture[] }) {
                 </button>
               </div>
             )}
-          </div>
+          </div>}
         </section>
       </div>
     </AppShell>

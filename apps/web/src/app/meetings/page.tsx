@@ -1,6 +1,5 @@
-import { MeetingDashboard } from "../../components/dashboard/meeting-dashboard";
-import { meetingFixtures } from "../../mocks/fixtures/sprint14";
+import { MeetingsPageClient } from "../../components/dashboard/meetings-page-client";
 
 export default function MeetingsPage() {
-  return <MeetingDashboard meetings={meetingFixtures} />;
+  return <MeetingsPageClient />;
 }

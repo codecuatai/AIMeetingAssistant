@@ -12,6 +12,7 @@ interface ChatMessage {
 
 interface ChatViewProps {
   onSeekTo: (sourceId: string) => void;
+  meetingId: string;
 }
 
 const initialMessages: ChatMessage[] = [
@@ -30,12 +31,12 @@ const quickQuestions = [
   "Hạn chót của task Auth rate limiting là khi nào?",
 ];
 
-export function ChatView({ onSeekTo }: ChatViewProps) {
+export function ChatView({ onSeekTo, meetingId }: ChatViewProps) {
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [inputQuestion, setInputQuestion] = useState("");
   const [isTyping, setIsTyping] = useState(false);
 
-  const handleSend = (textToSend?: string) => {
+  const handleSend = async (textToSend?: string) => {
     const q = (textToSend || inputQuestion).trim();
     if (!q) return;
 
@@ -49,37 +50,19 @@ export function ChatView({ onSeekTo }: ChatViewProps) {
     setInputQuestion("");
     setIsTyping(true);
 
-    // Provide contextual mock AI reply based on sprint 14 context
-    setTimeout(() => {
-      let reply = "Dựa trên bản ghi cuộc họp, vấn đề này đã được thảo luận.";
-      let citations = ["s2"];
-
-      const lower = q.toLowerCase();
-      if (lower.includes("thống nhất") || lower.includes("chốt")) {
-        reply = "Cả nhóm đã thống nhất giữ nguyên PostgreSQL schema cho phiên bản Release v1.4 (Duy Tech Lead chốt).";
-        citations = ["s6"];
-      } else if (lower.includes("chưa có người nhận") || lower.includes("chưa giao")) {
-        reply = "Task 'Chạy k6 stress test 5.000 CCU trên Staging trước cuối tháng' hiện vẫn chưa có ai nhận phụ trách.";
-        citations = ["s7"];
-      } else if (lower.includes("kafka")) {
-        reply = "Việc chuyển sang Kafka chưa được chốt vì Minh (Platform) đề xuất cần benchmark chi phí hạ tầng và độ trễ trước.";
-        citations = ["s4", "s5"];
-      } else if (lower.includes("hạn chót") || lower.includes("rate limit") || lower.includes("auth")) {
-        reply = "Hải (Backend) cam kết refactor API refresh token và bổ sung Rate Limiting trước 17h thứ Năm (08/10).";
-        citations = ["s2", "s3"];
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          sender: "assistant",
-          text: reply,
-          citations,
-        },
-      ]);
+    try {
+      const response = await import("../../features/meetings/api").then(({ api }) => api.chat(meetingId, q));
+      setMessages((prev) => [...prev, {
+        id: `a-${Date.now()}`,
+        sender: "assistant",
+        text: response.answer,
+        citations: response.citations.flatMap((citation) => citation.sourceIds),
+      }]);
+    } catch (reason) {
+      setMessages((prev) => [...prev, { id: `a-${Date.now()}`, sender: "assistant", text: reason instanceof Error ? reason.message : "Không thể hỏi đáp lúc này." }]);
+    } finally {
       setIsTyping(false);
-    }, 600);
+    }
   };
 
   const onSubmit = (e: FormEvent) => {

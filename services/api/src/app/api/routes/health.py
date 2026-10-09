@@ -3,6 +3,9 @@ from datetime import UTC, datetime
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from app.core.config import settings
+from app.dependencies import meeting_repository, object_storage
+
 router = APIRouter()
 
 
@@ -20,10 +23,28 @@ async def live() -> HealthResponse:
 
 @router.get("/ready", response_model=HealthResponse)
 async def ready() -> HealthResponse:
-    # This remains explicit until real DB, Redis and object-storage probes are wired.
+    checks: dict[str, str] = {"database": "memory", "redis": "unknown", "object_storage": "configured"}
+    if settings.persistence_backend == "postgres":
+        try:
+            async with meeting_repository.engine.connect() as connection:
+                await connection.exec_driver_sql("SELECT 1")
+            checks["database"] = "ok"
+        except Exception:
+            checks["database"] = "unavailable"
+    try:
+        from redis.asyncio import Redis
+
+        client = Redis.from_url(settings.redis_url)
+        await client.ping()
+        await client.aclose()
+        checks["redis"] = "ok"
+    except Exception:
+        checks["redis"] = "unavailable"
+    checks["object_storage"] = "ok" if object_storage is not None else "unavailable"
+    ready_status = "ok" if all(value in {"ok", "memory", "configured"} for value in checks.values()) else "degraded"
     return HealthResponse(
-        status="degraded",
+        status=ready_status,
         service="api",
         timestamp=datetime.now(UTC),
-        checks={"database": "not_configured", "redis": "not_configured", "object_storage": "not_configured"},
+        checks=checks,
     )

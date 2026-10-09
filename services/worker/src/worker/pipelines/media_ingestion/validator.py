@@ -15,6 +15,10 @@ def detect_media_format(data: bytes, filename: str, *, max_bytes: int = MAX_MEDI
         return MediaValidationResult(MediaKind.AUDIO, "wav", len(data))
     if extension == ".mp3" and (data[:3] == b"ID3" or data[:2] in {b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"}):
         return MediaValidationResult(MediaKind.AUDIO, "mp3", len(data))
+    if extension == ".webm" and data[:4] == b"\x1a\x45\xdf\xa3":
+        return MediaValidationResult(MediaKind.AUDIO, "webm", len(data))
+    if extension == ".ogg" and data[:4] == b"OggS":
+        return MediaValidationResult(MediaKind.AUDIO, "ogg", len(data))
     if extension in {".mp4", ".m4a"} and data[4:8] == b"ftyp":
         return MediaValidationResult(MediaKind.VIDEO if extension == ".mp4" else MediaKind.AUDIO, extension[1:], len(data))
     raise InvalidMedia(f"unsupported or invalid media signature for {filename}")

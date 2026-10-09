@@ -20,10 +20,12 @@
 | POST | `/meetings` | tạo meeting và anchor | tạo `CREATED` |
 | GET | `/meetings` | liệt kê meeting của organization | không có |
 | GET | `/meetings/{meetingId}` | chi tiết và status meeting | không có |
-| POST | `/meetings/{meetingId}/upload-session` | nhận signed multipart upload URL | tạo asset intent |
+| DELETE | `/meetings/{meetingId}` | xóa meeting, transcript, summary và asset objects | xóa state |
+| POST | `/meetings/{meetingId}/upload-session` | nhận signed upload URL | tạo asset intent |
 | POST | `/meetings/{meetingId}/upload-complete` | hoàn tất object và enqueue pipeline | `UPLOADING` |
 | POST | `/meetings/{meetingId}/recording/start` | bắt đầu capture realtime | `RECORDING` |
 | POST | `/meetings/{meetingId}/recording/stop` | flush capture và enqueue verification | `PROCESSING_SPEECH` |
+| POST | `/meetings/{meetingId}/pipeline` | dispatch worker chain qua media, speech, LLM và RAG queues | tạo pipeline job |
 | GET | `/meetings/{meetingId}/transcript` | utterance phân trang và source alias | không có |
 | GET | `/meetings/{meetingId}/summary` | summary verified/proposed | không có |
 | PATCH | `/meetings/{meetingId}/action-items/{actionId}` | human edit hoặc assign | review audit |
@@ -41,10 +43,12 @@ Subset sau có thể chạy hiện tại và được kiểm tra bởi `services
 | --- | --- | --- |
 | POST | `/api/v1/meetings` | Tạo meeting ở state `CREATED`. |
 | GET | `/api/v1/meetings/{meetingId}` | Trả lifecycle status và pipeline revision. |
+| DELETE | `/api/v1/meetings/{meetingId}` | Xóa meeting cùng dữ liệu cascade và object storage assets, trả `204`. |
 | POST | `/api/v1/meetings/{meetingId}/process` | Kiểm tra utterance evidence và decision/action candidate được gửi lên, hydrate timestamp, từ chối item không hỗ trợ và trả `VERIFIED_READY`. |
+| POST | `/api/v1/meetings/{meetingId}/pipeline` | Đưa meeting vào Celery worker chain; checkpoint được lưu trong PostgreSQL. |
 | GET | `/api/v1/meetings/{meetingId}/summary` | Trả shape `meeting-output` 1.0.0 sau khi xử lý. |
 
-Local slice dùng in-memory repository và request candidate deterministic. Đây là API/domain integration test thật, không phải tuyên bố ASR, diarization, RAG hoặc LLM provider đang chạy. Bước production tiếp theo là enqueue worker pipeline và persist contract tương tự trong PostgreSQL/object storage.
+API có memory adapter để test nhanh và PostgreSQL/LocalStack adapter cho Docker Compose. Heuristic provider bảo đảm local flow deterministic; worker cũng có OpenAI-compatible adapter khi cấu hình `LLM_PROVIDER=openai_compatible` và `LLM_API_KEY`.
 
 ## 3. Request tạo meeting
 
@@ -52,7 +56,7 @@ Local slice dùng in-memory repository và request candidate deterministic. Đâ
 {
   "title": "Sprint 14 Review & Auth Hotfix",
   "anchorDatetime": "2026-10-06T14:00:00+07:00",
-  "timezone": "Asia/Bangkok",
+  "timezone": "Asia/Ho_Chi_Minh",
   "operationalMode": "HYBRID_AUDIT"
 }
 ```

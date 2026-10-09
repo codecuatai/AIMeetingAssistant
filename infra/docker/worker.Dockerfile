@@ -1,5 +1,9 @@
 FROM python:3.12-slim
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
@@ -16,4 +20,4 @@ RUN pip install --upgrade pip \
 
 USER appuser
 
-CMD ["celery", "-A", "worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues=meeting-processing,llm-extraction"]
+CMD ["celery", "-A", "worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues=meeting-processing,media-processing,speech-processing,llm-extraction,rag-indexing,exports"]

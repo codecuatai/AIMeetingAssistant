@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Play, Pause, Volume2, RotateCcw } from "lucide-react";
 
 interface AudioPlayerBarProps {
@@ -9,6 +9,8 @@ interface AudioPlayerBarProps {
   currentTime: number;
   duration: number;
   onSeek: (seconds: number) => void;
+  audioUrl?: string;
+  onDurationChange?: (seconds: number) => void;
 }
 
 function formatTime(seconds: number): string {
@@ -23,13 +25,33 @@ export function AudioPlayerBar({
   currentTime,
   duration,
   onSeek,
+  audioUrl,
+  onDurationChange,
 }: AudioPlayerBarProps) {
   const [playbackRate, setPlaybackRate] = useState<1 | 1.25 | 1.5>(1);
+  const audioRef = useRef<HTMLAudioElement>(null);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !audioUrl) return;
+    audio.currentTime = currentTime;
+    audio.playbackRate = playbackRate;
+    if (isPlaying) void audio.play().catch(() => undefined);
+    else audio.pause();
+  }, [audioUrl, currentTime, isPlaying, playbackRate]);
 
   const cycleRate = () => {
     if (playbackRate === 1) setPlaybackRate(1.25);
     else if (playbackRate === 1.25) setPlaybackRate(1.5);
     else setPlaybackRate(1);
+  };
+
+  const togglePlayback = () => {
+    if (audioUrl && audioRef.current) {
+      if (isPlaying) audioRef.current.pause();
+      else void audioRef.current.play().catch(() => undefined);
+    }
+    onTogglePlay();
   };
 
   const handleWaveformClick = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -46,7 +68,7 @@ export function AudioPlayerBar({
     <footer className="audio-player panel-surface" aria-label="Thanh phát ghi âm">
       <button
         className="play-button"
-        onClick={onTogglePlay}
+        onClick={togglePlayback}
         aria-label={isPlaying ? "Tạm dừng ghi âm" : "Phát ghi âm"}
         type="button"
       >
@@ -102,6 +124,18 @@ export function AudioPlayerBar({
         </button>
       </div>
 
+      {audioUrl && (
+        <audio
+          ref={audioRef}
+          src={audioUrl}
+          preload="metadata"
+          onLoadedMetadata={(event) => onDurationChange?.(event.currentTarget.duration)}
+          onTimeUpdate={(event) => onSeek(event.currentTarget.currentTime)}
+          onEnded={() => onTogglePlay()}
+          aria-label="Audio cuộc họp"
+        />
+      )}
+
       <button
         type="button"
         onClick={cycleRate}
@@ -120,7 +154,7 @@ export function AudioPlayerBar({
       </button>
 
       <span className="audio-status">
-        <i /> Bản ghi trên máy
+        <i /> {audioUrl ? "Audio từ kho lưu trữ" : "Chưa có audio"}
       </span>
     </footer>
   );

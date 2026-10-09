@@ -1,0 +1,134 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.modules.realtime.asr import RealtimeTranscript, realtime_asr
+
+
+def create_meeting(client: TestClient) -> str:
+    response = client.post(
+        "/api/v1/meetings",
+        json={"title": "Backend test", "anchorDatetime": "2026-10-09T10:00:00+07:00"},
+    )
+    assert response.status_code == 201
+    return response.json()["meetingId"]
+
+
+def process_payload() -> dict[str, object]:
+    return {
+        "utterances": [
+            {"sourceId": "s1", "startTime": 0, "endTime": 3, "speakerLabel": "Lan", "text": "Lan sẽ cập nhật API trước thứ Sáu."},
+            {"sourceId": "s2", "startTime": 3, "endTime": 6, "speakerLabel": "Minh", "text": "Chốt giữ nguyên PostgreSQL schema."},
+        ]
+    }
+
+
+def test_backend_exposes_transcript_chat_review_and_export() -> None:
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        processed = client.post(f"/api/v1/meetings/{meeting_id}/process", json=process_payload())
+        assert processed.status_code == 200, processed.text
+
+        transcript = client.get(f"/api/v1/meetings/{meeting_id}/transcript")
+        assert transcript.status_code == 200
+        assert len(transcript.json()["utterances"]) == 2
+
+        chat = client.post(f"/api/v1/meetings/{meeting_id}/chat", json={"question": "API"})
+        assert chat.status_code == 200
+        assert chat.json()["citations"][0]["sourceIds"] == ["s1"]
+
+        action_id = processed.json()["output"]["executiveSummary8Groups"]["actionItems"][0]["taskId"]
+        updated = client.patch(
+            f"/api/v1/meetings/{meeting_id}/actions/{action_id}",
+            json={"status": "IN_PROGRESS", "assignee": "Minh"},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["status"] == "IN_PROGRESS"
+
+        exported = client.post(f"/api/v1/meetings/{meeting_id}/export", json={"format": "markdown"})
+        assert exported.status_code == 200
+        assert exported.json()["asset"]["kind"] == "EXPORT"
+
+        reviewed = client.post(f"/api/v1/meetings/{meeting_id}/review", json={"decision": "CONFIRM"})
+        assert reviewed.status_code == 200
+
+
+def test_backend_validates_and_stores_audio_upload() -> None:
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        data = b"RIFF" + b"\x00" * 4 + b"WAVE" + b"\x00" * 20
+        response = client.post(
+            f"/api/v1/meetings/{meeting_id}/assets",
+            content=data,
+            headers={"X-Filename": "meeting.wav", "Content-Type": "audio/wav"},
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["kind"] == "ORIGINAL_MEDIA"
+
+
+def test_backend_accepts_browser_recording_webm() -> None:
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        response = client.post(
+            f"/api/v1/meetings/{meeting_id}/assets",
+            content=b"\x1a\x45\xdf\xa3" + b"\x00" * 20,
+            headers={"X-Filename": "meeting-recording.webm", "Content-Type": "audio/webm"},
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["kind"] == "ORIGINAL_MEDIA"
+
+
+def test_backend_deletes_meeting_and_its_assets() -> None:
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        uploaded = client.post(
+            f"/api/v1/meetings/{meeting_id}/assets",
+            content=b"RIFF" + b"\x00" * 4 + b"WAVE" + b"\x00" * 20,
+            headers={"X-Filename": "delete-me.wav", "Content-Type": "audio/wav"},
+        )
+        assert uploaded.status_code == 201
+
+        deleted = client.delete(f"/api/v1/meetings/{meeting_id}")
+        assert deleted.status_code == 204
+        assert client.get(f"/api/v1/meetings/{meeting_id}").status_code == 404
+        assert client.get(f"/api/v1/meetings/{meeting_id}/assets").status_code == 404
+
+
+def test_realtime_stream_emits_partial_and_final_transcript(monkeypatch) -> None:
+    async def fake_transcribe(payload: bytes, *, duration_seconds: float) -> RealtimeTranscript:
+        assert payload
+        return RealtimeTranscript(
+            text="Xin chào cuộc họp",
+            segments=[
+                {
+                    "sourceId": "live-1",
+                    "startTime": 0.0,
+                    "endTime": duration_seconds,
+                    "text": "Xin chào cuộc họp",
+                    "speakerLabel": "Đang nhận diện",
+                }
+            ],
+            duration_seconds=duration_seconds,
+        )
+
+    monkeypatch.setattr(realtime_asr, "transcribe", fake_transcribe)
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        with client.websocket_connect(f"/api/v1/meetings/{meeting_id}/stream") as socket:
+            assert socket.receive_json()["type"] == "connected"
+            socket.send_json({"type": "audio.chunk", "sequence": 0, "durationSeconds": 2.5})
+            socket.send_bytes(b"webm-header-and-first-chunk")
+            socket.send_json({"type": "audio.chunk", "sequence": 1, "durationSeconds": 5.0})
+            socket.send_bytes(b"second-chunk")
+
+            events: list[dict[str, object]] = []
+            while not any(event.get("eventType") == "transcript.partial" for event in events):
+                events.append(socket.receive_json())
+            partial = next(event for event in events if event.get("eventType") == "transcript.partial")
+            assert partial["payload"]["text"] == "Xin chào cuộc họp"
+
+            socket.send_json({"type": "stream.stop"})
+            final_events: list[dict[str, object]] = []
+            while not any(event.get("eventType") == "transcript.finalized" for event in final_events):
+                final_events.append(socket.receive_json())
+            final = next(event for event in final_events if event.get("eventType") == "transcript.finalized")
+            assert final["payload"]["isFinal"] is True

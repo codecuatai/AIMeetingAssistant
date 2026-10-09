@@ -1,0 +1,66 @@
+import type { MeetingOutput, MeetingStatus } from "@ai-meeting/contracts";
+import { createConfiguredApiClient, type ApiAsset, type ApiMeeting, type ApiUtterance } from "../../lib/api-client";
+import type { MeetingFixture, TranscriptUtterance } from "./model";
+
+export const api = createConfiguredApiClient();
+
+export function emptyMeetingOutput(meeting: ApiMeeting): MeetingOutput {
+  return {
+    schemaVersion: "1.0.0",
+    meetingId: meeting.meetingId,
+    anchorDatetime: meeting.anchorDatetime,
+    operationalMode: meeting.operationalMode,
+    executiveSummary8Groups: {
+      overview: "Đang chờ worker xử lý nội dung cuộc họp.",
+      technicalTopics: [],
+      finalDecisions: [],
+      tentativeDecisions: [],
+      unresolvedIssues: [],
+      actionItems: [],
+      unassignedAlerts: [],
+      lateJoinerBriefing: "",
+    },
+  };
+}
+
+function mapTranscript(rows: ApiUtterance[]): TranscriptUtterance[] {
+  return rows.map((row) => ({ ...row, isRetracted: false }));
+}
+
+export function toMeetingFixture(
+  meeting: ApiMeeting,
+  transcript: ApiUtterance[] = [],
+  summary?: Record<string, unknown>,
+  assets: ApiAsset[] = [],
+): MeetingFixture {
+  const output = (summary ?? emptyMeetingOutput(meeting)) as MeetingOutput;
+  const original = assets.find((asset) => asset.kind === "ORIGINAL_MEDIA");
+  return {
+    id: meeting.meetingId,
+    title: meeting.title,
+    anchorDatetime: meeting.anchorDatetime,
+    operationalMode: meeting.operationalMode,
+    status: meeting.status as MeetingStatus,
+    pipelineRevision: meeting.pipelineRevision,
+    transcript: mapTranscript(transcript),
+    output,
+    audioUrl: original?.downloadUrl ?? undefined,
+    assets: assets.map((asset) => ({
+      kind: asset.kind,
+      downloadUrl: asset.downloadUrl,
+      contentType: asset.contentType,
+    })),
+  };
+}
+
+export async function loadMeeting(meetingId: string): Promise<MeetingFixture> {
+  const meeting = await api.getMeeting(meetingId);
+  const [transcriptResponse, assets] = await Promise.all([
+    api.getTranscript(meetingId).catch(() => ({ meetingId, utterances: [] })),
+    api.listAssets(meetingId).catch(() => []),
+  ]);
+  const summary = ["VERIFIED_READY", "EXPORTED"].includes(meeting.status)
+    ? await api.getSummary(meetingId).catch(() => undefined)
+    : undefined;
+  return toMeetingFixture(meeting, transcriptResponse.utterances, summary, assets);
+}

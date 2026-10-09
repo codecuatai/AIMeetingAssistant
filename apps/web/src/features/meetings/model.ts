@@ -18,6 +18,8 @@ export interface MeetingFixture {
   pipelineRevision: number;
   transcript: TranscriptUtterance[];
   output: MeetingOutput;
+  audioUrl?: string;
+  assets?: Array<{ kind: string; downloadUrl?: string | null; contentType: string }>;
 }
 
 export type MeetingTab = "audio" | "transcript" | "summary" | "actions" | "decisions" | "chat";

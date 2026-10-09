@@ -51,7 +51,7 @@ class CandidateActionItem(ApiModel):
 
 class ProcessMeetingRequest(ApiModel):
     utterances: list[UtteranceInput] = Field(min_length=1)
-    overview: str = Field(min_length=1)
+    overview: str = ""
     technical_topics: list[str] = Field(default_factory=list)
     final_decisions: list[CandidateDecision] = Field(default_factory=list)
     tentative_decisions: list[CandidateDecision] = Field(default_factory=list)
@@ -73,3 +73,85 @@ class ProcessMeetingResponse(ApiModel):
     meeting: MeetingResponse
     output: dict[str, object]
     rejected_items: list[dict[str, str]]
+
+
+class PipelineDispatchResponse(ApiModel):
+    meeting_id: str
+    revision: int
+    status: str
+    task_id: str
+
+
+class MeetingListResponse(ApiModel):
+    items: list[MeetingResponse]
+    limit: int
+    offset: int
+
+
+class TranscriptResponse(ApiModel):
+    meeting_id: str
+    utterances: list[UtteranceInput]
+
+
+class AssetResponse(ApiModel):
+    asset_id: str
+    meeting_id: str
+    kind: str
+    object_key: str
+    content_type: str
+    byte_size: int
+    sha256: str
+    download_url: str | None = None
+
+
+class UploadSessionRequest(ApiModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_type: str = "application/octet-stream"
+    byte_size: int = Field(gt=0)
+
+
+class UploadSessionResponse(ApiModel):
+    asset_id: str
+    object_key: str
+    upload_url: str
+    expires_at: datetime
+
+
+class UploadCompleteRequest(ApiModel):
+    asset_id: str
+    sha256: str = Field(min_length=64, max_length=64)
+
+
+class ReviewRequest(ApiModel):
+    decision: str = Field(pattern=r"^(CONFIRM|REJECT)$")
+
+
+class ActionUpdateRequest(ApiModel):
+    status: ActionItemStatus | None = None
+    assignee: str | None = None
+
+
+class ChatRequest(ApiModel):
+    question: str = Field(min_length=1, max_length=2000)
+    limit: int = Field(default=6, ge=1, le=20)
+
+
+class CitationResponse(ApiModel):
+    source_ids: list[SourceId]
+    quote: str
+    start_time: float
+    end_time: float
+    score: float
+
+
+class ChatResponse(ApiModel):
+    answer: str
+    citations: list[CitationResponse]
+
+
+class ExportRequest(ApiModel):
+    format: str = Field(default="markdown", pattern=r"^(markdown|json)$")
+
+
+class ExportResponse(ApiModel):
+    asset: AssetResponse

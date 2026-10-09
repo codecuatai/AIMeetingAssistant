@@ -2,7 +2,7 @@
 
 > Baseline kỹ thuật và MVP chạy local cho trợ lý họp tiếng Việt dựa trên bằng chứng.
 
-**Trạng thái dự án:** đang phát triển. Repository phù hợp cho phát triển local và review kiến trúc; chưa phải là một hệ thống AI production hoàn chỉnh.
+**Trạng thái dự án:** backend MVP end-to-end đang phát triển. Repository chạy được local với API, PostgreSQL, Redis, Celery, LocalStack S3 và worker AI fallback; provider model production vẫn cần credential/evaluation riêng.
 
 Đây là monorepo baseline theo định hướng production cho trợ lý họp kỹ thuật tiếng Việt, hỗ trợ thu âm realtime, audit sau cuộc họp ở chế độ offline, biên bản dựa trên bằng chứng và quy trình human-in-the-loop.
 
@@ -27,8 +27,9 @@ Repository chuyển `AI_Meeting_Assistant_PRD_Hop_Nhat_v3.docx` thành một bas
 | Health endpoint bằng FastAPI | đã triển khai |
 | Luồng create/process/get-summary cho meeting | đã triển khai với in-memory repository |
 | Kiểm tra evidence và hydrate timestamp | đã triển khai và test bằng JSON Schema |
-| Folder pipeline worker và provider port | đã triển khai dưới dạng boundary |
-| Audio upload thật, FFmpeg, ASR, diarization, LLM và RAG | chưa kết nối |
+| Worker pipeline, durable checkpoint và provider adapters | đã triển khai local end-to-end |
+| Audio upload, object storage, transcript, evidence summary, review, chat, realtime và export | đã có backend MVP |
+| ASR/diarization model cloud/GPU và embedding production | có adapter; cần credential/model pinning để bật production |
 | Authentication, tenant isolation và persistence bền vững | chưa kết nối |
 
 ## Bản đồ repository
@@ -127,7 +128,7 @@ Bắt đầu với [docs/00-getting-started.md](docs/00-getting-started.md) đ�
 
 ## Trạng thái baseline hiện tại
 
-Repository hiện có local MVP slice có thể chạy cùng các boundary theo hướng production: meeting lifecycle của API, stage của worker pipeline, agent/provider port, primitive media/ASR/RAG deterministic, event contract và test. Đây vẫn chưa phải sản phẩm AI hoàn chỉnh. External model provider, FFmpeg execution thật, repository bền vững, authentication và public realtime route được cố ý đặt phía sau adapter cho tới khi credential, model version, consent policy và evaluation dataset được phê duyệt. Xem [technology-stack.md](docs/02-architecture/technology-stack.md) để đọc ma trận triển khai.
+Repository hiện có backend MVP end-to-end: meeting lifecycle, PostgreSQL adapter, object storage, upload policy, transcript/evidence verification, review, action update, NoteChat citation, SSE/WebSocket event, export và Celery worker pipeline. Worker local đã chạy FFmpeg, waveform/VAD, sidecar ASR, diarization năng lượng, grounding verifier, hashing embedding, pgvector indexing và Markdown/JSON/PDF export. ASR/diarization/embedding model production, authentication/authorization đầy đủ và cross-instance event fan-out vẫn cần credential, model pinning, consent policy và evaluation dataset được phê duyệt. Xem [technology-stack.md](docs/02-architecture/technology-stack.md) để đọc ma trận triển khai.
 
 ## License
 

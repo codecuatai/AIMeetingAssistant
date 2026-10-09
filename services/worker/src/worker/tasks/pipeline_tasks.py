@@ -1,7 +1,8 @@
-from celery import Task
+from celery import Task, chain
 
 from worker.celery_app import celery_app
-from worker.pipelines.meeting_pipeline import MeetingPipeline
+from worker.pipelines.runner import PipelineRunner
+from worker.agents.extractor.llm_agent import LlmExtractor
 
 
 class MeetingPipelineTask(Task):
@@ -17,20 +18,27 @@ class MeetingPipelineTask(Task):
     queue="meeting-processing",
 )
 def process_meeting(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
-    """Create an idempotent execution plan for a meeting pipeline.
+    return PipelineRunner().run(meeting_id, revision)
 
-    Stage implementations are injected as infrastructure adapters in the next slice.
-    The task already exposes a stable retry/queue boundary and checkpoint shape.
-    """
 
-    checkpoint = MeetingPipeline().plan(meeting_id, revision)
-    return {
-        "meeting_id": checkpoint.meeting_id,
-        "revision": checkpoint.revision,
-        "status": "planned",
-        "next_stage": checkpoint.next_stage(),
-        "stages": list(MeetingPipeline.stages),
-    }
+@celery_app.task(
+    bind=True,
+    base=MeetingPipelineTask,
+    name="worker.tasks.run_full_pipeline",
+    queue="meeting-processing",
+)
+def run_full_pipeline(self: MeetingPipelineTask, meeting_id: str, revision: int = 1, export_format: str | None = None) -> dict[str, object]:
+    return PipelineRunner().run(meeting_id, revision, export_format=export_format)
+
+
+@celery_app.task(bind=True, base=MeetingPipelineTask, name="worker.tasks.process_media", queue="media-processing")
+def process_media(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    return PipelineRunner().run_media(meeting_id, revision)
+
+
+@celery_app.task(bind=True, base=MeetingPipelineTask, name="worker.tasks.process_speech", queue="speech-processing")
+def process_speech(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    return PipelineRunner().run_speech(meeting_id, revision)
 
 
 @celery_app.task(
@@ -39,5 +47,53 @@ def process_meeting(self: MeetingPipelineTask, meeting_id: str, revision: int = 
     name="worker.tasks.generate_summary",
     queue="llm-extraction",
 )
-def generate_summary(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
-    return {"meeting_id": meeting_id, "revision": revision, "status": "awaiting-extractor-adapter"}
+def generate_summary(
+    self: MeetingPipelineTask,
+    meeting_id: str,
+    revision: int = 1,
+    transcript: list[tuple[str, str, float, float]] | None = None,
+) -> dict[str, object]:
+    if not transcript:
+        return {"meeting_id": meeting_id, "revision": revision, "status": "awaiting-transcript"}
+    proposal = LlmExtractor().extract(transcript, schema_version="1.0.0")
+    return {"meeting_id": meeting_id, "revision": revision, "status": "proposal_ready", "proposal": proposal}
+
+
+@celery_app.task(bind=True, base=MeetingPipelineTask, name="worker.tasks.extract_meeting", queue="llm-extraction")
+def extract_meeting(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    return PipelineRunner().run_intelligence(meeting_id, revision)
+
+
+@celery_app.task(bind=True, base=MeetingPipelineTask, name="worker.tasks.index_rag", queue="rag-indexing")
+def index_rag(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    runner = PipelineRunner()
+    result = runner.run_rag(meeting_id, revision)
+    runner.meetings.update_status(meeting_id, "VERIFIED_READY", revision)
+    return {"meeting_id": meeting_id, "revision": revision, "status": "indexed", **result}
+
+
+@celery_app.task(bind=True, base=MeetingPipelineTask, name="worker.tasks.render_export", queue="exports")
+def render_export(self: MeetingPipelineTask, meeting_id: str, format_name: str = "markdown", revision: int = 1) -> dict[str, object]:
+    runner = PipelineRunner()
+    intelligence = runner.state.get(meeting_id, revision, "INTELLIGENCE")
+    if intelligence is None or intelligence.status != "COMPLETED":
+        intelligence = runner.run_intelligence(meeting_id, revision)
+    summary = intelligence.output["summary"] if hasattr(intelligence, "output") else intelligence["summary"]
+    asset = runner.render_export(meeting_id, revision, format_name, summary=summary)
+    return {"meeting_id": meeting_id, "revision": revision, "status": "exported", "asset": asset}
+
+
+def enqueue_pipeline(meeting_id: str, revision: int = 1):
+    """Dispatch heavy stages to their dedicated queues."""
+    return chain(
+        process_media.si(meeting_id, revision),
+        process_speech.si(meeting_id, revision),
+        extract_meeting.si(meeting_id, revision),
+        index_rag.si(meeting_id, revision),
+    ).apply_async()
+
+
+@celery_app.task(bind=True, base=MeetingPipelineTask, name="worker.tasks.dispatch_pipeline", queue="meeting-processing")
+def dispatch_pipeline(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    result = enqueue_pipeline(meeting_id, revision)
+    return {"meeting_id": meeting_id, "revision": revision, "status": "queued", "chain_id": result.id}

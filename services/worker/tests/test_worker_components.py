@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import io
+import json
+import math
+import struct
+import wave
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from worker.agents.verifier.grounding import GroundingVerifier
+from worker.infrastructure.state import MemoryPipelineStateStore
+from worker.infrastructure.storage import MemoryObjectStore
+from worker.pipelines.audio_preprocessing.vad import detect_voice_spans
+from worker.pipelines.exports.renderers import render_json, render_markdown, render_pdf
+from worker.pipelines.rag.indexing.service import RagIndexer
+from worker.pipelines.runner import PipelineRunner
+from worker.core.config import WorkerSettings
+from worker.providers.asr.sidecar import SidecarAsrProvider
+from worker.providers.asr.openai_compatible import OpenAICompatibleAsrProvider
+from worker.providers.asr.factory import build_asr_provider
+from worker.providers.diarization.energy import EnergyDiarizationProvider
+from worker.providers.embeddings.hashing import HashingEmbeddingProvider
+from worker.providers.llm.config import LlmSettings
+from worker.providers.llm.factory import build_llm_provider
+from worker.providers.llm.openai_compatible import OpenAICompatibleStructuredLlm
+
+
+def _wav_with_voice() -> bytes:
+    samples = []
+    for index in range(16_000):
+        seconds = index / 16_000
+        samples.append(0.4 * math.sin(2 * math.pi * 220 * seconds) if 0.2 <= seconds < 0.8 else 0.0)
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(16_000)
+        writer.writeframes(b"".join(struct.pack("<h", int(sample * 32767)) for sample in samples))
+    return buffer.getvalue()
+
+
+def test_sidecar_asr_and_energy_diarization_are_local() -> None:
+    store = MemoryObjectStore()
+    store.put("normalized.wav", _wav_with_voice(), content_type="audio/wav")
+    store.put(
+        "normalized.wav.transcript.json",
+        json.dumps([{"sourceId": "s1", "startTime": 0.2, "endTime": 0.8, "text": "Chốt giữ nguyên API."}]).encode(),
+        content_type="application/json",
+    )
+    segments = SidecarAsrProvider(store).transcribe("normalized.wav", [])
+    assert segments[0].source_id == "s1"
+    assert detect_voice_spans(store.get("normalized.wav"))
+    assert EnergyDiarizationProvider(store).diarize("normalized.wav")[0].speaker_label == "SPEAKER_00"
+
+
+def test_cloud_provider_factories_support_groq_and_gemini() -> None:
+    asr = build_asr_provider(
+        WorkerSettings(asr_provider="groq", groq_api_key="test-key"),
+        MemoryObjectStore(),
+    )
+    llm = build_llm_provider(
+        LlmSettings(
+            provider="gemini",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            api_key="test-key",
+            model="gemini-3.5-flash",
+        )
+    )
+    assert isinstance(asr, OpenAICompatibleAsrProvider)
+    assert asr.base_url == "https://api.groq.com/openai/v1"
+    assert isinstance(llm, OpenAICompatibleStructuredLlm)
+
+
+def test_cloud_asr_splits_large_wav_without_running_a_local_model() -> None:
+    provider = OpenAICompatibleAsrProvider(
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+        model="whisper-large-v3-turbo",
+        max_file_bytes=1_000_000,
+        store=MemoryObjectStore(),
+    )
+    provider.max_file_bytes = 1_000
+    chunks = provider._chunks(_wav_with_voice())
+    assert len(chunks) > 1
+    assert sum(item[2] for item in chunks) == 1.0
+
+
+def test_grounding_verifier_rejects_unsupported_claim() -> None:
+    proposal = {
+        "decisions": [
+            {"decisionId": "d1", "status": "FINAL", "statement": "Chốt giữ nguyên API.", "sourceIds": ["s1"], "exactQuote": "Chốt giữ nguyên API."},
+            {"decisionId": "d2", "status": "FINAL", "statement": "Không có bằng chứng", "sourceIds": ["s1"], "exactQuote": "Hoàn toàn khác."},
+        ],
+        "actionItems": [],
+    }
+    verified, rejected = GroundingVerifier().verify(proposal, [{"sourceId": "s1", "startTime": 0.0, "endTime": 1.0, "text": "Chốt giữ nguyên API."}])
+    assert [item["decisionId"] for item in verified["decisions"]] == ["d1"]
+    assert rejected[0]["itemId"] == "d2"
+
+
+def test_pipeline_state_is_idempotent_and_rag_is_deterministic() -> None:
+    state = MemoryPipelineStateStore()
+    assert state.start("m1", 1, "MEDIA_INGESTION")
+    state.complete("m1", 1, "MEDIA_INGESTION", {"ok": True})
+    assert not state.start("m1", 1, "MEDIA_INGESTION")
+    indexer = RagIndexer(HashingEmbeddingProvider(32), max_chars=20)
+    chunks, embeddings = indexer.build("m1", [("s1", "API gateway"), ("s2", "database migration")])
+    assert chunks and len(embeddings[0]) == 32
+    assert embeddings == indexer.build("m1", [("s1", "API gateway"), ("s2", "database migration")])[1]
+
+
+def test_exports_are_available_in_all_readme_formats() -> None:
+    meeting = {"title": "Sprint", "meetingId": "m1"}
+    summary = {"executiveSummary8Groups": {"overview": "Overview", "technicalTopics": [], "finalDecisions": [], "tentativeDecisions": [], "unresolvedIssues": [], "actionItems": [], "unassignedAlerts": [], "lateJoinerBriefing": ""}}
+    assert render_json(summary).startswith(b"{")
+    assert b"# Sprint" in render_markdown(meeting, summary)
+    assert render_pdf(meeting, summary).startswith(b"%PDF-1.4")
+
+
+class _FakeMeetingStore:
+    def __init__(self, meeting_id: str, asset: dict[str, object]) -> None:
+        self.data = {meeting_id: {"meetingId": meeting_id, "anchorDatetime": datetime.now(UTC).isoformat(), "operationalMode": "HYBRID_AUDIT", "revision": 1}}
+        self.assets_by_meeting = {meeting_id: [asset]}
+        self.utterance_rows: list[dict[str, object]] = []
+        self.summary: dict[str, object] | None = None
+        self.chunks: list[dict[str, object]] = []
+
+    def meeting(self, meeting_id: str) -> dict[str, object]:
+        return self.data[meeting_id]
+
+    def assets(self, meeting_id: str, kind: str | None = None) -> list[dict[str, object]]:
+        rows = self.assets_by_meeting[meeting_id]
+        return [row for row in rows if kind is None or row["kind"] == kind]
+
+    def update_status(self, meeting_id: str, status: str, revision: int) -> None:
+        self.data[meeting_id]["status"] = status
+
+    def replace_utterances(self, meeting_id: str, rows: list[dict[str, object]]) -> None:
+        self.utterance_rows = rows
+
+    def save_asset(self, meeting_id: str, asset: dict[str, object]) -> None:
+        self.assets_by_meeting[meeting_id].append(asset)
+
+    def save_summary(self, meeting_id: str, summary: dict[str, object], rejected: list[dict[str, str]]) -> None:
+        self.summary = summary
+
+    def save_chunks(self, meeting_id: str, chunks: list[dict[str, object]], embeddings: list[list[float]]) -> None:
+        self.chunks = chunks
+
+
+def test_pipeline_runner_executes_all_stages_with_offline_adapters() -> None:
+    meeting_id = str(uuid4())
+    original_key = f"meetings/{meeting_id}/original/audio.wav"
+    store = MemoryObjectStore()
+    store.put(original_key, _wav_with_voice(), content_type="audio/wav")
+    store.put(
+        f"{original_key}.transcript.json",
+        json.dumps([
+            {"sourceId": "s1", "startTime": 0.2, "endTime": 1.0, "text": "Chốt giữ nguyên API."},
+            {"sourceId": "s2", "startTime": 1.0, "endTime": 2.0, "text": "Lan sẽ cập nhật API."},
+        ]).encode(),
+        content_type="application/json",
+    )
+    meetings = _FakeMeetingStore(meeting_id, {"assetId": str(uuid4()), "kind": "ORIGINAL_MEDIA", "objectKey": original_key})
+    runner = PipelineRunner(
+        settings=WorkerSettings(object_storage_backend="memory", state_backend="memory", asr_provider="sidecar"),
+        store=store,
+        state=MemoryPipelineStateStore(),
+        meetings=meetings,
+    )
+
+    class _PassthroughNormalizer:
+        def normalize(self, payload: bytes, filename: str) -> tuple[bytes, str]:
+            return payload, "sha256"
+
+    runner.normalizer = _PassthroughNormalizer()
+    result = runner.run(meeting_id)
+    assert result["status"] == "VERIFIED_READY"
+    assert result["transcriptCount"] == 2
+    assert result["ragChunks"] == 1
+    assert meetings.summary is not None
+    assert meetings.summary["executiveSummary8Groups"]["finalDecisions"]

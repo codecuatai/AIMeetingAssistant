@@ -20,10 +20,11 @@ Các meeting route được giữ nhỏ nhưng có thể chạy được:
 | --- | --- | --- |
 | `POST` | `/api/v1/meetings` | Tạo meeting ở state `CREATED` bằng in-memory repository. |
 | `GET` | `/api/v1/meetings/{meetingId}` | Đọc lifecycle status của meeting. |
+| `DELETE` | `/api/v1/meetings/{meetingId}` | Xóa meeting, dữ liệu cascade và các object audio/export liên quan. |
 | `POST` | `/api/v1/meetings/{meetingId}/process` | Nhận utterance đã normalize và candidate output, kiểm tra evidence, hydrate timestamp rồi chuyển meeting sang `VERIFIED_READY`. |
 | `GET` | `/api/v1/meetings/{meetingId}/summary` | Trả về meeting output có version sau khi xử lý. |
 
-Route này là contract/domain slice, không phải provider demo: `utterances` và candidate decision/action được cung cấp bởi test fixture. Bản production sẽ thay repository và nối route vào outbox/Celery pipeline sau khi cấu hình authentication, storage và model provider.
+Route này là contract/domain slice, không phải provider demo: `utterances` và candidate decision/action được cung cấp bởi test fixture. Docker Compose hiện dùng PostgreSQL và LocalStack S3; memory adapter vẫn được giữ cho test nhanh.
 
 Chạy API test từ repository root:
 

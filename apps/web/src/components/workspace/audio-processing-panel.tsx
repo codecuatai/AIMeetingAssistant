@@ -10,37 +10,32 @@ const processingSteps = [
   },
   {
     number: "02",
-    title: "Làm sạch âm thanh",
-    description: "Giảm tạp âm môi trường và chuẩn hóa âm lượng giọng nói.",
-    result: "Đã xong",
-  },
-  {
-    number: "03",
-    title: "Chuyển giọng nói thành chữ",
-    description: "Nhận dạng tiếng Việt chính xác và đồng bộ mốc thời gian từng từ.",
-    result: "Đã xong",
-  },
-  {
-    number: "04",
-    title: "Nhận diện người nói (Diarization)",
-    description: "Tự động phân biệt các giọng nói khác nhau trong phòng họp.",
-    result: "Đã xong",
-  },
-  {
-    number: "05",
-    title: "Tạo nội dung & trích xuất AI",
-    description: "Tự động tổng hợp tóm tắt, việc cần làm và các điều đã thống nhất.",
+    title: "Chuẩn hóa âm thanh",
+    description: "Chuyển về audio mono 16 kHz và tạo dữ liệu âm thanh cuối cùng cho bước nhận dạng.",
     result: "Đã xong",
   },
 ];
 
-export function AudioProcessingPanel({ fixture }: { fixture: MeetingFixture }) {
-  const duration = fixture.transcript.at(-1)?.endTime ?? 0;
+export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFixture; duration: number }) {
   const minutes = Math.floor(duration / 60);
   const seconds = Math.floor(duration % 60).toString().padStart(2, "0");
   const speakerCount = new Set(
     fixture.transcript.map((row) => row.speakerLabel.split(" · ")[0])
   ).size;
+  const ready = fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
+  const audioReady = [
+    "PROCESSING_SPEECH",
+    "ALIGNING_SPEAKERS",
+    "EXTRACTING_LLM",
+    "RAG_INDEXING",
+    "VERIFIED_READY",
+    "EXPORTED",
+  ].includes(fixture.status);
+  const completedSteps = ready || audioReady
+    ? processingSteps.length
+    : fixture.status === "UPLOADING" || fixture.status === "RECORDING"
+      ? 1
+      : 0;
 
   return (
     <section className="tab-view audio-processing-view">
@@ -48,10 +43,10 @@ export function AudioProcessingPanel({ fixture }: { fixture: MeetingFixture }) {
         <div>
           <span className="eyebrow">Quy trình tự động</span>
           <h2>Quy trình xử lý âm thanh</h2>
-          <p>Theo dõi từng bước từ tệp ghi âm thô đến nội dung văn bản hoàn chỉnh.</p>
+          <p>Theo dõi các bước từ tệp ghi âm thô đến audio cuối cùng trước khi chuyển thành văn bản.</p>
         </div>
         <span className="ready-label">
-          <i /> Đã hoàn tất 5/5 bước
+          <i /> {ready ? "Đã hoàn tất 2/2 bước" : `Đang xử lý · ${fixture.status}`}
         </span>
       </div>
 
@@ -60,10 +55,11 @@ export function AudioProcessingPanel({ fixture }: { fixture: MeetingFixture }) {
           <Check size={14} />
         </span>
         <div>
-          <strong>Cuộc họp đã được xử lý xong hoàn toàn</strong>
+          <strong>{ready ? "Âm thanh đã được chuẩn hóa hoàn tất" : "Worker đang chuẩn bị âm thanh"}</strong>
           <p>
-            Mô hình AI đã trích xuất đầy đủ biên bản. Bạn có thể mở các tab Bản ghi,
-            Tóm tắt và Việc cần làm ở trên để xem chi tiết.
+            {ready
+              ? "Audio cuối cùng đã sẵn sàng để chuyển sang bước nhận dạng giọng nói."
+              : "Trang sẽ tự động cập nhật khi từng bước tiền xử lý hoàn thành."}
           </p>
         </div>
       </div>
@@ -74,7 +70,7 @@ export function AudioProcessingPanel({ fixture }: { fixture: MeetingFixture }) {
             <article className="processing-step" key={step.number}>
               <div className="processing-step-marker">
                 <span>
-                  {index === processingSteps.length - 1 ? (
+                  {index < completedSteps ? (
                     <Check size={12} />
                   ) : (
                     step.number
@@ -86,8 +82,8 @@ export function AudioProcessingPanel({ fixture }: { fixture: MeetingFixture }) {
                 <div className="processing-step-heading">
                   <h3>{step.title}</h3>
                   <span className="processing-result">
-                    <CheckCircle2 size={11} style={{ marginRight: "3px", display: "inline" }} />
-                    {step.result}
+                    {index < completedSteps && <CheckCircle2 size={11} style={{ marginRight: "3px", display: "inline" }} />}
+                    {index < completedSteps ? "Đã xong" : index === completedSteps && !ready ? "Đang xử lý" : "Chờ xử lý"}
                   </span>
                 </div>
                 <p>{step.description}</p>
@@ -124,7 +120,9 @@ export function AudioProcessingPanel({ fixture }: { fixture: MeetingFixture }) {
               <dt style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                 <CheckCircle2 size={12} /> Trạng thái
               </dt>
-              <dd style={{ color: "var(--success)" }}>Sẵn sàng sử dụng</dd>
+              <dd style={{ color: ready ? "var(--success)" : "var(--muted)" }}>
+                {ready ? "Sẵn sàng sử dụng" : "Đang xử lý"}
+              </dd>
             </div>
           </dl>
         </aside>

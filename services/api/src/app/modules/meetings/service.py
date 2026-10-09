@@ -1,8 +1,14 @@
+from __future__ import annotations
+
+import inspect
+from collections.abc import Callable
+from typing import Any
 from uuid import uuid4
 
 from app.domain.models import ActionItem, DecisionItem, UtteranceEvidence
 from app.infrastructure.database.in_memory import InMemoryMeetingRepository, MeetingRecord
 from app.modules.intelligence.evidence import validate_summary_with
+from app.modules.intelligence.heuristic import enrich_request_with_local_proposals
 from app.modules.meetings.lifecycle import MeetingStatus, transition
 from app.modules.meetings.schemas import (
     CandidateActionItem,
@@ -20,25 +26,31 @@ class MeetingApplicationService:
     def __init__(self, repository: InMemoryMeetingRepository) -> None:
         self.repository = repository
 
-    def create(self, request: CreateMeetingRequest) -> MeetingRecord:
-        return self.repository.add(
+    async def create(self, request: CreateMeetingRequest) -> MeetingRecord:
+        return await self._call(
+            self.repository.add,
             MeetingRecord(
-                meeting_id=f"mtg_{uuid4().hex}",
+                meeting_id=str(uuid4()),
                 title=request.title,
                 anchor_datetime=request.anchor_datetime,
                 operational_mode=request.operational_mode,
             )
         )
 
-    def get(self, meeting_id: str) -> MeetingRecord:
-        record = self.repository.get(meeting_id)
+    async def get(self, meeting_id: str) -> MeetingRecord:
+        record = await self._call(self.repository.get, meeting_id)
         if record is None:
             raise MeetingNotFound(meeting_id)
         return record
 
-    def process(self, meeting_id: str, request: ProcessMeetingRequest) -> MeetingRecord:
-        record = self.get(meeting_id)
-        record.status = transition(record.status, MeetingStatus.UPLOADING)
+    async def list(self, *, limit: int = 50, offset: int = 0) -> list[MeetingRecord]:
+        return await self._call(self.repository.list, limit=limit, offset=offset)
+
+    async def process(self, meeting_id: str, request: ProcessMeetingRequest) -> MeetingRecord:
+        record = await self.get(meeting_id)
+        request = enrich_request_with_local_proposals(request)
+        if record.status == MeetingStatus.CREATED:
+            record.status = transition(record.status, MeetingStatus.UPLOADING)
         record.status = transition(record.status, MeetingStatus.PROCESSING_SPEECH)
 
         evidence = [
@@ -51,6 +63,11 @@ class MeetingApplicationService:
             )
             for row in request.utterances
         ]
+        await self._call(
+            self.repository.add_utterances,
+            meeting_id,
+            [row.model_dump(by_alias=True) for row in request.utterances],
+        )
         record.status = transition(record.status, MeetingStatus.ALIGNING_SPEAKERS)
         record.status = transition(record.status, MeetingStatus.EXTRACTING_LLM)
 
@@ -79,8 +96,47 @@ class MeetingApplicationService:
             },
         }
         record.rejected_items = [{"itemId": row.item_id, "reason": row.reason} for row in validation.rejected]
+        record.review_status = "VERIFIED"
         record.status = transition(record.status, MeetingStatus.VERIFIED_READY)
+        await self._call(self.repository.save, record)
         return record
+
+    async def utterances(self, meeting_id: str) -> list[dict[str, object]]:
+        await self.get(meeting_id)
+        return await self._call(self.repository.get_utterances, meeting_id)
+
+    async def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
+        await self.get(meeting_id)
+        return await self._call(self.repository.add_asset, meeting_id, asset)
+
+    async def get_asset(self, meeting_id: str, asset_id: str) -> dict[str, object] | None:
+        await self.get(meeting_id)
+        return await self._call(self.repository.get_asset, meeting_id, asset_id)
+
+    async def assets(self, meeting_id: str) -> list[dict[str, object]]:
+        await self.get(meeting_id)
+        return await self._call(self.repository.assets, meeting_id)
+
+    async def update_asset_sha256(self, meeting_id: str, asset_id: str, sha256: str) -> dict[str, object] | None:
+        await self.get(meeting_id)
+        return await self._call(self.repository.update_asset_sha256, meeting_id, asset_id, sha256)
+
+    async def save(self, record: MeetingRecord) -> MeetingRecord:
+        return await self._call(self.repository.save, record)
+
+    async def delete(self, meeting_id: str) -> MeetingRecord:
+        record = await self.get(meeting_id)
+        deleted = await self._call(self.repository.delete, meeting_id)
+        if deleted is False or deleted is None:
+            raise MeetingNotFound(meeting_id)
+        return record
+
+    @staticmethod
+    async def _call(method: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        result = method(*args, **kwargs)
+        if inspect.isawaitable(result):
+            return await result
+        return result
 
     @staticmethod
     def _all_decisions(request: ProcessMeetingRequest) -> list[CandidateDecision]:

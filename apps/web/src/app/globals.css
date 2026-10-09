@@ -499,6 +499,18 @@ h3 {
   background: var(--surface-soft);
 }
 
+.button-danger {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: rgba(201, 78, 97, 0.24);
+}
+
+.button-danger:hover {
+  color: white;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
 /* ==========================================================================
    Dashboard Components
    ========================================================================== */
@@ -684,12 +696,39 @@ h3 {
 
 .meeting-card {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 170px 140px 24px;
+  grid-template-columns: minmax(0, 1fr) 32px;
   align-items: center;
   gap: 16px;
   padding: 16px 24px;
   border-bottom: 1px solid var(--border);
   transition: background 0.16s ease, transform 0.12s ease;
+}
+
+.meeting-card-link {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 170px 140px 24px;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  color: inherit;
+}
+
+.meeting-delete-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.meeting-delete-button:hover,
+.meeting-delete-button:focus-visible {
+  color: var(--danger);
+  border-color: rgba(201, 78, 97, 0.24);
+  background: var(--danger-soft);
 }
 
 .meeting-card:last-child {
@@ -962,6 +1001,196 @@ h3 {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
+}
+
+.live-recording-panel {
+  margin: 28px 32px 0;
+  padding: 22px 24px;
+  border: 1px solid rgba(91, 91, 214, 0.24);
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--brand-soft), var(--surface));
+}
+
+.live-recording-panel.is-recording {
+  border-color: rgba(201, 78, 97, 0.32);
+  box-shadow: 0 8px 24px rgba(91, 91, 214, 0.1);
+}
+
+.live-recording-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.live-recording-icon {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  color: white;
+  background: var(--brand);
+}
+
+.live-recording-panel.is-recording .live-recording-icon {
+  background: var(--danger);
+  animation: status-pulse 2s infinite;
+}
+
+.live-recording-heading > div:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+
+.live-recording-heading h3 {
+  margin: 4px 0 4px;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.live-recording-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.live-recording-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.capture-mode-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.capture-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--surface);
+  text-align: left;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.capture-mode-option:hover:not(:disabled),
+.capture-mode-option.selected {
+  border-color: var(--brand);
+  color: var(--brand-dark);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.capture-mode-option > svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--brand);
+}
+
+.capture-mode-option span {
+  display: grid;
+  gap: 3px;
+}
+
+.capture-mode-option strong {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.capture-mode-option small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.capture-mode-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.live-recording-clock {
+  color: var(--danger);
+  font-family: ui-monospace, monospace;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.live-recording-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--brand-dark);
+  background: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgba(201, 78, 97, 0.12);
+  animation: status-pulse 1.5s infinite;
+}
+
+.live-recording-transcript {
+  margin-top: 14px;
+  padding: 15px 16px;
+  border: 1px solid rgba(91, 91, 214, 0.18);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.live-recording-transcript > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.live-recording-transcript span {
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.live-recording-transcript small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.live-recording-transcript p {
+  margin: 8px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.live-recording-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .ready-label {
@@ -1941,6 +2170,38 @@ h3 {
   line-height: 1.55;
 }
 
+.recording-clock {
+  display: block;
+  margin-top: 8px;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.live-transcript {
+  flex: 1 0 100%;
+  margin: 4px 0 0 56px;
+  padding: 14px 16px;
+  border: 1px solid rgba(91, 91, 214, 0.2);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.live-transcript > span {
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.live-transcript p {
+  margin: 7px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
 .record-note {
   margin-left: auto;
   padding: 6px 10px;
@@ -2236,6 +2497,9 @@ h3 {
     flex-basis: 225px;
   }
   .meeting-card {
+    grid-template-columns: minmax(0, 1fr) 30px;
+  }
+  .meeting-card-link {
     grid-template-columns: 34px minmax(0, 1fr) 135px 20px;
   }
   .meeting-card-summary {
@@ -2314,6 +2578,9 @@ h3 {
   .processing-summary {
     order: -1;
   }
+  .live-recording-panel {
+    margin: 20px 20px 0;
+  }
   .upload-card,
   .meeting-details-card {
     min-height: auto;
@@ -2345,8 +2612,11 @@ h3 {
     padding: 18px 16px;
   }
   .meeting-card {
-    grid-template-columns: 32px minmax(0, 1fr) 20px;
+    grid-template-columns: minmax(0, 1fr) 30px;
     padding: 14px 16px;
+  }
+  .meeting-card-link {
+    grid-template-columns: 32px minmax(0, 1fr) 20px;
   }
   .meeting-card .status-pill {
     display: none;
@@ -2357,6 +2627,24 @@ h3 {
   }
   .content-heading {
     flex-direction: column;
+  }
+  .live-recording-panel {
+    margin: 16px 16px 0;
+    padding: 18px;
+  }
+  .live-recording-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .live-recording-actions {
+    width: 100%;
+    margin: 4px 0 0 58px;
+  }
+  .live-recording-actions .button {
+    flex: 1;
+  }
+  .capture-mode-picker {
+    grid-template-columns: 1fr;
   }
   .review-banner {
     align-items: flex-start;

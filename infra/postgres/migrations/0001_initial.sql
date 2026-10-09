@@ -85,6 +85,7 @@ CREATE TABLE summary_documents (
     schema_version TEXT NOT NULL DEFAULT '1.0.0',
     status TEXT NOT NULL CHECK (status IN ('DRAFT', 'VERIFIED', 'CONFIRMED', 'REJECTED')),
     output_json JSONB NOT NULL,
+    rejected_items JSONB NOT NULL DEFAULT '[]'::jsonb,
     verified_at TIMESTAMPTZ,
     confirmed_by UUID REFERENCES users(id),
     confirmed_at TIMESTAMPTZ,

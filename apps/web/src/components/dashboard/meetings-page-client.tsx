@@ -1,0 +1,45 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { api, toMeetingFixture } from "../../features/meetings/api";
+import type { MeetingFixture } from "../../features/meetings/model";
+import { MeetingDashboard } from "./meeting-dashboard";
+
+export function MeetingsPageClient() {
+  const [meetings, setMeetings] = useState<MeetingFixture[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  async function deleteMeeting(meeting: MeetingFixture) {
+    if (!window.confirm(`Bạn có chắc muốn xóa cuộc họp “${meeting.title}”? Dữ liệu audio, bản ghi và tóm tắt cũng sẽ bị xóa.`)) {
+      return;
+    }
+    try {
+      await api.deleteMeeting(meeting.id);
+      setMeetings((current) => current.filter((item) => item.id !== meeting.id));
+    } catch (reason) {
+      window.alert(reason instanceof Error ? reason.message : "Không thể xóa cuộc họp");
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    api.listMeetings()
+      .then(async (response) => {
+        const loaded = response.items.map((meeting) => toMeetingFixture(meeting));
+        if (active) setMeetings(loaded);
+      })
+      .catch((reason: Error) => {
+        if (active) setError(reason.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  if (error) {
+    return <div className="empty-state"><strong>Không thể tải danh sách cuộc họp</strong><span>{error}</span></div>;
+  }
+  return <MeetingDashboard meetings={meetings} loading={loading} onDelete={deleteMeeting} />;
+}

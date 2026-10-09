@@ -7,13 +7,26 @@ services:
       APP_ENV: local
       LOG_LEVEL: INFO
       WEB_ORIGINS: http://localhost:3000
+      PERSISTENCE_BACKEND: postgres
+      OBJECT_STORAGE_BACKEND: s3
       DATABASE_URL: postgresql+asyncpg://meeting:meeting@postgres:5432/meeting_assistant
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT: http://storage:4566
+      S3_PUBLIC_ENDPOINT: http://localhost:4566
       S3_ACCESS_KEY: test
       S3_SECRET_KEY: test
       S3_BUCKET: meeting-assets
       JWT_SECRET: replace-me-before-production
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${MEETING_LLM_MODEL:-gemini-3.5-flash}
+      ASR_PROVIDER: ${ASR_PROVIDER:-groq}
+      ASR_BASE_URL: ${ASR_BASE_URL:-https://api.groq.com/openai/v1}
+      ASR_API_KEY: ${ASR_API_KEY:-}
+      ASR_MODEL: ${ASR_MODEL:-whisper-large-v3-turbo}
+      ASR_LANGUAGE: ${ASR_LANGUAGE:-vi}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
     ports:
       - "8000:8000"
     depends_on:
@@ -22,7 +35,7 @@ services:
       redis:
         condition: service_healthy
       storage:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/live')\""]
       interval: 10s
@@ -35,8 +48,36 @@ services:
       dockerfile: infra/docker/worker.Dockerfile
     environment:
       REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://meeting:meeting@postgres:5432/meeting_assistant
+      S3_ENDPOINT: http://storage:4566
+      S3_ACCESS_KEY: test
+      S3_SECRET_KEY: test
+      S3_BUCKET: meeting-assets
+      S3_REGION: us-east-1
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${MEETING_LLM_MODEL:-gemini-3.5-flash}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ASR_PROVIDER: ${ASR_PROVIDER:-groq}
+      ASR_BASE_URL: ${ASR_BASE_URL:-https://api.groq.com/openai/v1}
+      ASR_API_KEY: ${ASR_API_KEY:-}
+      ASR_MODEL: ${ASR_MODEL:-whisper-large-v3-turbo}
+      ASR_LANGUAGE: ${ASR_LANGUAGE:-vi}
+      ASR_MAX_FILE_BYTES: ${ASR_MAX_FILE_BYTES:-24000000}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      DIARIZATION_PROVIDER: ${DIARIZATION_PROVIDER:-energy}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hashing}
+      TRANSLATION_PROVIDER: ${TRANSLATION_PROVIDER:-identity}
+      WORKER_STATE_BACKEND: ${WORKER_STATE_BACKEND:-postgres}
+      WORKER_OBJECT_STORAGE_BACKEND: ${WORKER_OBJECT_STORAGE_BACKEND:-s3}
+      WORKER_STAGE_DELAY_SECONDS: ${WORKER_STAGE_DELAY_SECONDS:-1.0}
     depends_on:
       redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      storage:
         condition: service_healthy
 
   web:

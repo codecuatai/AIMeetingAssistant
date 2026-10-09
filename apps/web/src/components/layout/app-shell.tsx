@@ -5,12 +5,28 @@ import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Home, Plus, FileText, User, Sun, Moon, Search } from "lucide-react";
-import { meetingFixtures } from "../../mocks/fixtures/sprint14";
+import type { MeetingFixture } from "../../features/meetings/model";
+import { api, toMeetingFixture } from "../../features/meetings/api";
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, meetings: suppliedMeetings }: { children: React.ReactNode; meetings?: MeetingFixture[] }) {
   const pathname = usePathname();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [searchQuery, setSearchQuery] = useState("");
+  const [loadedMeetings, setLoadedMeetings] = useState<MeetingFixture[]>(suppliedMeetings ?? []);
+
+  useEffect(() => {
+    if (suppliedMeetings) {
+      setLoadedMeetings(suppliedMeetings);
+      return;
+    }
+    let active = true;
+    api.listMeetings().then((response) => {
+      if (active) setLoadedMeetings(response.items.map((meeting) => toMeetingFixture(meeting)));
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [suppliedMeetings]);
+
+  const meetings = suppliedMeetings ?? loadedMeetings;
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("ai_meeting_theme") as "light" | "dark" | null;
@@ -35,7 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return pathname === href;
   };
 
-  const filteredMeetings = meetingFixtures.filter((meeting) =>
+  const filteredMeetings = meetings.filter((meeting) =>
     meeting.title.toLowerCase().includes(searchQuery.toLowerCase().trim())
   );
 
@@ -71,10 +87,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="saved-meetings" style={{ overflowY: "auto", flex: "1 1 0" }}>
           <div className="saved-heading">
             <span>Cuộc họp đã lưu</span>
-            <span className="saved-count">{meetingFixtures.length}</span>
+            <span className="saved-count">{meetings.length}</span>
           </div>
 
-          {meetingFixtures.length > 3 && (
+          {meetings.length > 3 && (
             <div style={{ padding: "0 8px 10px" }}>
               <div
                 style={{

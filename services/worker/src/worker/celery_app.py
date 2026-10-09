@@ -13,6 +13,13 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_routes={
         "worker.tasks.process_meeting": {"queue": "meeting-processing"},
+        "worker.tasks.run_full_pipeline": {"queue": "meeting-processing"},
+        "worker.tasks.dispatch_pipeline": {"queue": "meeting-processing"},
+        "worker.tasks.process_media": {"queue": "media-processing"},
+        "worker.tasks.process_speech": {"queue": "speech-processing"},
         "worker.tasks.generate_summary": {"queue": "llm-extraction"},
+        "worker.tasks.extract_meeting": {"queue": "llm-extraction"},
+        "worker.tasks.index_rag": {"queue": "rag-indexing"},
+        "worker.tasks.render_export": {"queue": "exports"},
     },
 )

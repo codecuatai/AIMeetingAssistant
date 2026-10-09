@@ -14,6 +14,7 @@ import {
   ArrowRight,
   Loader2,
 } from "lucide-react";
+import { api } from "../../features/meetings/api";
 
 type MeetingSource = "upload" | "record";
 
@@ -24,11 +25,17 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function toVietnamIso(value: string): string {
+  const withSeconds = value.length === 16 ? `${value}:00` : value;
+  return new Date(`${withSeconds}+07:00`).toISOString();
+}
+
 export function NewMeetingForm() {
   const router = useRouter();
   const [title, setTitle] = useState("Sprint 14 Review & Auth Hotfix");
   const [mode, setMode] = useState<MeetingSource>("upload");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [anchorDatetime, setAnchorDatetime] = useState("2026-10-06T14:00");
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -53,7 +60,29 @@ export function NewMeetingForm() {
     acceptFile(event.dataTransfer.files[0]);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function openRealtimeMeeting() {
+    if (isSubmitting) return;
+    if (!title.trim()) {
+      setError("Vui lòng nhập tên cuộc họp.");
+      return;
+    }
+    setMode("record");
+    setIsSubmitting(true);
+    setError("");
+    try {
+      const meeting = await api.createMeeting({
+        title: title.trim(),
+        anchorDatetime: toVietnamIso(anchorDatetime),
+        operationalMode: "REALTIME_STREAMING",
+      });
+      router.push(`/meetings/${meeting.meetingId}` as Route);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể mở cuộc họp trực tiếp");
+      setIsSubmitting(false);
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!title.trim()) {
       setError("Vui lòng nhập tên cuộc họp.");
@@ -63,12 +92,28 @@ export function NewMeetingForm() {
       setError("Hãy chọn video hoặc audio của cuộc họp trước khi tiếp tục.");
       return;
     }
+    if (mode === "record") {
+      await openRealtimeMeeting();
+      return;
+    }
 
     setIsSubmitting(true);
-    // Smooth transition simulation to workspace
-    setTimeout(() => {
-      router.push("/meetings/mtg_sprint14_auth_hotfix" as Route);
-    }, 400);
+    setError("");
+    try {
+      const meeting = await api.createMeeting({
+        title: title.trim(),
+        anchorDatetime: toVietnamIso(anchorDatetime),
+        operationalMode: "HYBRID_AUDIT",
+      });
+      const file = selectedFile;
+      if (!file) throw new Error("Hãy chọn tệp audio hoặc video trước khi tiếp tục.");
+      await api.uploadAsset(meeting.meetingId, file);
+      await api.dispatchPipeline(meeting.meetingId);
+      router.push(`/meetings/${meeting.meetingId}` as Route);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể tạo cuộc họp");
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -150,7 +195,7 @@ export function NewMeetingForm() {
                 <span>
                   hoặc <u>chọn tệp từ máy tính</u>
                 </span>
-                <small>Hỗ trợ MP4, MOV, AVI, MP3, WAV, M4A · Tối đa 200 MB</small>
+                <small>Hỗ trợ MP4, MP3, WAV, M4A, WebM, OGG · Tối đa 200 MB</small>
               </label>
 
               {selectedFile && (
@@ -178,13 +223,18 @@ export function NewMeetingForm() {
                 <Mic size={18} />
               </span>
               <div>
-                <strong>Sẵn sàng ghi âm trực tiếp</strong>
-                <p>
-                  Ở bước tiếp theo, bạn có thể cho phép trình duyệt truy cập microphone
-                  và bắt đầu ghi âm cuộc họp theo thời gian thực.
-                </p>
+                <strong>Mở bản ghi cuộc họp</strong>
+                <p>Chuyển thẳng vào không gian bản ghi để bắt đầu ghi âm và xem văn bản realtime ngay trên cùng một màn hình.</p>
               </div>
-              <span className="record-note">Chưa bắt đầu</span>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => void openRealtimeMeeting()}
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Mic size={14} />} Bắt đầu ghi âm
+              </button>
+              <span className="record-note">Ghi âm trong cuộc họp</span>
             </div>
           )}
 
@@ -213,24 +263,15 @@ export function NewMeetingForm() {
             />
           </label>
 
-          <div className="form-grid">
-            <label className="field-label" htmlFor="meeting-date">
-              Thời gian bắt đầu
-              <input
-                id="meeting-date"
-                type="datetime-local"
-                defaultValue="2026-10-06T14:00"
-              />
-            </label>
-            <label className="field-label" htmlFor="meeting-timezone">
-              Múi giờ
-              <select id="meeting-timezone" defaultValue="Asia/Bangkok">
-                <option value="Asia/Bangkok">Asia/Bangkok (GMT+7)</option>
-                <option value="Asia/Ho_Chi_Minh">Asia/Ho_Chi_Minh (GMT+7)</option>
-                <option value="UTC">UTC (GMT+0)</option>
-              </select>
-            </label>
-          </div>
+          <label className="field-label" htmlFor="meeting-date">
+            Thời gian bắt đầu (giờ Việt Nam)
+            <input
+              id="meeting-date"
+              type="datetime-local"
+              value={anchorDatetime}
+              onChange={(event) => setAnchorDatetime(event.target.value)}
+            />
+          </label>
 
           <div className="privacy-note">
             <span>
@@ -261,7 +302,7 @@ export function NewMeetingForm() {
                 </>
               ) : (
                 <>
-                  Tiếp tục <ArrowRight size={14} />
+                  {mode === "record" ? "Bắt đầu ghi âm" : "Tiếp tục"} <ArrowRight size={14} />
                 </>
               )}
             </button>

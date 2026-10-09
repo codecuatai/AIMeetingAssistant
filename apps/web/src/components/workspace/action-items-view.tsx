@@ -7,17 +7,19 @@ import type { ActionItem } from "@ai-meeting/contracts";
 interface ActionItemsViewProps {
   actionItems: ActionItem[];
   onSeekTo: (sourceId: string) => void;
+  onUpdate: (taskId: string, update: { status?: ActionItem["status"]; assignee?: string }) => Promise<void>;
 }
 
 function priorityLabel(priority: ActionItem["priority"]): string {
   return priority === "HIGH" ? "Ưu tiên cao" : priority === "MEDIUM" ? "Bình thường" : "Có thể làm sau";
 }
 
-export function ActionItemsView({ actionItems, onSeekTo }: ActionItemsViewProps) {
+export function ActionItemsView({ actionItems, onSeekTo, onUpdate }: ActionItemsViewProps) {
   const [completedIds, setCompletedIds] = useState<Record<string, boolean>>({});
 
-  const toggleComplete = (taskId: string) => {
-    setCompletedIds((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
+  const toggleComplete = async (taskId: string, checked: boolean) => {
+    setCompletedIds((prev) => ({ ...prev, [taskId]: checked }));
+    await onUpdate(taskId, { status: checked ? "DONE" : "IN_PROGRESS" });
   };
 
   const unassignedCount = actionItems.filter((item) => item.isUnassigned).length;
@@ -53,7 +55,7 @@ export function ActionItemsView({ actionItems, onSeekTo }: ActionItemsViewProps)
 
       <div className="stack">
         {actionItems.map((item) => {
-          const isDone = !!completedIds[item.taskId];
+          const isDone = item.status === "DONE" || !!completedIds[item.taskId];
           return (
             <article
               className={`action-card ${item.isUnassigned ? "needs-review" : ""}`}
@@ -68,7 +70,7 @@ export function ActionItemsView({ actionItems, onSeekTo }: ActionItemsViewProps)
                 <input
                   type="checkbox"
                   checked={isDone}
-                  onChange={() => toggleComplete(item.taskId)}
+                  onChange={(event) => { void toggleComplete(item.taskId, event.target.checked); }}
                   aria-label={`Đánh dấu hoàn thành: ${item.taskDescription}`}
                   style={{
                     width: "16px",
@@ -116,6 +118,16 @@ export function ActionItemsView({ actionItems, onSeekTo }: ActionItemsViewProps)
               {item.isUnassigned && !isDone && (
                 <div className="warning-line">
                   <AlertTriangle size={13} /> Chưa có người nhận · Cần chỉ định người phụ trách
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      const assignee = window.prompt("Nhập người phụ trách", "");
+                      if (assignee?.trim()) void onUpdate(item.taskId, { assignee: assignee.trim() });
+                    }}
+                  >
+                    Chỉ định
+                  </button>
                 </div>
               )}
             </article>
