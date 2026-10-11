@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { useState, useMemo } from "react";
 import type { MeetingFixture } from "../../features/meetings/model";
 import { AppShell } from "../layout/app-shell";
+import { useAuth } from "../../features/auth/auth-context";
 import {
   Plus,
   Sparkles,
@@ -56,6 +57,7 @@ export function MeetingDashboard({
   loading?: boolean;
   onDelete?: (meeting: MeetingFixture) => Promise<void>;
 }) {
+  const { user } = useAuth();
   const [filterMode, setFilterMode] = useState<"all" | "review" | "processing" | "completed" | "failed">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
@@ -119,7 +121,7 @@ export function MeetingDashboard({
         <header className="page-header">
           <div>
             <span className="eyebrow">{currentDate}</span>
-            <h1>Chào bạn, Duy</h1>
+            <h1>Chào bạn{user ? `, ${user.displayName}` : ""}</h1>
             <p className="page-description">
               Mọi điều quan trọng sau cuộc họp đều được gom lại ở đây.
             </p>

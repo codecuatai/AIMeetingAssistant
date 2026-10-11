@@ -4,12 +4,14 @@ import Link from "next/link";
 import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Home, Plus, FileText, User, Sun, Moon, Search } from "lucide-react";
+import { Home, Plus, FileText, User, Sun, Moon, Search, LogOut, LogIn } from "lucide-react";
 import type { MeetingFixture } from "../../features/meetings/model";
 import { api, toMeetingFixture } from "../../features/meetings/api";
+import { useAuth } from "../../features/auth/auth-context";
 
 export function AppShell({ children, meetings: suppliedMeetings }: { children: React.ReactNode; meetings?: MeetingFixture[] }) {
   const pathname = usePathname();
+  const { user, logout } = useAuth();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [searchQuery, setSearchQuery] = useState("");
   const [loadedMeetings, setLoadedMeetings] = useState<MeetingFixture[]>(suppliedMeetings ?? []);
@@ -130,22 +132,53 @@ export function AppShell({ children, meetings: suppliedMeetings }: { children: R
         </div>
 
         <div className="sidebar-footer">
-          <span className="avatar" aria-hidden="true">
-            <User size={14} />
-          </span>
-          <span>
-            <strong>Duy Lead</strong>
-            <small>Tài khoản cá nhân</small>
-          </span>
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            onClick={toggleTheme}
-            aria-label={theme === "light" ? "Chuyển sang chế độ tối" : "Chuyển sang chế độ sáng"}
-            title={theme === "light" ? "Chế độ tối" : "Chế độ sáng"}
-          >
-            {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
-          </button>
+          {user ? (
+            <>
+              <span className="avatar" aria-hidden="true" title={user.email}>
+                {user.displayName ? user.displayName.slice(0, 2).toUpperCase() : <User size={14} />}
+              </span>
+              <span className="user-info-text">
+                <strong>{user.displayName}</strong>
+                <small>{user.organizationName || user.role}</small>
+              </span>
+              <div className="footer-actions">
+                <button
+                  type="button"
+                  className="logout-btn"
+                  onClick={logout}
+                  aria-label="Đăng xuất"
+                  title="Đăng xuất"
+                >
+                  <LogOut size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="theme-toggle-btn"
+                  onClick={toggleTheme}
+                  aria-label={theme === "light" ? "Chuyển sang chế độ tối" : "Chuyển sang chế độ sáng"}
+                  title={theme === "light" ? "Chế độ tối" : "Chế độ sáng"}
+                >
+                  {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Link href={"/login" as Route} className="login-link-btn" title="Đăng nhập tài khoản">
+                <LogIn size={14} />
+                <span>Đăng nhập</span>
+              </Link>
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                onClick={toggleTheme}
+                aria-label={theme === "light" ? "Chuyển sang chế độ tối" : "Chuyển sang chế độ sáng"}
+                title={theme === "light" ? "Chế độ tối" : "Chế độ sáng"}
+              >
+                {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
+              </button>
+            </>
+          )}
         </div>
       </aside>
       <main className="app-main">{children}</main>

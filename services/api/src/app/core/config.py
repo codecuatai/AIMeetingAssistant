@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     s3_secret_key: str = "test"
     s3_bucket: str = "meeting-assets"
     s3_region: str = "us-east-1"
-    jwt_secret: str = Field(default="replace-me-before-production", repr=False)
+    jwt_secret: str = Field(default="replace-me-before-production-32-chars-secret", repr=False)
     jwt_issuer: str = "ai-meeting-assistant"
     max_upload_bytes: int = 209_715_200
     signed_url_ttl_seconds: int = 900

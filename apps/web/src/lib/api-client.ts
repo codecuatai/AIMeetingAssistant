@@ -48,20 +48,64 @@ export interface ApiChatResponse {
   }>;
 }
 
+import type { AuthTokenResponse, LoginRequest, RegisterRequest, User } from "@ai-meeting/contracts";
+
+let currentAuthToken: string | null = null;
+
+export function setAuthToken(token: string | null) {
+  currentAuthToken = token;
+}
+
+export function getAuthToken(): string | null {
+  if (currentAuthToken) return currentAuthToken;
+  if (typeof window !== "undefined") {
+    try {
+      return localStorage.getItem("ai_meeting_auth_token");
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export function createApiClient(baseUrl: string) {
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    const token = getAuthToken();
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "X-Contract-Version": "1.0.0",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...((init?.headers as Record<string, string>) ?? {}),
+    };
+
     const response = await fetch(`${baseUrl}${path}`, {
       ...init,
-      headers: {
-        "Content-Type": "application/json",
-        "X-Contract-Version": "1.0.0",
-        ...init?.headers,
-      },
+      headers,
     });
 
     if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
-      throw new ApiError(body?.error?.message ?? "API request failed", response.status, body?.error?.code);
+      const body = (await response.json().catch(() => null)) as {
+        error?: { code?: string; message?: string };
+        detail?: { code?: string; message?: string } | Array<{ msg?: string }> | string;
+      } | null;
+
+      let message = "Yêu cầu máy chủ thất bại.";
+      let code: string | undefined;
+
+      if (body?.error?.message) {
+        message = body.error.message;
+        code = body.error.code;
+      } else if (body?.detail) {
+        if (typeof body.detail === "string") {
+          message = body.detail;
+        } else if (Array.isArray(body.detail)) {
+          message = body.detail.map((item) => item.msg ?? "Dữ liệu không hợp lệ").join(", ");
+        } else if (typeof body.detail === "object") {
+          message = body.detail.message ?? "Lỗi xác thực dữ liệu";
+          code = body.detail.code;
+        }
+      }
+      throw new ApiError(message, response.status, code);
     }
     if (response.status === 204) return undefined as T;
     return response.json() as Promise<T>;
@@ -131,6 +175,17 @@ export function createApiClient(baseUrl: string) {
         method: "POST",
         body: JSON.stringify({ format }),
       }),
+    login: (payload: LoginRequest) =>
+      request<AuthTokenResponse>("/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    register: (payload: RegisterRequest) =>
+      request<AuthTokenResponse>("/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    getMe: () => request<User>("/v1/auth/me"),
   };
 }
 
