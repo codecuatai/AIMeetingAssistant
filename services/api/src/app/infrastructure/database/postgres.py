@@ -41,6 +41,13 @@ class PostgresMeetingRepository:
 
     async def initialize(self) -> None:
         async with self.engine.begin() as connection:
+            # Ensure authentication schema exists even on existing pre-migration databases
+            await connection.execute(
+                text("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;")
+            )
+            await connection.execute(
+                text("CREATE INDEX IF NOT EXISTS users_email_active_idx ON users (email) WHERE deleted_at IS NULL;")
+            )
             organization = (
                 await connection.execute(
                     text("SELECT id FROM organizations WHERE slug = :slug LIMIT 1"),
@@ -74,6 +81,32 @@ class PostgresMeetingRepository:
                 ),
                 {"organization_id": organization, "user_id": user},
             )
+
+            # Seed demo user for testing login out of the box
+            from app.core.security import hash_password
+            lead_id = (
+                await connection.execute(
+                    text("SELECT id FROM users WHERE LOWER(email) = 'duy.lead@local.dev' LIMIT 1")
+                )
+            ).scalar_one_or_none()
+            if lead_id is None:
+                lead_id = (
+                    await connection.execute(
+                        text(
+                            "INSERT INTO users (email, display_name, password_hash) "
+                            "VALUES ('duy.lead@local.dev', 'Duy Lead', :hash) RETURNING id"
+                        ),
+                        {"hash": hash_password("Password123@")},
+                    )
+                ).scalar_one()
+                await connection.execute(
+                    text(
+                        "INSERT INTO organization_memberships (organization_id, user_id, role) "
+                        "VALUES (:organization_id, :user_id, 'OWNER') ON CONFLICT DO NOTHING"
+                    ),
+                    {"organization_id": organization, "user_id": lead_id},
+                )
+
             self.organization_id = organization
             self.user_id = user
 
@@ -335,4 +368,108 @@ class PostgresMeetingRepository:
     async def _ensure_defaults(self) -> None:
         if self.organization_id is None or self.user_id is None:
             await self.initialize()
+
+
+class PostgresIdentityRepository:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self.engine = engine
+
+    async def get_by_email(self, email: str):
+        from app.modules.identity.models import UserRecord
+
+        async with self.engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT u.id, u.email, u.password_hash, u.display_name, "
+                        "m.organization_id, o.name AS organization_name, m.role "
+                        "FROM users u "
+                        "JOIN organization_memberships m ON u.id = m.user_id "
+                        "JOIN organizations o ON m.organization_id = o.id "
+                        "WHERE LOWER(u.email) = LOWER(:email) AND u.deleted_at IS NULL "
+                        "LIMIT 1"
+                    ),
+                    {"email": email},
+                )
+            ).mappings().one_or_none()
+            if row is None:
+                return None
+            return UserRecord(
+                id=str(row["id"]),
+                email=str(row["email"]),
+                password_hash=str(row["password_hash"]) if row["password_hash"] else None,
+                display_name=str(row["display_name"]),
+                organization_id=str(row["organization_id"]),
+                organization_name=str(row["organization_name"]),
+                role=str(row["role"]),
+            )
+
+    async def get_by_id(self, user_id: str):
+        from app.modules.identity.models import UserRecord
+
+        async with self.engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT u.id, u.email, u.password_hash, u.display_name, "
+                        "m.organization_id, o.name AS organization_name, m.role "
+                        "FROM users u "
+                        "JOIN organization_memberships m ON u.id = m.user_id "
+                        "JOIN organizations o ON m.organization_id = o.id "
+                        "WHERE u.id = :id AND u.deleted_at IS NULL "
+                        "LIMIT 1"
+                    ),
+                    {"id": UUID(user_id)},
+                )
+            ).mappings().one_or_none()
+            if row is None:
+                return None
+            return UserRecord(
+                id=str(row["id"]),
+                email=str(row["email"]),
+                password_hash=str(row["password_hash"]) if row["password_hash"] else None,
+                display_name=str(row["display_name"]),
+                organization_id=str(row["organization_id"]),
+                organization_name=str(row["organization_name"]),
+                role=str(row["role"]),
+            )
+
+    async def create(
+        self,
+        email: str,
+        password_hash: str,
+        display_name: str,
+        organization_name: str | None = None,
+    ):
+        from uuid import uuid4
+        from app.modules.identity.models import UserRecord
+
+        org_name = organization_name or f"{display_name}'s Team"
+        org_slug = f"org-{uuid4().hex[:8]}"
+        async with self.engine.begin() as connection:
+            org_id = (
+                await connection.execute(
+                    text("INSERT INTO organizations (name, slug) VALUES (:name, :slug) RETURNING id"),
+                    {"name": org_name, "slug": org_slug},
+                )
+            ).scalar_one()
+            user_id = (
+                await connection.execute(
+                    text("INSERT INTO users (email, display_name, password_hash) VALUES (:email, :name, :hash) RETURNING id"),
+                    {"email": email.lower(), "name": display_name, "hash": password_hash},
+                )
+            ).scalar_one()
+            await connection.execute(
+                text("INSERT INTO organization_memberships (organization_id, user_id, role) VALUES (:org_id, :user_id, 'OWNER')"),
+                {"org_id": org_id, "user_id": user_id},
+            )
+            return UserRecord(
+                id=str(user_id),
+                email=email.lower(),
+                password_hash=password_hash,
+                display_name=display_name,
+                organization_id=str(org_id),
+                organization_name=org_name,
+                role="OWNER",
+            )
 

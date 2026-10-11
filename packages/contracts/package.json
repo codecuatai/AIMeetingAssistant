@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./meeting": "./src/meeting.ts",
-    "./events": "./src/events.ts"
+    "./events": "./src/events.ts",
+    "./auth": "./src/auth.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

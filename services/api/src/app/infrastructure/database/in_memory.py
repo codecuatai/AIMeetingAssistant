@@ -76,3 +76,53 @@ class InMemoryMeetingRepository:
         if asset is not None:
             asset["sha256"] = sha256
         return asset
+
+
+class InMemoryIdentityRepository:
+    def __init__(self) -> None:
+        from app.core.security import hash_password
+        from app.modules.identity.models import UserRecord
+
+        self._users: dict[str, UserRecord] = {}
+        # Seed default development user
+        seed_user = UserRecord(
+            id="01918a22-0000-7000-8000-000000000001",
+            email="duy.lead@local.dev",
+            password_hash=hash_password("Password123@"),
+            display_name="Duy Lead",
+            organization_id="01918a22-0000-7000-8000-000000000000",
+            organization_name="Local organization",
+            role="OWNER",
+        )
+        self._users[seed_user.email.lower()] = seed_user
+
+    def get_by_email(self, email: str):
+        return self._users.get(email.lower())
+
+    def get_by_id(self, user_id: str):
+        return next((u for u in self._users.values() if u.id == user_id), None)
+
+    def create(
+        self,
+        email: str,
+        password_hash: str,
+        display_name: str,
+        organization_name: str | None = None,
+    ):
+        from uuid import uuid4
+        from app.modules.identity.models import UserRecord
+
+        user_id = str(uuid4())
+        org_id = str(uuid4())
+        org_name = organization_name or f"{display_name}'s Team"
+        record = UserRecord(
+            id=user_id,
+            email=email.lower(),
+            password_hash=password_hash,
+            display_name=display_name,
+            organization_id=org_id,
+            organization_name=org_name,
+            role="OWNER",
+        )
+        self._users[email.lower()] = record
+        return record
