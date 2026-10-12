@@ -77,6 +77,7 @@ Mỗi tính năng có một file Markdown riêng trong `features/`. File tính n
 | --- | --- |
 | Meeting lifecycle và upload | `features/meeting-lifecycle-and-upload.md` |
 | Thu âm realtime và transcript | `features/realtime-audio-and-transcription.md` |
+| Quy trình xử lý âm thanh chi tiết | `features/audio-processing-flow.md` |
 | Speaker diarization | `features/speaker-diarization.md` |
 | Evidence-grounded summary | `features/evidence-grounded-summary.md` |
 | NoteChat và RAG | `features/notechat-rag.md` |
