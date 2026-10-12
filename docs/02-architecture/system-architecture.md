@@ -31,11 +31,11 @@ Repository hiện triển khai mô hình này dưới dạng modular monolith/AP
 
 ### Tầng hiển thị web
 
-`apps/web` phụ trách browser permission, AudioWorklet capture, transport client tự reconnect, render waveform, transcript virtualization, dual-column workspace, human review và evidence navigation có accessibility. Frontend không được chứa quyết định domain như item có phải FINAL hay có thể suy ra assignee hay không.
+`apps/web` phụ trách browser permission, MediaRecorder capture, transport client, workspace nhiều tab, human review và evidence navigation. Realtime hiện gửi buffer WebM ngắn qua WebSocket; browser trộn Mic/System Audio bằng Web Audio API. Waveform hiện là UI seek có các thanh minh họa; peaks asset đã được worker tạo nhưng chưa được nối vào WaveSurfer. Frontend không được chứa quyết định domain như item có phải FINAL hay có thể suy ra assignee hay không.
 
 ### API và orchestration
 
-`services/api` phụ trách authentication, authorization, request validation, meeting lifecycle, upload session, quản lý WebSocket/SSE session, state transition, domain rule, evidence validation và persistence transaction. API publish durable job và progress event; không chạy inference nặng GPU trong request handler.
+`services/api` phụ trách JWT identity endpoints, request validation, meeting lifecycle, upload session, WebSocket/SSE session, state transition, domain rule, evidence validation và persistence adapter. JWT chưa được áp dụng đầy đủ cho meeting resource/tenant authorization. API không chạy inference nặng GPU trong request handler.
 
 ### Worker và AI provider
 
@@ -45,21 +45,21 @@ Repository hiện triển khai mô hình này dưới dạng modular monolith/AP
 
 - PostgreSQL: tenant, meeting, utterance, speaker, decision, action item, evidence, audit event và pipeline state.
 - pgvector: transcript chunk và về sau là cross-meeting retrieval. Retrieval bị giới hạn theo organization và quyền meeting.
-- S3-compatible storage: media gốc, WAV đã normalize, peak, voice sample và export. Local dùng LocalStack; production dùng MinIO/S3. Không lưu binary lớn trong PostgreSQL.
+- S3-compatible storage: media gốc, WAV đã normalize, peak và export. Local dùng LocalStack hoặc memory backend; production có thể dùng MinIO/S3. Voice-sample lifecycle chưa hoàn chỉnh. Không lưu binary lớn trong PostgreSQL.
 - Redis: queue tạm thời, progress fan-out, idempotency lock và realtime buffer giới hạn. Redis không phải source of truth.
 
 ### Ma trận ownership công nghệ
 
 | --- | --- | --- | --- |
 | Lớp | Công nghệ trong repository | Trách nhiệm production | Trạng thái hiện tại |
-| Web | Next.js 15, React 19, TypeScript | capture, workspace, evidence seek, review UI | shell và transport client đã triển khai |
-| API | FastAPI, Pydantic v2, Uvicorn | HTTP contract, lifecycle, policy, evidence validation | local meeting vertical slice đã triển khai |
-| Worker | Celery, Redis broker boundary, Python 3.12 | pipeline media và AI có thể retry | task/pipeline boundary và primitive deterministic đã triển khai |
-| Audio/media | FFmpeg port, primitive waveform/EchoGate | normalize, inspect, suppress echo, tạo peak | port và processor deterministic nhỏ; chờ FFmpeg adapter |
-| Speech | ASR provider port và transcript filter | transcript tiếng Việt/code-switched streaming/batch | filter và port đã có; chờ provider thật |
-| Speaker | diarization port và overlap alignment | speaker turn, label và HITL sample | alignment và contract đã có; chờ diarizer thật |
-| Intelligence/RAG | extractor/verifier port, chunking/retrieval port | summary có grounding, NoteChat, cross-meeting retrieval | verifier evidence và boundary; chờ model/vector adapter |
-| Persistence | PostgreSQL 16 + pgvector, LocalStack S3-compatible ở local, MinIO/S3 ở production | record, vector, media và export bền vững | local compose/migration; API slice dùng in-memory adapter |
+| Web | Next.js 15, React 19, TypeScript | capture, workspace, evidence seek, review UI | workspace, API client, mock fixture và realtime recording đã có |
+| API | FastAPI, Pydantic v2, Uvicorn | HTTP contract, lifecycle, identity, evidence validation | route và local vertical slice đã có; tenant guard còn thiếu |
+| Worker | Celery, Redis broker boundary, Python 3.12 | pipeline media và AI có thể retry | pipeline local, checkpoint và provider adapters đã có |
+| Audio/media | FFmpeg, MediaRecorder, waveform/EchoGate primitives | normalize, inspect, tạo peak, xử lý echo | FFmpeg/peaks đã có; echo runtime và AudioWorklet chưa có |
+| Speech | Groq/OpenAI-compatible batch ASR, sidecar và transcript filters | transcript tiếng Việt/code-switched | adapter/filter đã có; Soniox/Faster-Whisper local chưa có |
+| Speaker | energy diarization và overlap alignment | speaker turn, label và HITL sample | energy fallback/alignment đã có; voice-sample HITL chưa có |
+| Intelligence/RAG | heuristic/Gemini-compatible extraction, grounding, chunking, hashing embeddings | summary có grounding và cited NoteChat | local path đã có; multi-agent/quality evaluation còn partial |
+| Persistence | PostgreSQL 16 + pgvector, LocalStack S3-compatible, memory adapters | record, vector, media và export bền vững | Compose path đã có; native mặc định dùng memory |
 
 ## 3. Pipeline năm giai đoạn
 
@@ -67,20 +67,20 @@ Repository hiện triển khai mô hình này dưới dạng modular monolith/AP
 
 ### Stage 1 — ingestion và echo shield
 
-Input realtime kết hợp `getUserMedia()` và `getDisplayMedia()` khi browser cung cấp system audio. `AudioWorklet` phát 16 kHz mono PCM. Client giữ tối đa 25 packet trong bounded queue và lưu bản ghi fallback local khi mạng gián đoạn. Input offline đi qua kiểm tra Magic Bytes, FFmpeg normalization và tạo `peaks.json`.
+Input realtime kết hợp `getUserMedia()` và `getDisplayMedia()` khi browser cung cấp system audio, sau đó trộn vào `MediaRecorder` WebM. Client gửi các chunk khoảng 1.5 giây cùng metadata duration; API tạm thời tích lũy buffer và gọi OpenAI-compatible/Groq transcription. Input offline đi qua kiểm tra Magic Bytes, FFmpeg normalization và tạo `peaks.json`.
 
-EchoGate tính correlation theo frame trên cửa sổ RMS 20 ms. TranscriptEcho so sánh text mới với lịch sử transcript của system audio trong 15 giây. Cả hai threshold là configuration, không phải hằng số ẩn, và mọi lần suppression đều phải quan sát được.
+EchoGate và TranscriptEcho hiện là deterministic primitives có threshold mặc định 0.60 và được test độc lập. Chúng chưa được nối thành bước suppression runtime đầy đủ trong `PipelineRunner`; vì vậy không được mô tả là đã loại bỏ echo trong production.
 
 ### Stage 2 — ASR hai đường
 
-- Streaming path: Soniox adapter qua WebSocket, glossary context và cắt segment ở 25 từ hoặc 10 giây.
-- Batch path: Faster-Whisper Large-v3-Turbo int8 hoặc cloud fallback sau VAD.
+- Realtime path hiện tại: WebSocket nhận buffer WebM, API gọi Groq/OpenAI-compatible `/audio/transcriptions` và phát partial/final event.
+- Batch path hiện tại: sidecar ASR hoặc Groq/OpenAI-compatible ASR sau normalization; worker có năm text filters nhưng hiện truyền glossary rỗng nếu không có caller cung cấp glossary.
 
 Batch output đi qua năm deterministic filter: normalize thuật ngữ, phát hiện lặp, loại speech-rate không hợp lý, loại hallucination signature đã biết và deduplicate boundary. Filter phát reason code để researcher đo được shield nào đóng góp vào chất lượng.
 
 ### Stage 3 — diarization, alignment và HITL
 
-Pyannote chạy trước Faster-Whisper trên local GPU và giải phóng VRAM giữa các model. Majority-Overlap Alignment ánh xạ mỗi utterance tới speaker có temporal overlap lớn nhất. Mỗi speaker ẩn danh nhận sample tốt nhất dài 3–5 giây. Host có thể đổi tên speaker; thao tác này cập nhật reference bằng speaker ID ổn định, không viết lại transcript text.
+Provider diarization hiện tại là energy-based fallback tạo `SPEAKER_00` cho mỗi voice span; majority-overlap alignment đã có. Pyannote, sequential VRAM management, voice sample 3–5 giây và thao tác đổi tên speaker chưa được nối vào runtime/UI.
 
 ### Stage 4 — extraction và verification deterministic
 
@@ -88,19 +88,19 @@ API gán alias compact local theo meeting `s1..sN` cho utterance đã persist. E
 
 ### Stage 5 — output tương tác
 
-Output đã verify cung cấp dữ liệu cho transcript, decision, action kanban, Late-Joiner Briefing, LiveAssistant và NoteChat. UI chỉ lưu source alias khi liên kết tới evidence. Seek command resolve alias thành timestamp do server cung cấp và focus vào utterance tương ứng.
+Output đã verify cung cấp dữ liệu cho transcript, decision, action item, late-joiner text và NoteChat citation. LiveAssistant, voice-sample HITL và speaker rename chưa hoàn chỉnh. Seek hiện dùng source ID để lấy timestamp từ transcript đã tải; UI có audio player và click-to-seek cơ bản.
 
 ## 4. Hành vi realtime và offline
 
 | Phạm vi | Realtime | Offline audit |
 | --- | --- | --- |
-| Transport | WebSocket PCM và event | Multipart upload + job polling/SSE |
+| Transport | WebSocket JSON metadata + binary WebM và event | Multipart upload + job polling/SSE |
 | Mục tiêu latency | Transcript < 1.5 s, translation < 2.5 s | Meeting 60 phút, mục tiêu xử lý trong 6–8 phút |
 | ASR | Streaming provider | Local batch hoặc cloud fallback |
 | Recovery | browser queue giới hạn + reconnect exponential | durable job checkpoint và retry |
 | Output | segment provisional, sau đó summary đã verify khi stop | summary đã verify sau khi pipeline hoàn tất |
 
-Realtime transcript segment được xác định rõ là provisional. Segment có thể bị retract hoặc thay bằng final segment; client phải key row bằng utterance ID ổn định và xử lý `transcript_retract` thay vì append duplicate.
+Realtime transcript segment được xác định rõ là provisional. Implementation hiện phát `transcript.partial` và `transcript.finalized` trong event envelope; cơ chế `transcript_retract` chưa được nối vào runtime.
 
 ## 5. Provider port
 
@@ -122,25 +122,24 @@ Adapter được chọn bằng configuration và ghi vào metadata object `pipel
 
 ## 6. Mô hình event
 
-Phiên bản đầu có thể dùng Redis pub/sub cho UI update tạm thời và audit event dựa trên PostgreSQL cho fact bền vững. Tên event ổn định và có version:
+Runtime hiện tại phát event qua `MeetingEventHub` trong process và WebSocket/SSE adapter. Các event đang được code sử dụng là:
 
 ```text
 meeting.created
-meeting.recording_started
-meeting.upload_received
+meeting.recording.started
+meeting.upload.received
+meeting.upload.completed
 pipeline.stage_started
-pipeline.progress_updated
-transcript.segment_finalized
-transcript_retract
-speaker.renamed
-summary.proposed
+pipeline.stage_completed
+transcript.partial
+transcript.finalized
 summary.verified
-review.action_confirmed
+review.action.confirmed
 export.completed
-pipeline.failed
+realtime.error
 ```
 
-Mỗi event chứa `event_id`, `occurred_at`, `organization_id`, `meeting_id`, `pipeline_revision`, `trace_id` và typed payload. Consumer phải idempotent theo `event_id`.
+Envelope thực tế dùng `eventId`, `eventType`, `occurredAt`, `meetingId`, `pipelineRevision`, `traceId` và `payload`; `organization_id` chưa được đưa vào mọi event runtime. `transcript_retract` và `speaker.renamed` vẫn là event tương thích thuộc target model, chưa có producer trong baseline hiện tại. Redis pub/sub, durable outbox và consumer idempotency theo `eventId` là phần hardening cần hoàn thiện.
 
 ## 7. Chiến lược lỗi và retry
 
@@ -163,4 +162,4 @@ Mỗi event chứa `event_id`, `occurred_at`, `organization_id`, `meeting_id`, `
 
 ## 9. Khả năng quan sát
 
-Dùng structured JSON log, OpenTelemetry trace và metric với `organization_id` được bỏ qua hoặc hash trong metric label. Metric tối thiểu gồm stage duration, queue age, provider latency, retry count, duplicate suppression count, hallucination rejection count, unassigned-task count, WebSocket reconnect, SSE disconnect, GPU memory high-water mark và export failure.
+**Target vận hành:** structured JSON log, OpenTelemetry trace và metric với `organization_id` được bỏ qua hoặc hash trong metric label. Metric tối thiểu gồm stage duration, queue age, provider latency, retry count, duplicate suppression count, hallucination rejection count, unassigned-task count, WebSocket reconnect, SSE disconnect, GPU memory high-water mark và export failure. Hiện observability wiring đầy đủ chưa hoàn thiện; pipeline state/event có nhưng chưa phải bộ monitoring production.

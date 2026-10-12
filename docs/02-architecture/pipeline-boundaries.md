@@ -2,6 +2,8 @@
 
 Tài liệu này là bản đồ triển khai cho các stage xử lý. Ranh giới folder trước hết là ranh giới code; nó chỉ trở thành ranh giới deploy khi độ trễ queue, khả năng cô lập tài nguyên hoặc ownership của team thực sự cần.
 
+Các stage dưới đây mô tả cả boundary đã có và target boundary. `voice sample`, translation thật và suppression echo runtime chưa phải output đã hoàn thiện của pipeline hiện tại.
+
 ![Ranh giới 7 stage trong Pipeline và hướng tách Worker Service](../asset/pipeline-boundaries-and-scaling.png)
 
 ```text
@@ -19,20 +21,20 @@ media_ingestion
 | Stage | Phụ trách | Input | Output | Tài nguyên chính |
 | --- | --- | --- | --- | --- |
 | `media_ingestion` | signature, kích thước và đăng ký asset | upload/object key | asset đã kiểm tra | API + storage |
-| `audio_preprocessing` | FFmpeg, resampling, echo, VAD, peak | media asset | audio đã normalize | CPU |
-| `speech_to_text` | ASR streaming/batch và năm filter | audio đã normalize | transcript segment | CPU/GPU/API |
-| `speaker_diarization` | turn, overlap alignment, voice sample | audio + segment | segment đã gán nhãn | GPU |
+| `audio_preprocessing` | FFmpeg, resampling, VAD, peak và echo primitive | media asset | audio đã normalize | CPU |
+| `speech_to_text` | ASR batch/realtime adapter và năm text filters | audio đã normalize | transcript segment | CPU/API; GPU local chưa có |
+| `speaker_diarization` | energy turn và overlap alignment | audio + segment | segment đã gán nhãn | CPU hiện tại; GPU model là target |
 | `intelligence` | alias và chuẩn bị input cho agent | transcript đã gán nhãn | proposal JSON | CPU |
 | `rag.indexing` | chunking và embedding | transcript đã verify | vector chunk | CPU/GPU/API |
-| `exports` | Markdown, JSON và PDF | meeting đã confirm | export asset | CPU |
+| `exports` | Markdown/JSON API export và Markdown/JSON/PDF worker renderer | meeting summary | export asset | CPU |
 
 ## Ranh giới bắt buộc
 
-- Các stage giao tiếp qua typed model và durable checkpoint, không truy cập trực tiếp database table của stage khác.
+- Các stage giao tiếp qua typed model và checkpoint; worker có durable checkpoint khi cấu hình PostgreSQL, còn API local vertical slice có thể dùng memory.
 - Provider SDK chỉ được import từ adapter trong `providers/`.
 - Agent trả về proposal. API/domain intelligence module quyết định output có hợp lệ và được publish hay không.
 - Code frontend không bao giờ gọi trực tiếp model provider.
-- Worker retry phải an toàn với `(meeting_id, pipeline_revision, stage)`.
+- Worker retry được thiết kế idempotent theo `(meeting_id, pipeline_revision, stage)`; external side effects/outbox production còn cần hardening.
 
 ## Hướng tách service về sau
 

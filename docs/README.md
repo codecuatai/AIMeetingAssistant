@@ -1,6 +1,18 @@
 # Tài liệu dự án
 
-Bộ tài liệu này chuyển Master PRD v3.0 thành hệ thống tài liệu kỹ thuật có thể duy trì trong codebase. Tài liệu gốc vẫn được giữ ở thư mục gốc để đối chiếu; các file Markdown bên dưới là nơi nhóm phát triển cập nhật quyết định, hợp đồng và cách vận hành.
+Hệ thống tài liệu này tập hợp và chuẩn hóa các nội dung chính của Master PRD v3.0 (bản gốc nằm tại `docs/source/AI_Meeting_Assistant_v3.docx`) thành Markdown có cấu trúc. Cần phân biệt hai loại tài liệu:
+
+- `01-product/master-prd.md` là đặc tả mục tiêu sản phẩm/nghiên cứu. Các model, ngưỡng KPI, release gate và tính năng nâng cao trong tài liệu này là target cho tới khi có code, test và benchmark chứng minh.
+- `00-getting-started.md`, `02-architecture/`, `03-domain/`, `04-api/`, `05-data/`, `06-security/`, `07-operations/`, `08-research/`, `09-frontend/`, `features/` và `adr/` là tài liệu triển khai. Đây là nơi phải phản ánh trạng thái code hiện tại, kể cả giới hạn hoặc phần chưa hoàn thiện.
+
+Khi có mâu thuẫn, code và test là nguồn sự thật cho trạng thái triển khai; Master PRD là nguồn sự thật cho mục tiêu và phạm vi sản phẩm.
+
+## Quy tắc lưu trữ
+
+- `docs/01-product/master-prd.md` là bản Markdown chuẩn để chỉnh sửa và review hằng ngày.
+- `docs/source/` chứa tài liệu gốc được cung cấp hoặc xuất từ công cụ khác, không chỉnh sửa trực tiếp khi chưa cập nhật lại bản Markdown chuẩn.
+- `docs/asset/` chứa hình ảnh, sơ đồ và tài nguyên được các tài liệu Markdown tham chiếu.
+- README ở root và README cạnh từng service vẫn được giữ tại vị trí gần code để onboarding và công cụ repository tìm thấy dễ dàng.
 
 ![Bản đồ hệ thống tài liệu và lộ trình đọc theo vai trò](asset/docs-navigation-map.png)
 
@@ -9,12 +21,14 @@ Bộ tài liệu này chuyển Master PRD v3.0 thành hệ thống tài liệu k
 | Bạn là | Đọc trước |
 | --- | --- |
 | Người mới vào dự án | `00-getting-started.md` |
+| Người dùng nghiệp vụ / non-tech | `01-product/business-overview.md` |
 | Kỹ sư frontend | `04-api/api-contract.md`, `02-architecture/system-architecture.md` |
 | Kỹ sư backend | `03-domain/domain-model.md`, `04-api/api-contract.md`, `05-data/data-model.md` |
 | Kỹ sư AI/audio | `02-architecture/pipeline-boundaries.md`, `08-research/experiments.md` |
 | Người vận hành/deploy | `06-security/security-privacy.md`, `07-operations/quality-and-release.md` |
 | Người review kiến trúc | `02-architecture/technology-stack.md`, `adr/` |
 | Kỹ sư frontend / thiết kế sản phẩm | `09-frontend/ui-design.md`, `04-api/api-contract.md` |
+| Phân tích một tính năng cụ thể | `features/<feature>.md` |
 
 ## Quy tắc sở hữu tài liệu
 
@@ -30,6 +44,8 @@ Bộ tài liệu này chuyển Master PRD v3.0 thành hệ thống tài liệu k
 | Mô hình mối đe dọa, privacy, access control | `06-security/security-privacy.md` | Security owner |
 | SLO, observability, gate, rollback | `07-operations/quality-and-release.md` | Engineering |
 | Metric, benchmark, ablation study | `08-research/experiments.md` | Research owner |
+| Phân tích tính năng, trạng thái as-built và giới hạn | `features/` | Product + Engineering |
+| Decision map mục tiêu D-01..D-12 | `01-product/architecture-decision-map.md` | Product + Tech Lead |
 | Quyết định kiến trúc ổn định trong ngắn hạn | `adr/` | Architecture group |
 | JSON contract cross-language | `../packages/contracts/` | API + Web |
 | Thiết kế giao diện và từ ngữ hiển thị | `09-frontend/ui-design.md` | Product + Frontend |
@@ -51,7 +67,20 @@ Bộ tài liệu này chuyển Master PRD v3.0 thành hệ thống tài liệu k
 | 11 | KPI, AT-01..AT-08 | `07-operations/quality-and-release.md`, `08-research/experiments.md` |
 | 12 | Risk matrix và fallback | `07-operations/quality-and-release.md` |
 | 13 | Gates G0..G4 và demo | `07-operations/quality-and-release.md` |
-| 14 | D-01..D-12 và ablation studies | `adr/`, `08-research/experiments.md` |
+| 14 | D-01..D-12 và ablation studies | `01-product/architecture-decision-map.md`, `adr/`, `08-research/experiments.md` |
+
+## Phân tích theo tính năng
+
+Mỗi tính năng có một file Markdown riêng trong `features/`. File tính năng là điểm vào để đọc mục tiêu, kỹ thuật, công nghệ, module code, trạng thái và giới hạn; không thay thế API contract, data model hoặc tài liệu kiến trúc chuyên sâu.
+
+| Tính năng | Tài liệu |
+| --- | --- |
+| Meeting lifecycle và upload | `features/meeting-lifecycle-and-upload.md` |
+| Thu âm realtime và transcript | `features/realtime-audio-and-transcription.md` |
+| Speaker diarization | `features/speaker-diarization.md` |
+| Evidence-grounded summary | `features/evidence-grounded-summary.md` |
+| NoteChat và RAG | `features/notechat-rag.md` |
+| Human review và export | `features/human-review-and-export.md` |
 
 ## Cách đọc
 
@@ -61,7 +90,25 @@ Bộ tài liệu này chuyển Master PRD v3.0 thành hệ thống tài liệu k
 4. Đọc `03-domain/domain-model.md` cùng `packages/contracts/json/meeting-output.schema.json` trước khi thêm tính năng.
 5. Đọc `07-operations/quality-and-release.md` trước khi đánh dấu một gate là hoàn tất.
 6. Đọc `09-frontend/ui-design.md` trước khi thêm màn hình hoặc thay đổi tên gọi trên giao diện.
+7. Với một tính năng cụ thể, bắt đầu từ file tương ứng trong `features/`, sau đó mở các tài liệu chuyên sâu được liên kết trong file đó.
+
+## Quy ước trạng thái
+
+| Trạng thái | Ý nghĩa trong docs |
+| --- | --- |
+| **Planned / Target** | Có trong PRD hoặc roadmap, chưa có hành vi code được xác nhận. |
+| **Prototype / Partial** | Có một phần code, adapter, primitive hoặc demo; chưa đủ để cam kết production. |
+| **Implemented locally** | Có code chạy được trong cấu hình local và có test/fixture liên quan; chưa đồng nghĩa production-ready. |
+| **Verified** | Có integration/acceptance test hoặc benchmark record đủ để xác nhận phạm vi cụ thể. |
+| **Production-ready** | Đã qua security, authorization, observability, reliability và release gate của môi trường mục tiêu. |
+| **Not measured** | Chưa có dataset, run record hoặc benchmark; không được trình bày như kết quả đạt. |
+
+Code có thể tồn tại trước khi một tính năng đạt `Verified`; adapter hoặc port không tự động có nghĩa là provider đã chạy trong production.
 
 ## Nguyên tắc về mục tiêu và cam kết
 
 Các ngưỡng WER, DER, F1, latency và chi phí trong PRD là target cần đo, không phải tuyên bố đã đạt. Codebase phải lưu kết quả benchmark, dataset version, model version và hardware profile cho từng lần đo để tránh biến mục tiêu thành claim không kiểm chứng.
+
+## Trạng thái baseline hiện tại
+
+Baseline hiện tại có meeting lifecycle, evidence validation, PostgreSQL/S3 adapter, worker pipeline local, Groq/OpenAI-compatible ASR, energy diarization, heuristic/Gemini-compatible LLM, RAG indexing, export và UI meeting workspace ở mức local MVP. Các provider Soniox, Pyannote, Faster-Whisper local, Qwen translation, WaveSurfer/AudioWorklet, voice-sample HITL, tenant authorization đầy đủ và benchmark chất lượng vẫn là partial, planned hoặc not measured tùy mục.

@@ -1,6 +1,6 @@
 # Dịch vụ API
 
-API được thiết kế là business boundary stateless. API phụ trách authentication, tenant authorization, meeting lifecycle, review policy, evidence validation, signed asset access, WebSocket/SSE adapter và repository transaction. Local vertical slice hiện vẫn dùng in-memory repository; durable adapter là bước production tiếp theo đã được ghi trong tài liệu.
+API được thiết kế là business boundary stateless. API đã có authentication primitives, meeting lifecycle, review policy, evidence validation, object-storage adapter và WebSocket/SSE adapter. Register/login/me đã được bảo vệ bằng JWT; các meeting route hiện vẫn là local MVP route và chưa áp dụng đầy đủ actor/organization authorization. Native mặc định dùng in-memory repository; Docker Compose có thể bật PostgreSQL và LocalStack S3 adapter.
 
 ## Chạy local
 
@@ -10,7 +10,7 @@ $env:PYTHONPATH = "services/api/src;services/worker/src"
 python -m uvicorn app.main:app --app-dir services/api/src --reload --port 8000
 ```
 
-Baseline hiện tại cung cấp liveness và readiness `degraded` một cách rõ ràng cho tới khi probe database, Redis và object storage được nối. Domain module và infrastructure port đã có để thêm endpoint mà không đặt provider logic vào route handler.
+Baseline hiện tại cung cấp liveness và readiness; readiness phản ánh dependency cấu hình thực tế. Domain module và infrastructure port đã có để thêm endpoint mà không đặt provider logic vào route handler.
 
 ## Local vertical slice đã triển khai
 
@@ -24,7 +24,7 @@ Các meeting route được giữ nhỏ nhưng có thể chạy được:
 | `POST` | `/api/v1/meetings/{meetingId}/process` | Nhận utterance đã normalize và candidate output, kiểm tra evidence, hydrate timestamp rồi chuyển meeting sang `VERIFIED_READY`. |
 | `GET` | `/api/v1/meetings/{meetingId}/summary` | Trả về meeting output có version sau khi xử lý. |
 
-Route này là contract/domain slice, không phải provider demo: `utterances` và candidate decision/action được cung cấp bởi test fixture. Docker Compose hiện dùng PostgreSQL và LocalStack S3; memory adapter vẫn được giữ cho test nhanh.
+Route này là contract/domain slice, không phải provider demo: `utterances` và candidate decision/action được cung cấp bởi test fixture. Docker Compose dùng PostgreSQL và LocalStack S3; memory adapter vẫn được giữ cho test nhanh và native local.
 
 Chạy API test từ repository root:
 

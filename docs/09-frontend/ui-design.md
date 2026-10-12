@@ -1,5 +1,7 @@
 # Thiết kế giao diện
 
+Thiết kế này mô tả UI hiện tại và hướng phát triển gần. Không giả định WaveSurfer, voice-sample HITL, LiveAssistant hoặc dual-column workspace đã hoàn thiện nếu code chưa có component tương ứng.
+
 ## 1. Mục tiêu
 
 Giao diện giúp người dùng mở lại một cuộc họp, đọc bản ghi, nghe lại đúng đoạn cần thiết và xử lý các việc sau cuộc họp mà không phải học thuật ngữ kỹ thuật.
@@ -51,13 +53,13 @@ Màn hình tạo cuộc họp dùng toàn bộ chiều rộng khu vực làm vi�
 2. `Thông tin cuộc họp`: tên, thời gian bắt đầu và múi giờ nằm ở cột bên phải trên màn hình lớn, chuyển xuống bên dưới trên màn hình nhỏ.
 3. `Bắt đầu xử lý`: người dùng tiếp tục sau khi đã chọn tệp hoặc chọn ghi âm trực tiếp.
 
-Ghi âm trực tiếp là lựa chọn thứ hai vì sản phẩm cũng phục vụ trường hợp người dùng đã có file video/audio sau cuộc họp. Tệp được giới hạn 200 MB ở giao diện và vẫn phải được kiểm tra lại ở backend.
+Ghi âm trực tiếp là lựa chọn thứ hai vì sản phẩm cũng phục vụ trường hợp người dùng đã có file video/audio sau cuộc họp. Backend giới hạn upload mặc định 200 MB và kiểm tra lại filename, size, magic bytes.
 
 ## 5. Chi tiết màn hình cuộc họp
 
 ### Xử lý âm thanh
 
-Đây là tab đầu tiên để người dùng xem toàn bộ đường đi của tệp video/audio: nhận tệp, làm sạch âm thanh, chuyển giọng nói thành chữ, nhận diện người nói và tạo nội dung cuộc họp. Mỗi bước có trạng thái và mô tả ngắn; phần thông tin tệp hiển thị thời lượng, số đoạn ghi âm, số người nói và kết quả.
+Đây là tab để người dùng xem các audio artifact và trạng thái pipeline khi API/worker đã cung cấp dữ liệu. Local pipeline có thể tạo decoded/echo-reduced/noise-reduced/VAD/normalized/peaks asset; không coi các artifact này là bằng chứng acoustic AEC production.
 
 ### Bản ghi
 
@@ -115,7 +117,7 @@ Người dùng đặt câu hỏi bằng ngôn ngữ tự nhiên. Câu trả lờ
 | --- | --- | --- |
 | Thanh bên | `apps/web/src/components/layout/app-shell.tsx` | điều hướng và cuộc họp đã lưu |
 | Trang tổng quan | `apps/web/src/components/dashboard/meeting-dashboard.tsx` | tổng quan và danh sách cuộc họp |
-| Chi tiết cuộc họp | `apps/web/src/components/workspace/meeting-workspace.tsx` | năm tab nội dung và thanh phát |
+| Chi tiết cuộc họp | `apps/web/src/components/workspace/meeting-workspace.tsx` | sáu tab nội dung và thanh phát |
 | Tạo cuộc họp | `apps/web/src/components/meetings/new-meeting-form.tsx` | tạo phiên họp mới |
 | Kiểu dữ liệu màn hình | `apps/web/src/features/meetings/model.ts` | dữ liệu dùng chung giữa các thành phần |
 | Kiểu dáng | `apps/web/src/app/globals.css` | màu sắc, khoảng cách, đáp ứng màn hình |

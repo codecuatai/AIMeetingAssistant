@@ -10,18 +10,19 @@ Quy tắc là: chỉ tách component thành service riêng khi scaling, runtime,
 
 | Phạm vi | Công nghệ chọn | Vì sao phù hợp | Trạng thái hiện tại |
 | --- | --- | --- | --- |
-| Frontend | Next.js 15, React 19, TypeScript | UI có type, browser media API, streaming client và delivery theo route | shell đã triển khai |
-| API | FastAPI, Pydantic v2, Uvicorn | HTTP async, OpenAPI tự sinh, validation request/response chặt | đã triển khai |
-| Domain | Python module + Pydantic model | giữ lifecycle/evidence invariant độc lập với transport và provider | đã triển khai |
-| Async job | Celery + Redis | queue quen thuộc, có thể retry cho job media và AI | boundary đã có; chờ execution đầy đủ |
-| Relational data | PostgreSQL 16 + SQLAlchemy/asyncpg | meeting state, audit và review record có transaction | migration/compose baseline; chờ repository adapter |
-| Vector retrieval | pgvector | giữ retrieval theo meeting gần dữ liệu authorization relational ở giai đoạn scale đầu | mới có port |
-| Binary asset | LocalStack S3-compatible ở local, MinIO/S3 ở production | media và export lớn không được nằm trong PostgreSQL | compose baseline; chờ signed access |
-| Audio/media | FFmpeg, browser AudioWorklet, Web Audio API | normalize upload khác định dạng và capture PCM giới hạn trên browser | port/primitive; chờ FFmpeg execution |
-| ASR | provider port cho ASR streaming và batch | cho phép local GPU hoặc cloud fallback mà không đổi domain code | chờ adapter |
-| Diarization | provider port kết hợp majority-overlap alignment | cô lập model output khỏi speaker/domain ID ổn định | alignment đã có; chờ model adapter |
-| LLM | Extractor/Verifier port | bắt buộc extraction theo schema và evidence validation | verifier boundary đã có; chờ provider |
-| Observability | structured log, OpenTelemetry và metric port | cần để đo provider latency, retry và quality gate | đã ghi thiết kế; chờ wiring |
+| Frontend | Next.js 15, React 19, TypeScript | UI có type, browser media API, streaming client và delivery theo route | Implemented locally |
+| API | FastAPI, Pydantic v2, Uvicorn | HTTP async, OpenAPI tự sinh, validation request/response chặt | Implemented locally |
+| Domain | Python module + Pydantic model | giữ lifecycle/evidence invariant độc lập với transport và provider | Implemented locally |
+| Async job | Celery + Redis | queue quen thuộc, có thể retry cho job media và AI | Partial; chain/task có, integration production chưa xác nhận |
+| Relational data | PostgreSQL 16 + SQLAlchemy/asyncpg | meeting state, audit và review record có transaction | Partial; migration/Compose/repository có, native mặc định vẫn memory |
+| Vector retrieval | pgvector | giữ retrieval theo meeting gần dữ liệu authorization relational ở giai đoạn scale đầu | Partial; hashing embedding và local indexing/retrieval có |
+| Binary asset | LocalStack S3-compatible ở local, MinIO/S3 ở production | media và export lớn không được nằm trong PostgreSQL | Partial; Compose, memory/S3 adapter và signed URL có |
+| Audio/media | FFmpeg, Web Audio API và MediaRecorder | normalize upload, trộn Mic/System Audio và tạo waveform peaks | Partial; browser dùng MediaRecorder WebM, chưa phải AudioWorklet PCM |
+| ASR | OpenAI-compatible batch ASR, Groq hoặc sidecar; realtime dùng buffer transcription | cho phép cloud/local fallback mà không đổi domain code | Partial; chưa có Soniox WebSocket hoặc Faster-Whisper local |
+| Diarization | energy diarization + majority-overlap alignment | cô lập model output khỏi speaker/domain ID ổn định | Prototype / Partial; Pyannote/server model chưa có |
+| Translation | identity translation provider | giữ pipeline chạy được khi chưa bật dịch thật | Prototype / Partial; Qwen hoặc live translation chưa có |
+| LLM | heuristic offline hoặc OpenAI-compatible Gemini/LLM + grounding verifier | extraction theo schema và evidence validation | Partial; model pinning/evaluation chưa hoàn thiện |
+| Observability | structured log, OpenTelemetry và metric port | cần để đo provider latency, retry và quality gate | Planned / incomplete; mới có event/progress wiring |
 
 ## 3. Ownership của folder
 
@@ -54,20 +55,28 @@ packages/contracts/                                          schema và type cro
 - rejection of unknown/unsupported evidence;
 - `UNASSIGNED_ALERT` policy for action items without an assignee;
 - versioned camelCase output shape;
-- worker module boundaries and deterministic media/transcript/RAG primitives;
+- worker module boundaries, FFmpeg media stages, waveform peaks, VAD, ASR filters, energy diarization, hashing embeddings, RAG indexing và export renderer;
+- Groq/OpenAI-compatible ASR adapter, sidecar ASR, heuristic LLM và Gemini/OpenAI-compatible LLM adapter;
+- JWT register/login/me, in-memory identity repository và PostgreSQL identity/meeting repository;
 - frontend contract types, API client and reconnecting realtime client;
-- Python, TypeScript, lint, build and compose configuration checks.
+- Python tests, frontend lint và compose configuration checks.
 
-### Dự kiến triển khai phía sau port
+### Partial / prototype cần hoàn thiện
 
-- authenticated organization/actor context;
-- PostgreSQL repository and transaction/outbox implementation;
-- signed upload sessions và LocalStack S3-compatible ở local; MinIO/S3 object lifecycle ở production;
-- FFmpeg decode/normalization and real waveform generation;
-- streaming/batch ASR, diarization, translation and embedding providers;
-- LLM extraction and NoteChat RAG with citations;
-- WebSocket/SSE server routes and durable event replay;
-- human review persistence and export jobs.
+- actor/organization context trên toàn bộ meeting route và WebSocket;
+- transaction/outbox/audit wiring đầy đủ cho mọi mutation;
+- tách kênh Mic/System Audio để acoustic echo cancellation thật; hiện browser trộn thành một MediaRecorder stream;
+- nối EchoGate/TranscriptEcho vào pipeline runtime; hiện primitive chủ yếu được kiểm tra độc lập;
+- streaming ASR thật, Pyannote/server diarization, translation thật và model embedding production;
+- voice-sample HITL, đổi tên speaker và LiveAssistant hoàn chỉnh;
+- benchmark quality, observability wiring, rate limit và production retention job.
+
+### Planned / target theo PRD v3
+
+- Soniox streaming ASR, Faster-Whisper local GPU và Qwen translation;
+- AudioWorklet PCM 16 kHz, WaveSurfer sử dụng peaks asset;
+- cross-meeting retrieval, external ticket integration và multi-instance event fan-out;
+- quality target WER/DER/F1/hallucination/latency chỉ được đánh dấu đạt sau khi có dataset và run record.
 
 ## 5. Lộ trình scale
 

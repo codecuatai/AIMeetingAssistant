@@ -1,5 +1,7 @@
 # Mô hình domain và business rule
 
+Tài liệu này là domain target và contract baseline. Một số rule đã được kiểm tra trong API vertical slice; các rule liên quan actor authorization, voice sample, translation và relative-deadline parser chưa được xem là runtime-complete.
+
 ## 1. Bounded context
 
 | Context | Phụ trách | Không phụ trách |
@@ -75,27 +77,27 @@ API chỉ nhận timestamp do model tạo như input không đáng tin cậy và
 | BR-02 | LLM không được sở hữu timestamp | hydrate từ utterance repository |
 | BR-03 | Thảo luận không phải decision | decision classifier + host review |
 | BR-04 | Không đoán assignee | invariant `ActionItem` và review UI |
-| BR-05 | Relative deadline dùng meeting anchor và timezone | date normalization service |
-| BR-06 | Mic/system echo được filter ở tầng signal và text | EchoGate và TranscriptEcho |
+| BR-05 | Relative deadline dùng meeting anchor và timezone | Schema hỗ trợ datetime; parser tự động và audit reason còn planned |
+| BR-06 | Mic/system echo được filter ở tầng signal và text | EchoGate/TranscriptEcho primitive đã có; runtime suppression chưa hoàn tất |
 | BR-07 | Batch ASR đi qua năm filter | filter pipeline với reason code |
-| BR-08 | Thuật ngữ kỹ thuật được giữ qua translation | glossary + terminology regression set |
-| BR-09 | LiveAssistant chỉ thấy context năm phút; NoteChat bắt buộc có citation | context builder và citation validator |
-| BR-10 | Chỉ con người được publish | confirmation command và authorization policy |
+| BR-08 | Thuật ngữ kỹ thuật được giữ qua translation | identity translation hiện tại; glossary/translation thật còn planned |
+| BR-09 | NoteChat chỉ trả lời trong phạm vi evidence | lexical citation path đã có; LiveAssistant và validator riêng còn planned |
+| BR-10 | Chỉ con người được publish | review/confirm route đã có; actor authorization chưa đầy đủ |
 
 ## 5. Chính sách human review
 
-Host có thể sửa text, gán owner, điều chỉnh deadline, chuyển classification của decision và từ chối item. Mọi mutation lưu JSON trước/sau, actor, reason và timestamp. Confirmation bị chặn khi:
+Host có thể sửa status/assignee của action item, thêm action thủ công và confirm/reject summary. Human review persistence/audit đầy đủ, chỉnh text và chuyển decision classification là phần mở rộng. Confirmation bị chặn khi:
 
-- an item has an invalid evidence reference;
-- an unassigned alert remains without an explicit host decision;
-- the source meeting is outside the actor's organization;
+- an unassigned alert remains without an explicit review decision;
 - the pipeline is not in `VERIFIED_READY`;
 - the output contract version is unsupported.
 
+Organization/actor check là security requirement nhưng chưa được gắn vào mọi route trong baseline hiện tại.
+
 ## 6. Ngữ nghĩa thời gian
 
-Mọi instant được persist là UTC `TIMESTAMPTZ`. Meeting có IANA timezone/anchor tường minh, mặc định là `Asia/Bangkok` chỉ khi caller không cung cấp timezone khác. Việc chuyển đổi để hiển thị thuộc về client. Cụm tương đối như “thứ Năm tuần này” được resolve từ anchor date và ghi kèm giải thích normalization để audit.
+Mọi instant trong PostgreSQL là UTC `TIMESTAMPTZ`; API nhận `anchorDatetime` có timezone. Việc chuyển đổi để hiển thị thuộc về client. Schema nhận `deadlineIso`, nhưng parser tự động cụm tương đối như “thứ Năm tuần này” và audit reason chưa hoàn thiện.
 
 ## 7. Ngữ nghĩa privacy
 
-Voice sample là asset giới hạn theo session. Đổi tên speaker chỉ thay đổi display reference trong meeting đó; không tạo reusable biometric identity. Deletion request cascade tới voice sample và embedding theo retention policy, còn audit record chỉ giữ metadata không nhạy cảm tối thiểu cần cho compliance.
+Schema có chỗ cho voice sample/speaker identity theo meeting, nhưng runtime voice-sample extraction, rename UI và deletion cascade chưa hoàn thiện. Khi triển khai, voice sample phải giới hạn theo meeting/session và không tạo reusable biometric identity toàn cục.

@@ -38,7 +38,7 @@ Lưu tenant, anchor time, mode, lifecycle status và `pipeline_revision`. Revisi
 
 ### `meeting_assets`
 
-Chỉ lưu object metadata: object key, content type, size, SHA-256 và retention. Object key là opaque và chứa partition organization/meeting. Signed URL có thời hạn ngắn và không bao giờ persist trong business table.
+Chỉ lưu object metadata: object key, content type, size, SHA-256 và retention field. API upload trực tiếp hoặc signed PUT đều tạo metadata; signed URL được tạo khi đọc asset và không persist trong business table. Object key hiện partition theo meeting; organization partition cần được bổ sung khi bật tenant authorization đầy đủ.
 
 ### `utterances`
 
@@ -54,7 +54,7 @@ Cung cấp liên kết many-to-one tường minh từ summary, decision, action 
 
 ### `transcript_chunks`
 
-Chunking giới hạn theo meeting. Retrieval query filter theo organization và meeting authorization trước khi tính vector similarity. Dimension ban đầu là 1536; nếu chọn embedding model khác, tạo table mới hoặc column có version thay vì âm thầm trộn vector.
+Chunking hiện giới hạn theo meeting và worker có hashing embedding/pgvector path. Authorization filter theo organization cần được bổ sung ở repository trước khi mở cross-meeting retrieval. Dimension ban đầu là 1536; nếu chọn embedding model khác, tạo table mới hoặc column có version thay vì âm thầm trộn vector.
 
 ## 4. Kỳ vọng về index và query
 
@@ -70,7 +70,7 @@ Khuyến nghị mặc định (cần organization phê duyệt): media gốc 30 
 
 ## 6. Ranh giới transaction
 
-- Meeting state change + pipeline checkpoint + audit event: one PostgreSQL transaction.
-- Verification + summary document + normalized decisions/actions/evidence links: one transaction.
-- Object upload: object store then metadata finalization; a cleanup job handles orphan objects.
-- Redis progress: best-effort fan-out backed by durable PostgreSQL events.
+- PostgreSQL repository ghi meeting/summary/decision/action trong transaction của repository; API in-memory path không có durability.
+- Worker pipeline ghi checkpoint và pipeline event qua `PipelineStateStore` khi cấu hình PostgreSQL; Redis progress là best-effort.
+- Object upload xảy ra trước metadata finalization; orphan cleanup job và retention executor vẫn là planned.
+- Cross-resource mutation atomicity, outbox transaction và audit trail đầy đủ chưa được coi là hoàn tất.

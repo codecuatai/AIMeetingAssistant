@@ -6,7 +6,7 @@
 
 Đây là monorepo baseline theo định hướng production cho trợ lý họp kỹ thuật tiếng Việt, hỗ trợ thu âm realtime, audit sau cuộc họp ở chế độ offline, biên bản dựa trên bằng chứng và quy trình human-in-the-loop.
 
-Repository chuyển `AI_Meeting_Assistant_PRD_Hop_Nhat_v3.docx` thành một baseline kỹ thuật có thể chạy được. Sản phẩm bắt đầu dưới dạng modular monolith kết hợp boundary worker bất đồng bộ. Cách này giúp một team nhỏ vận hành được bản phát hành đầu tiên, đồng thời giữ các ranh giới rõ ràng để tách service về sau.
+Repository chuyển đặc tả nguồn `docs/source/AI_Meeting_Assistant_v3.docx` thành một baseline kỹ thuật có thể chạy được. Bản Markdown chuẩn để cập nhật nằm trong `docs/01-product/master-prd.md`. Sản phẩm bắt đầu dưới dạng modular monolith kết hợp boundary worker bất đồng bộ. Cách này giúp một team nhỏ vận hành được bản phát hành đầu tiên, đồng thời giữ các ranh giới rõ ràng để tách service về sau.
 
 Điểm cần phân biệt được ghi rõ trong toàn bộ repository: interface và bộ xử lý deterministic được triển khai trước, còn provider AI bên ngoài và hạ tầng production được bổ sung phía sau các adapter. README này không coi provider đã kết nối chỉ vì port tương ứng đã tồn tại.
 
@@ -21,16 +21,17 @@ Repository chuyển `AI_Meeting_Assistant_PRD_Hop_Nhat_v3.docx` thành một bas
 
 ## Những gì đã chạy được
 
-| Khả năng | Trạng thái |
-| --- | --- |
-| Khung workspace họp bằng Next.js | đã triển khai |
-| Health endpoint bằng FastAPI | đã triển khai |
-| Luồng create/process/get-summary cho meeting | đã triển khai với in-memory repository |
-| Kiểm tra evidence và hydrate timestamp | đã triển khai và test bằng JSON Schema |
-| Worker pipeline, durable checkpoint và provider adapters | đã triển khai local end-to-end |
-| Audio upload, object storage, transcript, evidence summary, review, chat, realtime và export | đã có backend MVP |
-| ASR/diarization model cloud/GPU và embedding production | có adapter; cần credential/model pinning để bật production |
-| Authentication, tenant isolation và persistence bền vững | chưa kết nối |
+| Khả năng | Mức trạng thái | Ý nghĩa thực tế |
+| --- | --- | --- |
+| Khung workspace họp bằng Next.js | Implemented locally | Có UI chạy được; một số route còn dùng mock fixture. |
+| Health endpoint bằng FastAPI | Verified locally | Có liveness/readiness route và test liên quan. |
+| Luồng create/process/get-summary cho meeting | Verified locally | Có vertical slice với in-memory repository. |
+| Evidence validation và hydrate timestamp | Verified | Có test source/quote/timestamp và JSON Schema. |
+| Worker pipeline, checkpoint và provider adapters | Partial | Có local path và PostgreSQL checkpoint; chưa phải full production integration. |
+| Upload, storage, transcript, summary, review, chat, realtime và export | Partial | Có backend MVP; các route vẫn có giới hạn auth/provider/quality. |
+| ASR/diarization model cloud/GPU và embedding production | Prototype / Partial | Có adapter/fallback; cần credential, model pinning và benchmark. |
+| Đăng ký/đăng nhập/JWT và PostgreSQL/S3 adapter | Partial | Primitive và adapter đã test; cần harden và bật policy production. |
+| Authentication trên toàn bộ meeting route và tenant isolation | Planned / incomplete | Chưa có guard đầy đủ theo actor/organization. |
 
 ## Bản đồ repository
 
@@ -120,7 +121,7 @@ Request fixture có thể tái sử dụng là [sprint14_process.json](services/
 
 ## Tài liệu
 
-Bắt đầu với [docs/00-getting-started.md](docs/00-getting-started.md) để chạy dự án, sau đó dùng [docs/README.md](docs/README.md) để chọn tài liệu kỹ thuật phù hợp với vai trò. Chỉ mục tài liệu ánh xạ đủ 14 phần của Master PRD được cung cấp vào các tài liệu trong repository và chỉ rõ artifact nào là nguồn chuẩn cho từng concern.
+Bắt đầu với [docs/00-getting-started.md](docs/00-getting-started.md) để chạy dự án; nếu đọc theo góc nhìn nghiệp vụ, bắt đầu với [docs/01-product/business-overview.md](docs/01-product/business-overview.md). Sau đó dùng [docs/README.md](docs/README.md) để chọn tài liệu phù hợp với vai trò. Chỉ mục tài liệu ánh xạ đủ 14 phần của Master PRD và có các file phân tích riêng trong [docs/features/](docs/features/) cho từng tính năng cụ thể.
 
 ## Đóng góp và vệ sinh dự án
 
@@ -128,7 +129,7 @@ Bắt đầu với [docs/00-getting-started.md](docs/00-getting-started.md) đ�
 
 ## Trạng thái baseline hiện tại
 
-Repository hiện có backend MVP end-to-end: meeting lifecycle, PostgreSQL adapter, object storage, upload policy, transcript/evidence verification, review, action update, NoteChat citation, SSE/WebSocket event, export và Celery worker pipeline. Worker local đã chạy FFmpeg, waveform/VAD, sidecar ASR, diarization năng lượng, grounding verifier, hashing embedding, pgvector indexing và Markdown/JSON/PDF export. ASR/diarization/embedding model production, authentication/authorization đầy đủ và cross-instance event fan-out vẫn cần credential, model pinning, consent policy và evaluation dataset được phê duyệt. Xem [technology-stack.md](docs/02-architecture/technology-stack.md) để đọc ma trận triển khai.
+Repository hiện có backend MVP end-to-end: meeting lifecycle, PostgreSQL adapter, object storage, upload policy, transcript/evidence verification, review, action update, NoteChat citation, SSE/WebSocket event, export và Celery worker pipeline. Worker local đã chạy FFmpeg, waveform/VAD, Groq/OpenAI-compatible hoặc sidecar ASR, diarization năng lượng, grounding verifier, hashing embedding, pgvector indexing và Markdown/JSON/PDF renderer. JWT register/login/me đã có, nhưng meeting route chưa áp dụng đầy đủ actor/organization authorization. Soniox streaming, Pyannote/Faster-Whisper local, dịch thuật Qwen, voice-sample HITL, benchmark quality và cross-instance event fan-out vẫn là phần cần triển khai/evaluation riêng. Xem [technology-stack.md](docs/02-architecture/technology-stack.md) để đọc ma trận triển khai.
 
 ## License
 

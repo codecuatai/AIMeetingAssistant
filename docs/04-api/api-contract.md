@@ -1,145 +1,150 @@
 # API và realtime contract
 
+Tài liệu này mô tả contract đang có trong repository, không mô tả toàn bộ target trong Master PRD. API được mount dưới `/api`; resource meeting và auth dùng prefix `/v1`.
+
 ## 1. Quy tắc chung
 
-- Base path của public resource: `/api/v1` cho public contract đầu tiên.
-- Process probe: `/api/health/live` và `/api/health/ready`.
-- Tên wire JSON dùng `camelCase`.
-- Mọi response chứa `requestId`; request làm thay đổi dữ liệu nhận `Idempotency-Key`.
-- Mọi client gửi `X-Contract-Version: 1.0.0` khi đọc meeting output.
-- Authorization giới hạn theo organization. Server suy ra organization và actor từ token, không bao giờ chỉ dựa trên organization ID do client gửi.
+- Health: `/api/health/live` và `/api/health/ready`.
+- Auth: `/api/v1/auth/...`.
+- Meeting: `/api/v1/meetings/...`.
+- JSON dùng `camelCase` qua Pydantic alias.
+- Client hiện gửi `X-Contract-Version: 1.0.0` qua API client; server chưa có middleware bắt buộc version hoặc `requestId` chung.
+- JWT đã có cho register/login/me. Meeting route hiện chưa bắt buộc JWT và chưa lọc theo `organization_id`; không coi đây là tenant-isolated production API.
+- `Idempotency-Key`, optimistic concurrency và error envelope thống nhất là planned, chưa phải contract đã thực thi.
 
 ![Giao thức tương tác API: WebSocket Stream, REST Lifecycle và NoteChat SSE](../asset/api-realtime-and-sse-sequence.png)
 
-## 2. Resource endpoint
+## 2. Auth endpoints
 
-| Method | Route | Mục đích | Thay đổi state |
+| Method | Route | Mục đích | Trạng thái |
 | --- | --- | --- | --- |
-| GET | `/api/health/live` | kiểm tra process còn sống | không có |
-| GET | `/api/health/ready` | kiểm tra dependency sẵn sàng | không có |
-| POST | `/meetings` | tạo meeting và anchor | tạo `CREATED` |
-| GET | `/meetings` | liệt kê meeting của organization | không có |
-| GET | `/meetings/{meetingId}` | chi tiết và status meeting | không có |
-| DELETE | `/meetings/{meetingId}` | xóa meeting, transcript, summary và asset objects | xóa state |
-| POST | `/meetings/{meetingId}/upload-session` | nhận signed upload URL | tạo asset intent |
-| POST | `/meetings/{meetingId}/upload-complete` | hoàn tất object và enqueue pipeline | `UPLOADING` |
-| POST | `/meetings/{meetingId}/recording/start` | bắt đầu capture realtime | `RECORDING` |
-| POST | `/meetings/{meetingId}/recording/stop` | flush capture và enqueue verification | `PROCESSING_SPEECH` |
-| POST | `/meetings/{meetingId}/pipeline` | dispatch worker chain qua media, speech, LLM và RAG queues | tạo pipeline job |
-| GET | `/meetings/{meetingId}/transcript` | utterance phân trang và source alias | không có |
-| GET | `/meetings/{meetingId}/summary` | summary verified/proposed | không có |
-| PATCH | `/meetings/{meetingId}/action-items/{actionId}` | human edit hoặc assign | review audit |
-| POST | `/meetings/{meetingId}/confirm` | publish biên bản đã review | `CONFIRMED` |
-| POST | `/meetings/{meetingId}/exports` | yêu cầu Markdown/JSON/PDF | tạo export job |
-| GET | `/meetings/{meetingId}/exports/{exportId}` | trạng thái export/signed URL | không có |
-| GET | `/meetings/{meetingId}/events` | replay progress/event | không có |
-| GET | `/meetings/{meetingId}/chat/stream` | NoteChat SSE | assistant response tạm thời |
+| POST | `/api/v1/auth/register` | Tạo user/organization và trả JWT | Đã có, test bằng in-memory repository |
+| POST | `/api/v1/auth/login` | Kiểm tra mật khẩu và trả JWT | Đã có, test |
+| GET | `/api/v1/auth/me` | Đọc user từ bearer token | Đã có, yêu cầu JWT |
 
-### 2.1 Local vertical slice đã triển khai
+Token dùng HS256, issuer cấu hình qua `JWT_ISSUER`, secret qua `JWT_SECRET`, mặc định hết hạn sau 24 giờ. Đây là baseline local; cần secret manager, rotation, audience và authorization policy trước production.
 
-Subset sau có thể chạy hiện tại và được kiểm tra bởi `services/api/tests/test_meeting_api.py`:
+## 3. Meeting endpoints hiện tại
 
-| Method | Route | Hành vi hiện tại |
-| --- | --- | --- |
-| POST | `/api/v1/meetings` | Tạo meeting ở state `CREATED`. |
-| GET | `/api/v1/meetings/{meetingId}` | Trả lifecycle status và pipeline revision. |
-| DELETE | `/api/v1/meetings/{meetingId}` | Xóa meeting cùng dữ liệu cascade và object storage assets, trả `204`. |
-| POST | `/api/v1/meetings/{meetingId}/process` | Kiểm tra utterance evidence và decision/action candidate được gửi lên, hydrate timestamp, từ chối item không hỗ trợ và trả `VERIFIED_READY`. |
-| POST | `/api/v1/meetings/{meetingId}/pipeline` | Đưa meeting vào Celery worker chain; checkpoint được lưu trong PostgreSQL. |
-| GET | `/api/v1/meetings/{meetingId}/summary` | Trả shape `meeting-output` 1.0.0 sau khi xử lý. |
+| Method | Route | Mục đích | State/ghi chú |
+| --- | --- | --- | --- |
+| POST | `/api/v1/meetings` | Tạo meeting | `CREATED` |
+| GET | `/api/v1/meetings` | Liệt kê meeting | native có thể dùng memory; chưa tenant-filter |
+| GET | `/api/v1/meetings/{meetingId}` | Đọc status và metadata | không có auth guard hiện tại |
+| DELETE | `/api/v1/meetings/{meetingId}` | Xóa meeting và asset metadata/object | local MVP |
+| POST | `/api/v1/meetings/{meetingId}/recording/start` | Bắt đầu recording | `RECORDING` |
+| POST | `/api/v1/meetings/{meetingId}/recording/stop` | Dừng và xử lý candidate input | gọi flow process |
+| POST | `/api/v1/meetings/{meetingId}/process` | Validate utterance/candidate output | `VERIFIED_READY` nếu hợp lệ |
+| POST | `/api/v1/meetings/{meetingId}/pipeline` | Gửi Celery task | `202 QUEUED`, cần worker/Redis |
+| GET | `/api/v1/meetings/{meetingId}/summary` | Đọc summary đã xử lý | `409` nếu chưa có summary |
+| GET | `/api/v1/meetings/{meetingId}/transcript` | Đọc utterance | source ID, timestamp, speaker, text |
+| GET | `/api/v1/meetings/{meetingId}/assets` | Liệt kê asset và signed URL | TTL cấu hình, mặc định 900 giây |
+| POST | `/api/v1/meetings/{meetingId}/assets` | Upload trực tiếp | kiểm tra filename, size, magic bytes |
+| POST | `/api/v1/meetings/{meetingId}/upload-session` | Tạo signed PUT URL | tạo asset placeholder |
+| POST | `/api/v1/meetings/{meetingId}/upload-complete` | Ghi SHA-256 sau upload | chưa tự dispatch pipeline |
+| POST | `/api/v1/meetings/{meetingId}/review` | `CONFIRM` hoặc `REJECT` summary | không confirm khi còn unassigned alert |
+| POST | `/api/v1/meetings/{meetingId}/confirm` | Alias của review confirm | local MVP |
+| PATCH | `/api/v1/meetings/{meetingId}/actions/{taskId}` | Sửa status/assignee | có alias `action-items` |
+| POST | `/api/v1/meetings/{meetingId}/actions` | Tạo task thủ công | có alias `action-items` |
+| POST | `/api/v1/meetings/{meetingId}/chat` | Trả lời citation-based | lexical ranking, không phải LLM RAG đầy đủ |
+| GET | `/api/v1/meetings/{meetingId}/chat/stream` | SSE NoteChat | phát `message.start`, `message.delta`, `citation`, `message.done` |
+| POST | `/api/v1/meetings/{meetingId}/export` | Export `markdown` hoặc `json` | cũng chấp nhận alias `/exports` |
+| GET | `/api/v1/meetings/{meetingId}/exports/{exportId}` | Đọc export asset/signed URL | local MVP |
+| GET | `/api/v1/meetings/{meetingId}/events` | Replay tối đa 100 event gần nhất | query `after_event_id` |
 
-API có memory adapter để test nhanh và PostgreSQL/LocalStack adapter cho Docker Compose. Heuristic provider bảo đảm local flow deterministic; worker cũng có OpenAI-compatible adapter khi cấu hình `LLM_PROVIDER=openai_compatible` và `LLM_API_KEY`.
+## 4. Local vertical slice
 
-## 3. Request tạo meeting
+Luồng được test trực tiếp bằng `services/api/tests`:
 
-```json
-{
-  "title": "Sprint 14 Review & Auth Hotfix",
-  "anchorDatetime": "2026-10-06T14:00:00+07:00",
-  "timezone": "Asia/Ho_Chi_Minh",
-  "operationalMode": "HYBRID_AUDIT"
-}
+```text
+POST /api/v1/meetings
+POST /api/v1/meetings/{meetingId}/process
+GET  /api/v1/meetings/{meetingId}/summary
 ```
 
-Server validate datetime, tạo meeting và trả UUID ổn định. Anchor bất biến sau transcript segment đầu tiên, trừ khi privileged correction command ghi một audit event.
+`process` nhận utterance đã normalize và decision/action candidate. `validate_summary_with()` kiểm tra source ID, quote similarity và hydrate timestamp từ evidence; candidate không hợp lệ được trả trong `rejectedItems`. Đây là domain/evidence slice deterministic, không chứng minh model ASR/LLM production.
 
-## 4. Response điều hướng evidence
+## 5. Output evidence
 
 ```json
 {
   "sourceId": "s2",
-  "utteranceId": "018f0b8e-...",
   "startTime": 16.0,
   "endTime": 42.0,
-  "speaker": { "id": "...", "label": "Hải · Backend Dev" },
-  "text": "Hải nhận task refactor API refresh token...",
-  "isRetracted": false
+  "speakerLabel": "Hải · Backend Dev",
+  "text": "Hải nhận task refactor API refresh token..."
 }
 ```
 
-UI phải seek bằng `startTime` từ response này và highlight utterance ID. UI không bao giờ được parse timestamp từ quote hoặc suy ra timestamp từ model response.
+Meeting output dùng `packages/contracts/json/meeting-output.schema.json`. Decision/action item được hydrate `startTime`, `endTime`, `verificationScore` từ utterance có `sourceId`. LLM/provider không được xem timestamp là nguồn sự thật.
 
-## 5. WebSocket contract
+## 6. WebSocket recording contract hiện tại
 
 Endpoint: `/api/v1/meetings/{meetingId}/stream`.
 
-Message từ client:
+Client gửi metadata JSON rồi gửi binary WebM từ `MediaRecorder`:
 
 ```json
-{ "type": "audio.chunk", "sequence": 42, "sampleCount": 320, "pcmBase64": "..." }
-{ "type": "client.ack", "eventId": "..." }
+{ "type": "audio.chunk", "sequence": 1, "durationSeconds": 3.0 }
+```
+
+```text
+<binary audio/webm chunk>
+```
+
+Client kết thúc bằng:
+
+```json
 { "type": "stream.stop" }
 ```
 
-Message từ server:
-
-```json
-{ "type": "transcript.partial", "eventId": "...", "sourceId": "s9", "text": "..." }
-{ "type": "transcript.final", "eventId": "...", "sourceId": "s9", "startTime": 96.0, "endTime": 104.0, "text": "..." }
-{ "type": "transcript_retract", "eventId": "...", "sourceId": "s8", "reason": "TRANSCRIPT_ECHO" }
-{ "type": "pipeline.progress", "stage": "PROCESSING_SPEECH", "percent": 47 }
-{ "type": "stream.error", "code": "PROVIDER_TIMEOUT", "retryable": true }
-```
-
-Client deduplicate theo `eventId`, sắp xếp final segment theo sequence/source ID và hỗ trợ replay sau reconnect thông qua event cursor.
-
-## 6. NoteChat SSE contract
-
-Request: `GET /api/v1/meetings/{meetingId}/chat/stream?question=...`.
-
-Event:
-
-```text
-event: message.start
-data: {"messageId":"..."}
-
-event: message.delta
-data: {"text":"Nhóm chưa chốt Kafka vì "}
-
-event: citation
-data: {"sourceIds":["s5"]}
-
-event: message.done
-data: {"verified":true}
-```
-
-Server chỉ emit `message.done` sau khi citation validation. Nếu provider stream làm hỏng UTF-8 hoặc bị cắt ở max token, server retry/continue trong budget giới hạn và emit failure tường minh nếu không thể hoàn tất.
-
-## 7. Error envelope
+Server dùng event envelope:
 
 ```json
 {
-  "error": {
-    "code": "EVIDENCE_INVALID",
-    "message": "Item được tạo đã bị từ chối trước khi publish.",
-    "details": { "itemId": "ACT-02", "reason": "unknown source ids: s999" },
-    "requestId": "req_..."
+  "eventId": "...",
+  "eventType": "transcript.partial",
+  "occurredAt": "2026-10-12T...Z",
+  "meetingId": "...",
+  "payload": {
+    "text": "Xin chào cuộc họp",
+    "segments": [],
+    "durationSeconds": 3.0,
+    "isFinal": false
   }
 }
 ```
 
-Code ổn định gồm `AUTH_REQUIRED`, `FORBIDDEN_ORGANIZATION`, `INVALID_MEDIA`, `MEETING_STATE_CONFLICT`, `EVIDENCE_INVALID`, `UNASSIGNED_REVIEW_REQUIRED`, `PROVIDER_UNAVAILABLE`, `PIPELINE_FAILED` và `EXPORT_NOT_READY`.
+Realtime hiện có `connected`, `audio.ack`, `transcript.partial`, `transcript.finalized`, `realtime.error` và các event từ `MeetingEventHub`. Đây chưa phải PCM 16 kHz streaming tới Soniox; `transcript_retract`, sequence reconciliation và authenticated WebSocket là planned.
 
-## 8. Idempotency và concurrency
+## 7. NoteChat SSE contract hiện tại
 
-Upload completion, recording stop, human confirmation và tạo export yêu cầu `Idempotency-Key`. Key được giới hạn theo actor và route. Meeting mutation dùng optimistic concurrency với `updatedAt` hoặc integer version. UI stale nhận `409 MEETING_STATE_CONFLICT` và reload document mới nhất.
+Request:
+
+```text
+GET /api/v1/meetings/{meetingId}/chat/stream?question=...&limit=6
+```
+
+Event thực tế:
+
+```text
+event: message.start
+data: {"meetingId":"..."}
+
+event: message.delta
+data: {"text":"Dựa trên bản ghi ... "}
+
+event: citation
+data: {"sourceId":"s5","text":"...","startTime":79,"endTime":103}
+
+event: message.done
+data: {"done":true}
+```
+
+Implementation hiện xếp hạng lexical trên utterance và stream câu trả lời đã tạo từ citation. LLM RAG, citation validator riêng, UTF-8 decoder custom và auto-continue là phần mở rộng phía sau.
+
+## 8. Error và concurrency
+
+API hiện chủ yếu trả FastAPI `detail` dạng string/object, cùng các HTTP status `401`, `404`, `409`, `415`, `422`, `503`. Các mã error thống nhất như `FORBIDDEN_ORGANIZATION`, `EVIDENCE_INVALID`, `PROVIDER_UNAVAILABLE` và `PIPELINE_FAILED` là mục tiêu tài liệu, chưa phải envelope bắt buộc trên mọi route.
+
+Idempotency key, optimistic concurrency, durable event replay qua PostgreSQL và cross-instance fan-out chưa được triển khai đầy đủ. Không được viết client production dựa trên các tính năng này trước khi có implementation và test contract.

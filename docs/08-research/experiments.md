@@ -1,67 +1,63 @@
-# Kế hoạch research và đánh giá
+# Kế hoạch Research và Đánh giá Thực nghiệm
 
-## 1. Nguyên tắc đánh giá
+## 1. Nguyên tắc Đánh giá Khoa học
 
-Hệ thống vừa là artifact kỹ thuật phần mềm vừa là research prototype. Mọi claim cần dataset split cố định, model/provider version, prompt/glossary revision, hardware profile, run ID và raw metric. Không báo cáo target đã làm tròn nếu thiếu confidence interval hoặc số lượng mẫu.
+Repository hiện là research prototype/baseline kỹ thuật, chưa phải kết quả thực nghiệm đã chứng minh. Mọi công bố kết quả đều yêu cầu:
+- Tập dữ liệu kiểm thử (Test Split) cố định, có gán nhãn Ground Truth.
+- Phiên bản mô hình, adapter, prompt và từ điển thuật ngữ (IT Glossary) được ghim phiên bản cụ thể.
+- Hồ sơ phần cứng (Hardware Profile), Run ID và kết quả đo thô (Raw Metrics).
+- Không báo cáo các chỉ tiêu làm tròn nếu thiếu khoảng tin cậy (Confidence Interval) hoặc kích thước mẫu kiểm thử.
 
-## 2. Protocol cho dataset
+## 2. Giao thức Tập Dữ liệu (Dataset Protocol)
 
-Xây dựng corpus họp kỹ thuật tiếng Việt đã có consent, gồm code-switching, speaker, overlap, echo, silence và relative deadline. Gán nhãn:
+Kịch bản `Sprint 14 Review & Auth Hotfix` trong repository là smoke fixture deterministic, không phải dataset nghiên cứu. Dataset họp kỹ thuật tiếng Việt thực tế cần được thu thập riêng với consent và bao gồm:
+- Hiện tượng trộn mã ngôn ngữ tiếng Việt - tiếng Anh IT (Code-switching).
+- Lượt lời người nói, vùng nói chồng lấn (Overlapping Speech).
+- Nhiễu vọng loa ngoài (Acoustic Crosstalk / Echo) và khoảng lặng kéo dài.
+- Câu giao việc tỉnh lược chủ ngữ (Task vô chủ) và mốc thời gian tương đối.
 
-- transcript truth ở word-level hoặc segment-level;
-- speaker turn và vùng overlap;
-- thuật ngữ kỹ thuật;
-- decision với status FINAL/TENTATIVE/UNRESOLVED;
-- action item, assignee, deadline và task chưa được giao;
-- source evidence cho mọi ground-truth output.
+Nhãn Ground Truth bao gồm:
+1. Transcript chuẩn ở cấp độ từ và phân đoạn (Word / Segment Level).
+2. Phân tách người nói (Speaker Turns) và gán nhãn thực tế.
+3. Danh mục thuật ngữ kỹ thuật IT.
+4. Quyết định kỹ thuật phân loại nghiêm ngặt: `FINAL`, `TENTATIVE`, `UNRESOLVED`.
+5. Action Items, người nhận (Assignee), hạn chót ISO-8601, và cờ công việc chưa giao (`is_unassigned = true`).
+6. Liên kết bằng chứng nguyên văn (`exact_quote`) và mã câu thoại `[s1..sN]`.
 
-Dùng train/dev/test split không trùng speaker khi có thể. Giữ scenario Sprint 14 làm smoke fixture deterministic, không dùng nó làm dataset research duy nhất.
+## 3. Hệ thống Thước đo Kỹ thuật & Nghiên cứu Khoa học (KPIs)
 
-## 3. Metric
+Bảng dưới đây là target theo **Phần 11.1 của Master PRD v3.0**, chưa có kết quả đo trong repository:
 
-| Metric | Định nghĩa | Target từ PRD |
-| --- | --- | --- |
-| WER | `(substitutions + deletions + insertions) / reference words` | ≤ 12% |
-| Technical term recall | glossary term nhận diện đúng / term trong reference | ≥ 92% |
-| DER | diarization error rate với overlap policy được ghi rõ | ≤ 15% |
-| Action Item F1 | trung bình điều hòa của precision và recall | ≥ 0.85 |
-| Unassigned recall | task chưa giao được phát hiện đúng / task chưa giao trong reference | ≥ 90% |
-| Hallucination rate | claim được publish nhưng không có evidence hợp lệ / tổng claim được publish | < 2% |
-| Timestamp error | chênh lệch tuyệt đối giữa timestamp source và timestamp đã hydrate | lookup error 0 ms |
-| Time-to-minutes | mức giảm so với baseline làm thủ công | ≥ 70% |
-| SUS | System Usability Scale | ≥ 80 |
+| Nhóm Chỉ số | Tên Thước đo (Metric) | Công thức / Phương pháp Đo lường | Mục tiêu Cam kết (Target) |
+| --- | --- | --- | --- |
+| **Chất lượng Nhận dạng & Âm thanh** | 1. Word Error Rate (WER)<br>2. Technical Term Recall<br>3. Diarization Error Rate (DER) | • $WER = (S + D + I) / N$ trên tập dữ liệu họp IT tiếng Việt có Code-switching.<br>• Tỷ lệ nhận dạng đúng các thuật ngữ chuyên ngành phần mềm trong Glossary.<br>• DER đo độ chính xác phân tách người nói và gán nhãn lượt lời. | • **WER <= 12.0%**<br>• **Term Recall >= 92.0%**<br>• **DER <= 15.0%** |
+| **Chất lượng Trích xuất & Chống Ảo giác** | 4. Action Item F1-Score<br>5. Unassigned Task Recall<br>6. Hallucination Rate | • Trung bình điều hòa giữa Precision và Recall khi bóc tách công việc.<br>• Tỷ lệ phát hiện đúng các công việc bị bỏ ngỏ chủ ngữ [⚠️ CHƯA GIAO].<br>• Tỷ lệ mục tóm tắt không có căn cứ trong bài nói gốc sau hậu kiểm. | • **F1-Score >= 0.85**<br>• **Recall >= 90.0%**<br>• **Hallucination < 2.0%** (100% hợp lệ mã nguồn) |
+| **Hiệu quả Nghiệp vụ & Trải nghiệm** | 7. Time-to-Minutes Reduction<br>8. System Usability Scale (SUS) | • Tỷ lệ tiết kiệm thời gian lập và kiểm chứng biên bản của PM/Tech Lead.<br>• Điểm khảo sát trải nghiệm người dùng theo thang đo chuẩn quốc tế SUS. | • **Giảm >= 70% thời gian**<br>• **Điểm SUS >= 80 / 100** |
 
-## 4. Ablation study
+## 4. Thiết kế 4 Thí nghiệm Đối chứng Khoa học (Ablation Studies)
 
 ![Thiết kế thực nghiệm NCKH: 4 nghiên cứu Ablation (A1–A4) và bộ chỉ số đánh giá](../asset/research-ablation-and-metrics.png)
 
-### A1 — glossary và năm filter
+Đây là thiết kế thí nghiệm đề xuất theo **Phần 14.2 của Master PRD v3.0**. Chưa được coi là đã thực hiện cho tới khi có dataset, predictions, raw metrics và statistical report:
 
-So sánh Whisper-large-v3 vanilla với Faster-Whisper Turbo có IT glossary và năm filter. Đo WER, technical term recall, hallucination signature và duplicate boundary rate. Kỳ vọng: WER thấp hơn và không sinh boilerplate từ silence.
+| Thí nghiệm Đối chứng | Cấu hình Cơ sở (Baseline) | Cấu hình Đề xuất (Proposed v3.0) | Chỉ số Đo lường & Kết quả Kỳ vọng |
+| --- | --- | --- | --- |
+| **Thí nghiệm 1: Từ điển IT & 5 text filters** | ASR baseline không glossary/filter. | Cấu hình provider hiện tại + glossary/filter version cố định; Faster-Whisper chỉ là proposed provider khi đã tích hợp. | Đo WER, term recall, hallucination signature và duplicate boundary rate. Không ghi số kỳ vọng như kết quả đã đạt. |
+| **Thí nghiệm 2: EchoGate + TranscriptEcho** | Mic + System Audio không suppression. | Primitive EchoGate/TranscriptEcho hiện có; trước khi đo phải nối vào runtime pipeline. | Đo duplicate utterance rate, speech recall và false suppression. Chưa có baseline/proposed result trong repository. |
+| **Thí nghiệm 3: Grounded extraction so với single prompt** | Single-prompt không deterministic verification. | Worker `GroundingVerifier` hoặc API `validate_summary_with()` + source IDs. | Đo invalid source rate, invalid quote rate, source coverage và timestamp hydration error. Không tuyên bố hallucination < 2% nếu chưa có dataset. |
+| **Thí nghiệm 4: Task vô chủ và decision status** | Extractor ép assignee hoặc gom mọi ý kiến vào một nhóm. | Contract/domain policy cho `isUnassigned`, `FINAL`, `TENTATIVE`, `UNRESOLVED`. | Đo unassigned recall, false assignment rate, FINAL precision và UNRESOLVED recall. |
 
-### A2 — echo shield hai lớp
+## 5. Bản ghi Tái lập Kết quả Thực nghiệm (Reproducibility Record)
 
-So sánh Mic + System Audio thô với EchoGate kết hợp TranscriptEcho. Dùng bản ghi loa được kiểm soát với độ trễ đã biết. Đo duplicate utterance rate, recall của speech thật và false suppression. Hệ thống phải báo cáo trade-off thay vì tuyên bố loại bỏ hoàn toàn mà không đo.
-
-### A3 — extractor/verifier so với single prompt
-
-So sánh summarization bằng single prompt với Extractor + Verifier + mapping `[sN]` + validation deterministic. Đo hallucination rate, invalid quote rate, source coverage và timestamp error. Timestamp error kỳ vọng sau hydration là zero so với source metadata đã lưu.
-
-### A4 — phân loại task chưa giao và decision
-
-So sánh extractor baseline luôn điền assignee với classifier thận trọng được đề xuất. Đo unassigned recall, false assignment rate, FINAL precision và UNRESOLVED recall.
-
-## 5. Record tái lập kết quả
-
-Mỗi experiment run nên lưu:
+Mỗi lần chạy thực nghiệm phải lưu vết cấu hình độc lập. Ví dụ dưới đây là template, không phải run đã thực hiện:
 
 ```json
 {
   "runId": "exp_2026_10_06_001",
   "datasetVersion": "meeting-it-vi-0.1",
   "split": "test",
-  "provider": "faster-whisper",
-  "modelRevision": "large-v3-turbo-int8",
+  "provider": "groq-or-sidecar",
+  "modelRevision": "pin-after-run",
   "promptRevision": "extractor-v1",
   "glossaryRevision": "it-glossary-v1",
   "hardware": "RTX-3060-6GB",
@@ -69,4 +65,13 @@ Mỗi experiment run nên lưu:
 }
 ```
 
-Lưu raw prediction và validation report bên ngoài production database, kèm link từ research run metadata. Redact dữ liệu cá nhân trước khi công bố paper hoặc demo.
+Repository hiện chưa chứa dataset research, raw predictions, confidence interval hoặc benchmark report. Fixture `services/api/tests/fixtures/sprint14_process.json` chỉ dùng để kiểm tra contract/domain.
+
+## 6. Danh mục Tài liệu Tham khảo Khoa học Chính (Key Scientific References)
+
+Theo **Phần 14.3 của Master PRD v3.0**:
+
+- **[1]** Radford, A., Kim, J. W., Xu, T., Brockman, G., McLeavey, C., & Sutskever, I. (2023): *Robust Speech Recognition via Large-Scale Weak Supervision (Whisper)*, Proceedings of the 40th International Conference on Machine Learning (ICML).
+- **[2]** Bredin, H. (2023): *pyannote.audio 2.1 speaker diarization pipeline: principle, benchmark, and recipe*, Proceedings of INTERSPEECH 2023.
+- **[3]** Madaan, A., Tandon, N., Gupta, P., et al. (2023): *Self-Refine: Iterative Refinement with Self-Feedback and Verification in Large Language Models*, Advances in Neural Information Processing Systems (NeurIPS).
+- **[4]** Gao, Y., Xiong, Y., Gao, X., et al. (2024): *Retrieval-Augmented Generation for Large Language Models: A Survey on Grounded Generation and Hallucination Mitigation*, arXiv preprint arXiv:2312.10997.

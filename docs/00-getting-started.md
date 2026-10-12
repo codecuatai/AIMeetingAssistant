@@ -9,19 +9,20 @@ AI Meeting Assistant là trợ lý họp kỹ thuật tiếng Việt, được t
 - thu realtime và cập nhật transcript provisional;
 - audit sau cuộc họp với biên bản, quyết định và action item dựa trên bằng chứng.
 
-Repository hiện cung cấp local MVP slice deterministic xoay quanh meeting lifecycle và evidence verification. Provider boundary cho media, ASR, diarization, LLM và RAG thật đã có, nhưng chưa được tuyên bố là production-ready.
+Repository hiện cung cấp local MVP slice deterministic xoay quanh meeting lifecycle và evidence verification. Provider boundary cho media, ASR, diarization, LLM và RAG đã có, nhưng adapter/port không đồng nghĩa provider đã được benchmark hoặc production-ready.
 
 ## 2. Trạng thái hiện tại
 
-| Khu vực | Trạng thái |
-| --- | --- |
-| Khung workspace Next.js | đã triển khai |
-| Health và meeting vertical slice bằng FastAPI | đã triển khai |
-| Evidence validation và contract serialization | đã triển khai và test |
-| Celery task và pipeline boundary | đã triển khai; chờ provider execution |
-| Dependency local PostgreSQL/Redis/S3-compatible storage | sẵn sàng qua Docker Compose |
-| Provider FFmpeg, ASR, diarization, LLM và RAG thật | dự kiến triển khai sau adapter |
-| Authentication, tenant authorization và repository bền vững | dự kiến triển khai |
+| Khu vực | Mức trạng thái | Ý nghĩa thực tế |
+| --- | --- | --- |
+| Khung workspace Next.js | Implemented locally | Có UI chạy được; một số route vẫn dùng mock fixture. |
+| Health và meeting vertical slice bằng FastAPI | Verified locally | Có test API cho lifecycle/evidence slice. |
+| Evidence validation và contract serialization | Verified | Có test source ID, quote, timestamp và output schema. |
+| Celery task, checkpoint và pipeline boundary | Implemented locally | Có Celery chain và PostgreSQL state store; cần kiểm tra integration khi chạy đầy đủ stack. |
+| PostgreSQL/Redis/S3-compatible storage | Partial | Compose dùng adapter bền; native `.env` mặc định API dùng memory. |
+| FFmpeg, ASR, diarization, LLM và RAG | Prototype / Partial | Có local/provider-compatible path; chưa có benchmark chất lượng production. |
+| Đăng ký/đăng nhập/JWT | Verified locally | Register/login/me có test; đây chưa phải authorization đầy đủ cho meeting. |
+| Tenant authorization trên meeting resource | Planned / incomplete | Meeting routes hiện chưa bắt buộc JWT và chưa lọc đầy đủ theo organization. |
 
 ## 3. Điều kiện cần
 
@@ -76,7 +77,7 @@ Invoke-RestMethod http://localhost:8000/api/health/live
 Invoke-RestMethod http://localhost:8000/api/health/ready
 ```
 
-Readiness cố ý ở trạng thái `degraded` cho tới khi bật probe dependency thật và durable adapter.
+Readiness có thể ở trạng thái `degraded` nếu dependency chưa sẵn sàng. API có durable adapter trong Compose, nhưng cấu hình native mặc định vẫn dùng in-memory repository/object storage để test nhanh.
 
 ## 5. Lệnh kiểm tra
 
@@ -89,6 +90,8 @@ pnpm lint:web
 pnpm build:web
 docker compose config --quiet
 ```
+
+Baseline hiện tại vẫn còn lỗi TypeScript typed-route tại `apps/web/src/app/login/page.tsx` và `apps/web/src/app/register/page.tsx`; vì vậy không ghi frontend là release-ready chỉ vì lint đã pass.
 
 ## 6. Chạy thử local vertical slice
 
@@ -117,12 +120,13 @@ Candidate input có thể tái sử dụng là [`sprint14_process.json`](../serv
 | Browser feature | `apps/web/src/features/` |
 | Cross-language payload | `packages/contracts/` |
 | Thay đổi database | `infra/postgres/migrations/` cùng repository/integration test |
-| Quyết định kiến trúc | `docs/adr/` |
+| Quyết định kiến trúc | `adr/` |
 
 ## 8. Đọc tiếp
 
-1. [`technology-stack.md`](02-architecture/technology-stack.md) để hiểu ownership và trạng thái triển khai;
-2. [`codebase-guide.md`](02-architecture/codebase-guide.md) để hiểu quy tắc dependency;
-3. [`system-architecture.md`](02-architecture/system-architecture.md) để hiểu hành vi runtime và pipeline;
-4. [`api-contract.md`](04-api/api-contract.md) để hiểu wire contract;
-5. [`CONTRIBUTING.md`](../CONTRIBUTING.md) để hiểu quy trình phát triển và review.
+1. [`business-overview.md`](01-product/business-overview.md) nếu cần hiểu sản phẩm trước khi đọc kỹ thuật;
+2. [`technology-stack.md`](02-architecture/technology-stack.md) để hiểu ownership và trạng thái triển khai;
+3. [`codebase-guide.md`](02-architecture/codebase-guide.md) để hiểu quy tắc dependency;
+4. [`system-architecture.md`](02-architecture/system-architecture.md) để hiểu hành vi runtime và pipeline;
+5. [`api-contract.md`](04-api/api-contract.md) để hiểu wire contract;
+6. [`CONTRIBUTING.md`](../CONTRIBUTING.md) để hiểu quy trình phát triển và review.

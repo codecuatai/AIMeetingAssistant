@@ -86,7 +86,7 @@ Trước khi merge một feature, cần có:
 
 Repository có local vertical slice có thể chạy trong `services/api`: tạo meeting, kiểm tra lifecycle, xử lý candidate dựa trên evidence, hydrate timestamp, policy cho task chưa giao và đọc summary. Slice dùng in-memory repository và nhận trực tiếp utterance/candidate đã normalize để test domain và contract mà không giả định ASR hoặc LLM provider đã kết nối.
 
-Các năng lực production sau được cố ý đặt phía sau port hoặc infrastructure adapter: external ASR/LLM/embedding provider, FFmpeg execution thật, PostgreSQL repository, object storage, authentication/authorization, outbox delivery và public realtime route. Chúng cần credential, consent policy, model pinning, evaluation data và retention policy đã được phê duyệt. Interface và data contract được thiết lập trước để thêm các implementation này mà không thay đổi invariant cốt lõi của sản phẩm.
+Baseline hiện đã có các adapter/route chạy được cho FFmpeg, Groq/OpenAI-compatible hoặc sidecar ASR, energy diarization, heuristic/Gemini-compatible LLM, PostgreSQL/LocalStack S3 trong Compose, JWT register/login/me, WebSocket/SSE và export Markdown/JSON/PDF phía worker. Tuy nhiên đây chưa phải production readiness đầy đủ: tenant authorization trên meeting route, voice-sample diarization, provider/model pinning, outbox/durable fan-out, audit đầy đủ và benchmark NFR vẫn cần hoàn thiện. Interface và data contract được giữ ổn định để bổ sung các năng lực này mà không thay đổi invariant cốt lõi của sản phẩm.
 
 When a provider is added, keep this dependency direction:
 
