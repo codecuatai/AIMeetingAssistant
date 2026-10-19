@@ -121,7 +121,10 @@ export function MeetingWorkspace({
     if (!source) return;
     setActiveSource(sourceId);
     setCurrentTime(source.startTime);
-    if (audioUrl) setIsPlaying(true);
+    if (audioUrl) {
+      if (activeTab !== "recording") changeTab("recording");
+      setIsPlaying(true);
+    }
   }
 
   function changeTab(tab: MeetingTab) {
@@ -270,20 +273,22 @@ export function MeetingWorkspace({
           {activeTab === "chat" && <ChatView meetingId={currentFixture.id} onSeekTo={seekTo} />}
         </main>
 
-        <AudioPlayerBar
-          isPlaying={isPlaying}
-          onTogglePlay={() => {
-            if (audioUrl) setIsPlaying((v) => !v);
-          }}
-          currentTime={currentTime}
-          duration={duration}
-          onSeek={(sec) => setCurrentTime(sec)}
-          audioUrl={audioUrl}
-          disabled={!audioUrl}
-          onDurationChange={(seconds) => {
-            if (Number.isFinite(seconds) && seconds > 0) setMediaDuration(seconds);
-          }}
-        />
+        {activeTab === "recording" && (
+          <AudioPlayerBar
+            isPlaying={isPlaying}
+            onTogglePlay={() => {
+              if (audioUrl) setIsPlaying((v) => !v);
+            }}
+            currentTime={currentTime}
+            duration={duration}
+            onSeek={(sec) => setCurrentTime(sec)}
+            audioUrl={audioUrl}
+            disabled={!audioUrl}
+            onDurationChange={(seconds) => {
+              if (Number.isFinite(seconds) && seconds > 0) setMediaDuration(seconds);
+            }}
+          />
+        )}
       </div>
     </AppShell>
   );
