@@ -150,6 +150,8 @@ export function NewMeetingForm() {
           >
             <button
               type="button"
+              role="radio"
+              aria-checked={mode === "upload"}
               className={`source-option ${mode === "upload" ? "selected" : ""}`}
               onClick={() => {
                 setMode("upload");
@@ -170,6 +172,8 @@ export function NewMeetingForm() {
 
             <button
               type="button"
+              role="radio"
+              aria-checked={mode === "record"}
               className={`source-option ${mode === "record" ? "selected" : ""}`}
               onClick={() => {
                 setMode("record");
@@ -241,7 +245,7 @@ export function NewMeetingForm() {
               </span>
               <div>
                 <strong>Sẵn sàng ghi âm trực tiếp</strong>
-                <p>Nhấn “Bắt đầu ghi âm” để mở bản ghi cuộc họp. Bạn có thể thu microphone và âm thanh từ tab/cửa sổ cuộc họp, đồng thời xem văn bản realtime.</p>
+                <p>Nhấn “Bắt đầu ghi âm” để mở cuộc họp. Bạn có thể thu microphone và âm thanh từ tab/cửa sổ cuộc họp. Sau khi dừng, bản ghi âm sẽ được lưu trước rồi mới chuyển sang các bước xử lý.</p>
                 <div className="record-guidance">
                   <span><Check size={13} /> Cho phép microphone khi trình duyệt hỏi</span>
                   <span><Check size={13} /> Chọn tab/cửa sổ và bật chia sẻ âm thanh</span>

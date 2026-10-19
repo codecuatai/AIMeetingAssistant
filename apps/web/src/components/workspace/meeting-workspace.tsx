@@ -74,9 +74,9 @@ export function MeetingWorkspace({
   onDelete: () => Promise<void>;
 }) {
   const [currentFixture, setCurrentFixture] = useState(fixture);
-  const [activeTab, setActiveTab] = useState<MeetingTab>(
-    tabFromHash(fixture.operationalMode === "REALTIME_STREAMING" ? "transcript" : "audio"),
-  );
+  // New meetings start at the recording step. A valid URL hash remains an
+  // explicit deep link to another tab.
+  const [activeTab, setActiveTab] = useState<MeetingTab>(tabFromHash("recording"));
   const [activeSource, setActiveSource] = useState("s2");
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -111,10 +111,10 @@ export function MeetingWorkspace({
   const speakerCount = new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])).size;
 
   useEffect(() => {
-    const handleHashChange = () => setActiveTab(tabFromHash(activeTab));
+    const handleHashChange = () => setActiveTab(tabFromHash("recording"));
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [activeTab]);
+  }, []);
 
   function seekTo(sourceId: string) {
     const source = transcript.find((row) => row.sourceId === sourceId);
