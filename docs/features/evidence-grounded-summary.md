@@ -35,9 +35,9 @@ Sinh summary, decision và action item có thể truy ngược về utterance g�
 
 ## 5. Liên kết implementation
 
-- API validator: `services/api/src/app/modules/intelligence/evidence.py`
-- API service: `services/api/src/app/services/evidence_validation.py`
-- Worker intelligence: `services/worker/src/worker/pipelines/intelligence/`
+- API validator: `services/api/src/modules/intelligence/evidence.py`
+- API service: `services/api/src/services/evidence_validation.py`
+- Worker intelligence: `services/worker/src/pipelines/intelligence/`
 - Contract: `packages/contracts/json/meeting-output.schema.json`
 - API contract: [`../04-api/api-contract.md`](../04-api/api-contract.md)
 

@@ -9,13 +9,13 @@ Baseline là modular monolith cho API kết hợp asynchronous worker pool. Đâ
 ```text
 Browser
   ├─ HTTPS REST       ───────────────┐
-  ├─ WebSocket PCM / events ────────┤
+  ├─ WebSocket WebM chunks / events ┤
   └─ SSE NoteChat / progress ───────┤
                                       ▼
                                FastAPI API
                          auth · meetings · review
                                       │
-                         Redis queue + outbox events
+                         Redis queue + in-process events
                                       │
                                       ▼
                     Celery workers / provider adapters
@@ -52,7 +52,7 @@ Repository hiện triển khai mô hình này dưới dạng modular monolith/AP
 
 | --- | --- | --- | --- |
 | Lớp | Công nghệ trong repository | Trách nhiệm production | Trạng thái hiện tại |
-| Web | Next.js 15, React 19, TypeScript | capture, workspace, evidence seek, review UI | workspace, API client, mock fixture và realtime recording đã có |
+| Web | Next.js 15, React 19, TypeScript | capture, workspace, evidence seek, review UI | workspace, API client, fixture fallback và realtime recording đã có |
 | API | FastAPI, Pydantic v2, Uvicorn | HTTP contract, lifecycle, identity, evidence validation | route và local vertical slice đã có; tenant guard còn thiếu |
 | Worker | Celery, Redis broker boundary, Python 3.12 | pipeline media và AI có thể retry | pipeline local, checkpoint và provider adapters đã có |
 | Audio/media | FFmpeg, MediaRecorder, waveform/EchoGate primitives | normalize, inspect, tạo peak, xử lý echo | FFmpeg/peaks đã có; echo runtime và AudioWorklet chưa có |
@@ -118,7 +118,7 @@ SummaryVerifier.verify(summary, transcript) -> VerificationReport
 Exporter.render(document, format) -> ExportAsset
 ```
 
-Adapter được chọn bằng configuration và ghi vào metadata object `pipeline_run`. Kết quả production không thể tái lập nếu không persist model/provider version, prompt revision, glossary revision và hardware profile.
+Adapter được chọn bằng configuration. Checkpoint và output stage hiện được lưu qua `PipelineStateStore`; metadata model/provider version, prompt revision, glossary revision và hardware profile vẫn cần persist đầy đủ để tái lập kết quả production.
 
 ## 6. Mô hình event
 
@@ -154,7 +154,7 @@ Envelope thực tế dùng `eventId`, `eventType`, `occurredAt`, `meetingId`, `p
 
 | Luồng | Ngân sách | Điểm đo |
 | --- | --- | --- |
-| Từ PCM packet tới transcript provisional | < 1.5 s | browser send → transcript event |
+| Từ WebM chunk tới transcript provisional | < 1.5 s | browser send → transcript event |
 | Translation segment đã hoàn tất | < 2.5 s | final segment → translation event |
 | Render peak | < 100 ms | JSON loaded → waveform painted |
 | Seek evidence | < 50 ms | click → player seek + row focus |

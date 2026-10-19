@@ -5,9 +5,11 @@ API được thiết kế là business boundary stateless. API đã có authenti
 ## Chạy local
 
 ```powershell
-# Chạy từ repository root để nạp .env ở thư mục gốc.
-$env:PYTHONPATH = "services/api/src;services/worker/src"
-python -m uvicorn app.main:app --app-dir services/api/src --reload --port 8000
+# Chạy từ repository root để tạo environment dùng chung và nạp .env ở thư mục gốc.
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1
+.\services\api\.venv\Scripts\Activate.ps1
+$env:PYTHONPATH = "services/api/src"
+python -m uvicorn main:app --app-dir services/api/src --reload --port 8000
 ```
 
 Baseline hiện tại cung cấp liveness và readiness; readiness phản ánh dependency cấu hình thực tế. Domain module và infrastructure port đã có để thêm endpoint mà không đặt provider logic vào route handler.
@@ -29,6 +31,6 @@ Route này là contract/domain slice, không phải provider demo: `utterances` 
 Chạy API test từ repository root:
 
 ```powershell
-$env:PYTHONPATH = "services/api/src;services/worker/src"
-python -m pytest services/api/tests services/worker/tests -q
+$env:PYTHONPATH = "services/api/src"
+python -m pytest services/api/tests -q
 ```

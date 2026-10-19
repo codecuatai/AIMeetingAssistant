@@ -23,7 +23,7 @@ Repository chuyển đặc tả nguồn `docs/source/AI_Meeting_Assistant_v3.doc
 
 | Khả năng | Mức trạng thái | Ý nghĩa thực tế |
 | --- | --- | --- |
-| Khung workspace họp bằng Next.js | Implemented locally | Có UI chạy được; một số route còn dùng mock fixture. |
+| Khung workspace họp bằng Next.js | Implemented locally | Danh sách, tạo mới và chi tiết meeting dùng API; fixture chỉ giữ cho demo/test deterministic. |
 | Health endpoint bằng FastAPI | Verified locally | Có liveness/readiness route và test liên quan. |
 | Luồng create/process/get-summary cho meeting | Verified locally | Có vertical slice với in-memory repository. |
 | Evidence validation và hydrate timestamp | Verified | Có test source/quote/timestamp và JSON Schema. |
@@ -49,9 +49,11 @@ docs/                  tài liệu product, kiến trúc, API, data, vận hành
 Điều kiện cần: Node.js 22+, pnpm 9+, Python 3.12+ và Docker Desktop. FFmpeg và GPU chỉ cần khi triển khai media/model adapter thật.
 
 ```powershell
-Copy-Item .env.example .env
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1
 docker compose up -d --build
 ```
+
+Script setup chỉ tạo `.env` từ `.env.example` khi `.env` chưa tồn tại, nên không ghi đè credential đã cấu hình.
 
 Sau khi Compose báo các container `healthy`/`Up`, mở web app tại `http://localhost:3000`, API tại `http://localhost:8000/docs` và S3-compatible storage tại `http://localhost:4566`.
 
@@ -67,10 +69,11 @@ Trong trường hợp đó, dừng riêng container web bằng `docker compose s
 Nếu cần chạy API native để debug, vẫn chạy từ thư mục gốc repository trong terminal thứ hai:
 
 ```powershell
-python -m venv services/api/.venv
+# Chạy một lần sau khi clone, hoặc chạy lại khi pyproject/package-lock thay đổi
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1
+
 .\services\api\.venv\Scripts\Activate.ps1
-python -m pip install -e "services/api[dev]"
-python -m uvicorn app.main:app --app-dir services/api/src --reload --port 8000
+python -m uvicorn main:app --app-dir services/api/src --reload --port 8000
 ```
 
 API cung cấp `/api/health/live`, `/api/health/ready` và `/docs`. Web app chạy tại `http://localhost:3000`.
@@ -79,7 +82,7 @@ Lệnh `docker compose up -d --build` khởi động toàn bộ local stack gồ
 
 ### Route UI demo
 
-Frontend hiện dùng mock repository có type để review trực quan luồng sản phẩm trước khi kết nối persistence/API đầy đủ:
+Frontend hiện dùng API local cho danh sách, tạo mới, chi tiết, upload và pipeline. Fixture có type vẫn được giữ trong `apps/web/src/mocks/fixtures/` để test/demo deterministic và không phải nguồn dữ liệu chính của các route này:
 
 ```text
 http://localhost:3000/meetings
@@ -87,7 +90,7 @@ http://localhost:3000/meetings/new
 http://localhost:3000/meetings/mtg_sprint14_auth_hotfix
 ```
 
-Demo bao gồm trang tổng quan, form tạo cuộc họp, danh sách cuộc họp đã lưu, tìm kiếm bản ghi, nghe lại theo từng đoạn, thanh phát ghi âm, tóm tắt, quyết định, việc cần làm và mục hỏi đáp. Dữ liệu demo nằm tại `apps/web/src/mocks/fixtures/` và được truy cập qua repository interface thay vì gọi trực tiếp từ UI component.
+Demo bao gồm trang tổng quan, form tạo cuộc họp, danh sách cuộc họp đã lưu, tìm kiếm bản ghi, nghe lại theo từng đoạn, thanh phát ghi âm, tóm tắt, quyết định, việc cần làm và mục hỏi đáp. Fixture tại `apps/web/src/mocks/fixtures/` chỉ phục vụ test/demo deterministic; UI chính gọi API qua `apps/web/src/features/meetings/api.ts`.
 
 Đọc [docs/00-getting-started.md](docs/00-getting-started.md) để xem đầy đủ quy trình onboarding và hướng xử lý lỗi.
 
@@ -96,8 +99,10 @@ Demo bao gồm trang tổng quan, form tạo cuộc họp, danh sách cuộc h�
 Slice có thể chạy đầu tiên sử dụng in-memory repository và candidate input deterministic. Slice này dùng để kiểm tra contract và domain; không giả định rằng ASR hoặc LLM provider thật đang chạy.
 
 ```powershell
-$env:PYTHONPATH = "services/api/src;services/worker/src"
-python -m pytest services/api/tests services/worker/tests -q
+$env:PYTHONPATH = "services/api/src"
+python -m pytest services/api/tests -q
+$env:PYTHONPATH = "services/worker/src"
+python -m pytest services/worker/tests -q
 ```
 
 Khi API đang chạy, tạo và xử lý meeting qua:

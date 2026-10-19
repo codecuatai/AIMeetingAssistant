@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
-from app.main import app
+from main import app
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sprint14_process.json"

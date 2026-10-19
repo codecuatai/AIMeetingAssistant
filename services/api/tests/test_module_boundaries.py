@@ -1,7 +1,7 @@
 import pytest
 
-from app.modules.meetings.lifecycle import InvalidMeetingTransition, MeetingStatus, transition
-from app.modules.transcript.aliasing import assign_source_aliases
+from modules.meetings.lifecycle import InvalidMeetingTransition, MeetingStatus, transition
+from modules.transcript.aliasing import assign_source_aliases
 
 
 def test_meeting_lifecycle_rejects_invalid_transition() -> None:

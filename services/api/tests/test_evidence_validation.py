@@ -1,5 +1,5 @@
-from app.domain.models import ActionItem, UtteranceEvidence
-from app.services.evidence_validation import validate_summary_with
+from domain.models import ActionItem, UtteranceEvidence
+from services.evidence_validation import validate_summary_with
 
 
 def evidence_rows() -> list[UtteranceEvidence]:

@@ -9,9 +9,9 @@ apps/web/src/
   features/                    hook và view model theo feature
   lib/                         API client, auth client, realtime client
 
-services/api/src/app/
+services/api/src/
   api/                         REST, WebSocket và SSE adapter
-  core/                        setting, logging, tracing, auth primitive
+  core/                        setting và auth primitive
   domain/                      enum, value object, aggregate rule
   modules/
     identity/                  organization, role, authorization
@@ -22,12 +22,12 @@ services/api/src/app/
     intelligence/              extraction, verification, deadline
     review/                    human edit, confirmation và export
     assistant/                 retrieval và chat có citation
-  infrastructure/              PostgreSQL, Redis, S3, provider adapter
+  infrastructure/              PostgreSQL, event hub và S3 adapter
   services/                    application orchestration và policy
 
-services/worker/src/worker/
+services/worker/src/
   tasks/                       task entrypoint có retry, nhóm theo queue
-  pipelines/                   orchestration năm stage và processor deterministic
+  pipelines/                   orchestration năm nhóm runtime và processor deterministic
     media_ingestion/           kiểm tra upload và đăng ký media
     audio_preprocessing/       normalization, echo, VAD và waveform port
     speech_to_text/            ASR model, filter và provider port
@@ -47,7 +47,7 @@ infra/
   docker/                      production image và runtime manifest
 ```
 
-Baseline hiện đã có các API module và folder worker pipeline rõ ràng. Implementation của provider vẫn là adapter, còn logic của stage giữ deterministic và có thể test. Feature mới nên tuân theo module layout thay vì tiếp tục thêm một folder utility dùng chung.
+Baseline hiện đã có các API module và folder worker pipeline rõ ràng. Provider adapter nằm ở worker `providers/`; API `infrastructure/` chỉ giữ repository, event hub và object-storage adapter. Logic của stage giữ deterministic và có thể test. Feature mới nên tuân theo module layout thay vì tiếp tục thêm một folder utility dùng chung.
 
 ## 2. Quy tắc dependency
 

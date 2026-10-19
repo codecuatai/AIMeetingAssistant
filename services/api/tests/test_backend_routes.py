@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.modules.realtime.asr import RealtimeTranscript, realtime_asr
+from main import app
+from modules.realtime.asr import RealtimeTranscript, realtime_asr
 
 
 def create_meeting(client: TestClient) -> str:
@@ -103,6 +103,16 @@ def test_backend_deletes_meeting_and_its_assets() -> None:
         assert deleted.status_code == 204
         assert client.get(f"/api/v1/meetings/{meeting_id}").status_code == 404
         assert client.get(f"/api/v1/meetings/{meeting_id}/assets").status_code == 404
+
+
+def test_backend_returns_not_found_for_missing_meeting_subresources() -> None:
+    with TestClient(app) as client:
+        assert client.post("/api/v1/meetings/missing/chat", json={"question": "API"}).status_code == 404
+        assert client.post(
+            "/api/v1/meetings/missing/upload-complete",
+            json={"assetId": "missing", "sha256": "a" * 64},
+        ).status_code == 404
+        assert client.get("/api/v1/meetings/missing/exports/missing").status_code == 404
 
 
 def test_realtime_stream_emits_partial_and_final_transcript(monkeypatch) -> None:

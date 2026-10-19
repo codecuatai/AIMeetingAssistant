@@ -8,23 +8,23 @@ import wave
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from worker.agents.verifier.grounding import GroundingVerifier
-from worker.infrastructure.state import MemoryPipelineStateStore
-from worker.infrastructure.storage import MemoryObjectStore
-from worker.pipelines.audio_preprocessing.vad import detect_voice_spans
-from worker.pipelines.exports.renderers import render_json, render_markdown, render_pdf
-from worker.pipelines.rag.indexing.service import RagIndexer
-from worker.pipelines.speech_to_text.models import TranscriptSegment
-from worker.pipelines.runner import PipelineRunner
-from worker.core.config import WorkerSettings
-from worker.providers.asr.sidecar import SidecarAsrProvider
-from worker.providers.asr.openai_compatible import OpenAICompatibleAsrProvider
-from worker.providers.asr.factory import build_asr_provider
-from worker.providers.diarization.energy import EnergyDiarizationProvider
-from worker.providers.embeddings.hashing import HashingEmbeddingProvider
-from worker.providers.llm.config import LlmSettings
-from worker.providers.llm.factory import build_llm_provider
-from worker.providers.llm.openai_compatible import OpenAICompatibleStructuredLlm
+from agents.verifier.grounding import GroundingVerifier
+from infrastructure.state import MemoryPipelineStateStore
+from infrastructure.storage import MemoryObjectStore
+from pipelines.audio_preprocessing.vad import detect_voice_spans
+from pipelines.exports.renderers import render_json, render_markdown, render_pdf
+from pipelines.rag.indexing.service import RagIndexer
+from pipelines.speech_to_text.models import TranscriptSegment
+from pipelines.runner import PipelineRunner
+from core.config import WorkerSettings
+from providers.asr.sidecar import SidecarAsrProvider
+from providers.asr.openai_compatible import OpenAICompatibleAsrProvider
+from providers.asr.factory import build_asr_provider
+from providers.diarization.energy import EnergyDiarizationProvider
+from providers.embeddings.hashing import HashingEmbeddingProvider
+from providers.llm.config import LlmSettings
+from providers.llm.factory import build_llm_provider
+from providers.llm.openai_compatible import OpenAICompatibleStructuredLlm
 
 
 def _wav_with_voice() -> bytes:

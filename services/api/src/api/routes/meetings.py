@@ -1,0 +1,515 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+import asyncio
+from uuid import uuid4
+
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import StreamingResponse
+
+from core.config import settings
+from dependencies import meeting_service, object_storage
+from infrastructure.events.hub import event_hub
+from modules.media.policy import UploadPolicy, InvalidUpload, validate_media_signature, validate_upload_filename, validate_upload_size
+from modules.meetings.lifecycle import InvalidMeetingTransition, MeetingStatus, transition
+from modules.meetings.schemas import (
+    ActionUpdateRequest,
+    ActionCreateRequest,
+    AssetResponse,
+    ChatRequest,
+    ChatResponse,
+    CitationResponse,
+    CreateMeetingRequest,
+    ExportRequest,
+    ExportResponse,
+    MeetingListResponse,
+    MeetingResponse,
+    ProcessMeetingRequest,
+    ProcessMeetingResponse,
+    PipelineDispatchResponse,
+    ReviewRequest,
+    TranscriptResponse,
+    UtteranceInput,
+    UploadCompleteRequest,
+    UploadSessionRequest,
+    UploadSessionResponse,
+)
+from modules.meetings.service import MeetingNotFound
+from modules.realtime.asr import RealtimeAsrError, realtime_asr
+
+router = APIRouter()
+
+
+def to_response(record) -> MeetingResponse:
+    return MeetingResponse(
+        meeting_id=record.meeting_id,
+        title=record.title,
+        anchor_datetime=record.anchor_datetime,
+        operational_mode=record.operational_mode,
+        status=record.status,
+        pipeline_revision=record.pipeline_revision,
+    )
+
+
+def to_asset_response(asset: dict[str, object]) -> AssetResponse:
+    return AssetResponse(**asset)
+
+
+async def _record(meeting_id: str):
+    try:
+        return await meeting_service.get(meeting_id)
+    except (MeetingNotFound, ValueError):
+        raise HTTPException(status_code=404, detail="meeting not found") from None
+
+
+@router.post("", response_model=MeetingResponse, status_code=status.HTTP_201_CREATED)
+async def create_meeting(request: CreateMeetingRequest) -> MeetingResponse:
+    record = await meeting_service.create(request)
+    await event_hub.publish(record.meeting_id, "meeting.created", {"title": record.title})
+    return to_response(record)
+
+
+@router.get("", response_model=MeetingListResponse)
+async def list_meetings(limit: int = 50, offset: int = 0) -> MeetingListResponse:
+    if limit < 1 or limit > 100 or offset < 0:
+        raise HTTPException(status_code=422, detail="limit must be 1..100 and offset must be non-negative")
+    records = await meeting_service.list(limit=limit, offset=offset)
+    return MeetingListResponse(items=[to_response(record) for record in records], limit=limit, offset=offset)
+
+
+@router.get("/{meeting_id}", response_model=MeetingResponse)
+async def get_meeting(meeting_id: str) -> MeetingResponse:
+    return to_response(await _record(meeting_id))
+
+
+@router.delete("/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_meeting(meeting_id: str) -> None:
+    await _record(meeting_id)
+    assets = await meeting_service.assets(meeting_id)
+    for asset in assets:
+        object_storage.delete(str(asset["objectKey"]))
+    await meeting_service.delete(meeting_id)
+    await event_hub.publish(meeting_id, "meeting.deleted", {"assetCount": len(assets)})
+
+
+@router.post("/{meeting_id}/recording/start", response_model=MeetingResponse)
+async def start_recording(meeting_id: str) -> MeetingResponse:
+    record = await _record(meeting_id)
+    try:
+        record.status = transition(record.status, MeetingStatus.RECORDING)
+    except InvalidMeetingTransition as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await meeting_service.save(record)
+    await event_hub.publish(meeting_id, "meeting.recording.started", {})
+    return to_response(record)
+
+
+@router.post("/{meeting_id}/recording/stop", response_model=ProcessMeetingResponse)
+async def stop_recording(meeting_id: str, request: ProcessMeetingRequest) -> ProcessMeetingResponse:
+    return await process_meeting(meeting_id, request)
+
+
+@router.post("/{meeting_id}/process", response_model=ProcessMeetingResponse)
+async def process_meeting(meeting_id: str, request: ProcessMeetingRequest) -> ProcessMeetingResponse:
+    try:
+        record = await meeting_service.process(meeting_id, request)
+    except MeetingNotFound as exc:
+        raise HTTPException(status_code=404, detail="meeting not found") from exc
+    except InvalidMeetingTransition as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await event_hub.publish(meeting_id, "pipeline.stage.completed", {"stage": "INTELLIGENCE", "percent": 100})
+    await event_hub.publish(meeting_id, "summary.verified", {"rejectedItems": record.rejected_items})
+    return ProcessMeetingResponse(meeting=to_response(record), output=record.summary or {}, rejected_items=record.rejected_items)
+
+
+@router.post("/{meeting_id}/pipeline", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
+async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
+    record = await _record(meeting_id)
+    try:
+        from celery import Celery
+
+        celery = Celery("ai-meeting-assistant-api", broker=settings.redis_url, backend=settings.redis_url)
+        task = celery.send_task(
+            "tasks.dispatch_pipeline",
+            args=[meeting_id, record.pipeline_revision],
+            queue="meeting-processing",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"worker queue unavailable: {exc}") from exc
+    await event_hub.publish(meeting_id, "pipeline.queued", {"taskId": task.id, "revision": record.pipeline_revision})
+    return PipelineDispatchResponse(meeting_id=meeting_id, revision=record.pipeline_revision, status="QUEUED", task_id=task.id)
+
+
+@router.get("/{meeting_id}/summary")
+async def get_summary(meeting_id: str) -> dict[str, object]:
+    record = await _record(meeting_id)
+    if record.summary is None:
+        raise HTTPException(status_code=409, detail="meeting has not been processed")
+    return record.summary
+
+
+@router.get("/{meeting_id}/transcript", response_model=TranscriptResponse)
+async def get_transcript(meeting_id: str) -> TranscriptResponse:
+    await _record(meeting_id)
+    rows = await meeting_service.utterances(meeting_id)
+    return TranscriptResponse(
+        meeting_id=meeting_id,
+        utterances=[
+            UtteranceInput(
+                source_id=str(row["sourceId"]),
+                start_time=float(row["startTime"]),
+                end_time=float(row["endTime"]),
+                speaker_label=str(row.get("speakerLabel") or "SPEAKER_00"),
+                text=str(row["text"]),
+            )
+            for row in rows
+        ],
+    )
+
+
+@router.get("/{meeting_id}/assets", response_model=list[AssetResponse])
+async def list_assets(meeting_id: str) -> list[AssetResponse]:
+    await _record(meeting_id)
+    assets = await meeting_service.assets(meeting_id)
+    responses: list[AssetResponse] = []
+    for asset in assets:
+        asset["downloadUrl"] = object_storage.presign(
+            str(asset["objectKey"]), expires_in=settings.signed_url_ttl_seconds
+        )
+        responses.append(to_asset_response(asset))
+    return responses
+
+
+@router.post("/{meeting_id}/assets", response_model=AssetResponse, status_code=status.HTTP_201_CREATED)
+async def upload_asset(meeting_id: str, request: Request) -> AssetResponse:
+    await _record(meeting_id)
+    filename = request.headers.get("x-filename", "meeting.wav")
+    content_type = request.headers.get("content-type", "application/octet-stream").split(";", 1)[0]
+    payload = await request.body()
+    try:
+        validate_upload_filename(filename)
+        validate_upload_size(len(payload), policy=UploadPolicy(max_bytes=settings.max_upload_bytes))
+        detected_format = validate_media_signature(payload, filename)
+    except InvalidUpload as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    asset_id = str(uuid4())
+    object_key = f"meetings/{meeting_id}/original/{asset_id}.{detected_format}"
+    object_storage.put(object_key, payload, content_type=content_type)
+    asset = {
+        "assetId": asset_id,
+        "meetingId": meeting_id,
+        "kind": "ORIGINAL_MEDIA",
+        "objectKey": object_key,
+        "contentType": content_type,
+        "byteSize": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+        "downloadUrl": object_storage.presign(object_key, expires_in=settings.signed_url_ttl_seconds),
+    }
+    await meeting_service.add_asset(meeting_id, asset)
+    await event_hub.publish(meeting_id, "meeting.upload.received", {"assetId": asset_id, "byteSize": len(payload)})
+    return to_asset_response(asset)
+
+
+@router.post("/{meeting_id}/upload-session", response_model=UploadSessionResponse)
+async def create_upload_session(meeting_id: str, request: UploadSessionRequest) -> UploadSessionResponse:
+    await _record(meeting_id)
+    try:
+        validate_upload_filename(request.filename)
+        validate_upload_size(request.byte_size, policy=UploadPolicy(max_bytes=settings.max_upload_bytes))
+    except InvalidUpload as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    asset_id = str(uuid4())
+    extension = request.filename.rsplit(".", 1)[-1].casefold()
+    object_key = f"meetings/{meeting_id}/original/{asset_id}.{extension}"
+    placeholder = {
+        "assetId": asset_id,
+        "meetingId": meeting_id,
+        "kind": "ORIGINAL_MEDIA",
+        "objectKey": object_key,
+        "contentType": request.content_type,
+        "byteSize": request.byte_size,
+        "sha256": "pending".ljust(64, "0"),
+    }
+    await meeting_service.add_asset(meeting_id, placeholder)
+    expires_at = datetime.now(UTC) + timedelta(seconds=settings.signed_url_ttl_seconds)
+    return UploadSessionResponse(
+        asset_id=asset_id,
+        object_key=object_key,
+        upload_url=object_storage.presign_put(object_key, content_type=request.content_type, expires_in=settings.signed_url_ttl_seconds),
+        expires_at=expires_at,
+    )
+
+
+@router.post("/{meeting_id}/upload-complete", response_model=AssetResponse)
+async def complete_upload(meeting_id: str, request: UploadCompleteRequest) -> AssetResponse:
+    await _record(meeting_id)
+    asset = await meeting_service.get_asset(meeting_id, request.asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="upload session not found")
+    asset = await meeting_service.update_asset_sha256(meeting_id, request.asset_id, request.sha256)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="upload session not found")
+    await event_hub.publish(meeting_id, "meeting.upload.completed", {"assetId": request.asset_id})
+    return to_asset_response(asset)
+
+
+@router.post("/{meeting_id}/review", response_model=MeetingResponse)
+async def review_summary(meeting_id: str, request: ReviewRequest) -> MeetingResponse:
+    record = await _record(meeting_id)
+    if record.summary is None or record.status not in {MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED}:
+        raise HTTPException(status_code=409, detail="verified summary is required before review")
+    groups = record.summary.get("executiveSummary8Groups", {})
+    if request.decision == "CONFIRM" and groups.get("unassignedAlerts"):
+        raise HTTPException(status_code=409, detail="all unassigned action items require an explicit human decision")
+    record.review_status = "CONFIRMED" if request.decision == "CONFIRM" else "REJECTED"
+    if request.decision == "REJECT" and record.status == MeetingStatus.VERIFIED_READY:
+        record.status = MeetingStatus.FAILED
+    await meeting_service.save(record)
+    await event_hub.publish(meeting_id, "review.action.confirmed", {"decision": request.decision})
+    return to_response(record)
+
+
+@router.post("/{meeting_id}/confirm", response_model=MeetingResponse)
+async def confirm_summary(meeting_id: str) -> MeetingResponse:
+    return await review_summary(meeting_id, ReviewRequest(decision="CONFIRM"))
+
+
+@router.patch("/{meeting_id}/actions/{task_id}")
+@router.patch("/{meeting_id}/action-items/{task_id}")
+async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequest) -> dict[str, object]:
+    record = await _record(meeting_id)
+    if record.summary is None:
+        raise HTTPException(status_code=409, detail="meeting has not been processed")
+    groups = record.summary.get("executiveSummary8Groups", {})
+    items = [*groups.get("actionItems", []), *groups.get("unassignedAlerts", [])]
+    matches = [row for row in items if row.get("taskId") == task_id]
+    item = matches[0] if matches else None
+    if item is None:
+        raise HTTPException(status_code=404, detail="action item not found")
+    if request.status is not None:
+        for match in matches:
+            match["status"] = request.status.value
+    if request.assignee is not None:
+        for match in matches:
+            match["assignee"] = request.assignee
+            match["isUnassigned"] = False
+            match.pop("alertBadge", None)
+        groups["unassignedAlerts"] = [row for row in groups.get("unassignedAlerts", []) if row.get("taskId") != task_id]
+    record.summary["executiveSummary8Groups"] = groups
+    await meeting_service.save(record)
+    await event_hub.publish(meeting_id, "review.action.updated", {"taskId": task_id})
+    return item
+
+
+@router.post("/{meeting_id}/actions")
+@router.post("/{meeting_id}/action-items")
+async def create_action(meeting_id: str, request: ActionCreateRequest) -> dict[str, object]:
+    record = await _record(meeting_id)
+    if record.summary is None:
+        raise HTTPException(status_code=409, detail="meeting has not been processed")
+
+    groups = record.summary.setdefault("executiveSummary8Groups", {})
+    task_id = f"manual-{uuid4()}"
+    item = {
+        "taskId": task_id,
+        "taskDescription": request.task_description.strip(),
+        "assignee": request.assignee.strip() if request.assignee else None,
+        "isUnassigned": not bool(request.assignee and request.assignee.strip()),
+        "priority": request.priority,
+        "category": request.category.strip(),
+        "deadlineIso": request.deadline_iso.isoformat() if request.deadline_iso else None,
+        "status": "CONFIRMED_BY_HUMAN" if request.assignee else "UNASSIGNED_ALERT",
+        "sourceIds": [],
+        "exactQuote": "Được thêm thủ công sau cuộc họp.",
+        "startTime": 0,
+        "endTime": 0,
+        "verificationScore": 1,
+    }
+    groups.setdefault("actionItems", []).append(item)
+    if item["isUnassigned"]:
+        groups.setdefault("unassignedAlerts", []).append(item)
+    record.summary["executiveSummary8Groups"] = groups
+    await meeting_service.save(record)
+    await event_hub.publish(meeting_id, "review.action.created", {"taskId": task_id})
+    return item
+
+
+def _rank_citations(question: str, rows: list[dict[str, object]], limit: int) -> list[dict[str, object]]:
+    terms = {term.casefold() for term in question.split() if len(term) > 2}
+    ranked: list[tuple[int, dict[str, object]]] = []
+    for row in rows:
+        text = str(row["text"])
+        score = sum(1 for term in terms if term in text.casefold())
+        if score:
+            ranked.append((score, row))
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+    return [{**row, "score": min(1.0, score / max(len(terms), 1))} for score, row in ranked[:limit]]
+
+
+def _answer_from_citations(question: str, citations: list[dict[str, object]]) -> str:
+    if not citations:
+        return "Mình chưa tìm thấy thông tin có bằng chứng phù hợp trong bản ghi cuộc họp."
+    snippets = " ".join(f"[{row['sourceId']}] {row['text']}" for row in citations)
+    return f"Dựa trên bản ghi cho câu hỏi ‘{question}’: {snippets}"
+
+
+@router.post("/{meeting_id}/chat", response_model=ChatResponse)
+async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
+    await _record(meeting_id)
+    rows = await meeting_service.utterances(meeting_id)
+    citations = _rank_citations(request.question, rows, request.limit)
+    return ChatResponse(
+        answer=_answer_from_citations(request.question, citations),
+        citations=[CitationResponse(source_ids=[str(row["sourceId"])], quote=str(row["text"]), start_time=float(row["startTime"]), end_time=float(row["endTime"]), score=float(row["score"])) for row in citations],
+    )
+
+
+@router.get("/{meeting_id}/chat/stream")
+async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> StreamingResponse:
+    await _record(meeting_id)
+    rows = await meeting_service.utterances(meeting_id)
+    citations = _rank_citations(question, rows, limit)
+    answer = _answer_from_citations(question, citations)
+
+    async def events():
+        yield f"event: message.start\ndata: {json.dumps({'meetingId': meeting_id})}\n\n"
+        for word in answer.split(" "):
+            yield f"event: message.delta\ndata: {json.dumps({'text': word + ' '}, ensure_ascii=False)}\n\n"
+        for citation in citations:
+            yield f"event: citation\ndata: {json.dumps(citation, ensure_ascii=False)}\n\n"
+        yield f"event: message.done\ndata: {json.dumps({'done': True})}\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@router.post("/{meeting_id}/export", response_model=ExportResponse)
+@router.post("/{meeting_id}/exports", response_model=ExportResponse)
+async def export_meeting(meeting_id: str, request: ExportRequest) -> ExportResponse:
+    record = await _record(meeting_id)
+    if record.summary is None:
+        raise HTTPException(status_code=409, detail="meeting has not been processed")
+    if request.format == "json":
+        body = json.dumps(record.summary, ensure_ascii=False, indent=2).encode("utf-8")
+        extension, content_type = "json", "application/json"
+    else:
+        groups = record.summary["executiveSummary8Groups"]
+        lines = [f"# {record.title}", "", str(groups["overview"]), "", "## Quyết định", ""]
+        lines.extend(f"- {item['statement']} [{', '.join(item['sourceIds'])}]" for item in groups["finalDecisions"])
+        lines.extend(["", "## Việc cần làm", ""])
+        lines.extend(f"- {item['taskDescription']} — {item.get('assignee') or 'Chưa giao'} [{', '.join(item['sourceIds'])}]" for item in groups["actionItems"])
+        body, extension, content_type = "\n".join(lines).encode("utf-8"), "md", "text/markdown"
+    asset_id = str(uuid4())
+    object_key = f"meetings/{meeting_id}/exports/{asset_id}.{extension}"
+    object_storage.put(object_key, body, content_type=content_type)
+    asset = {
+        "assetId": asset_id,
+        "meetingId": meeting_id,
+        "kind": "EXPORT",
+        "objectKey": object_key,
+        "contentType": content_type,
+        "byteSize": len(body),
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "downloadUrl": object_storage.presign(object_key, expires_in=settings.signed_url_ttl_seconds),
+    }
+    await meeting_service.add_asset(meeting_id, asset)
+    if record.status == MeetingStatus.VERIFIED_READY:
+        record.status = MeetingStatus.EXPORTED
+        await meeting_service.save(record)
+    await event_hub.publish(meeting_id, "export.completed", {"assetId": asset_id, "format": request.format})
+    return ExportResponse(asset=to_asset_response(asset))
+
+
+@router.get("/{meeting_id}/exports/{export_id}", response_model=AssetResponse)
+async def get_export(meeting_id: str, export_id: str) -> AssetResponse:
+    await _record(meeting_id)
+    asset = await meeting_service.get_asset(meeting_id, export_id)
+    if asset is None or asset.get("kind") != "EXPORT":
+        raise HTTPException(status_code=404, detail="export not found")
+    asset["downloadUrl"] = object_storage.presign(str(asset["objectKey"]), expires_in=settings.signed_url_ttl_seconds)
+    return to_asset_response(asset)
+
+
+@router.get("/{meeting_id}/events")
+async def replay_events(meeting_id: str, after_event_id: str | None = None) -> dict[str, object]:
+    await _record(meeting_id)
+    return {"items": event_hub.replay(meeting_id, after_event_id=after_event_id)}
+
+
+@router.websocket("/{meeting_id}/stream")
+async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
+    try:
+        await meeting_service.get(meeting_id)
+    except MeetingNotFound:
+        await websocket.close(code=4404)
+        return
+    await websocket.accept()
+    await websocket.send_json({"type": "connected", "meetingId": meeting_id})
+    subscription = event_hub.subscribe(meeting_id)
+    audio_buffer = bytearray()
+    chunk_count = 0
+    latest_duration_seconds = 0.0
+
+    async def publish_live_transcript(*, final: bool) -> None:
+        if not audio_buffer:
+            return
+        try:
+            result = await realtime_asr.transcribe(
+                bytes(audio_buffer), duration_seconds=latest_duration_seconds
+            )
+        except RealtimeAsrError as exc:
+            event = await event_hub.publish(meeting_id, "realtime.error", {"message": str(exc)})
+            await websocket.send_json(event)
+            return
+        event = await event_hub.publish(
+            meeting_id,
+            "transcript.finalized" if final else "transcript.partial",
+            {
+                "text": result.text,
+                "segments": result.segments,
+                "durationSeconds": result.duration_seconds,
+                "isFinal": final,
+            },
+        )
+        await websocket.send_json(event)
+
+    async def forward_events() -> None:
+        async for event in subscription:
+            await websocket.send_json(event)
+
+    forwarder = asyncio.create_task(forward_events())
+    try:
+        while True:
+            message = await websocket.receive()
+            binary_payload = message.get("bytes")
+            if binary_payload:
+                audio_buffer.extend(binary_payload)
+                chunk_count += 1
+                # The first two MediaRecorder chunks establish a valid WebM
+                # container. After that, re-transcribe the growing buffer for
+                # low-latency partial results instead of waiting five seconds.
+                if chunk_count >= 2:
+                    await publish_live_transcript(final=False)
+                continue
+            raw_text = message.get("text")
+            if not raw_text:
+                continue
+            message = json.loads(raw_text)
+            message_type = message.get("type")
+            if message_type == "audio.chunk":
+                latest_duration_seconds = max(
+                    latest_duration_seconds,
+                    float(message.get("durationSeconds", 0.0) or 0.0),
+                )
+                await websocket.send_json({"type": "audio.ack", "sequence": message.get("sequence")})
+            elif message_type == "client.ack":
+                continue
+            elif message_type == "stream.stop":
+                await publish_live_transcript(final=True)
+                await event_hub.publish(meeting_id, "meeting.recording.stop.requested", {})
+                break
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        forwarder.cancel()

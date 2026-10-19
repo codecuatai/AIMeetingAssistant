@@ -24,9 +24,9 @@ Tạo meeting, tiếp nhận audio upload hoặc recording, kiểm tra asset, ch
 ## 3. Luồng hiện tại
 
 1. Client tạo meeting qua REST.
-2. Client tạo upload session hoặc gửi completion event.
+2. Luồng web hiện upload trực tiếp qua `POST /assets`; API cũng cung cấp `upload-session`/`upload-complete` cho signed upload nhưng form hiện tại chưa dùng nhánh đó.
 3. API lưu asset metadata và kiểm tra lifecycle state.
-4. Worker normalize media, tạo waveform peaks và chạy các stage tiếp theo.
+4. Client gọi `POST /pipeline`; Celery worker normalize media, tạo waveform peaks và chạy các stage tiếp theo.
 5. API/worker phát progress event và trả transcript, summary hoặc export asset.
 
 ## 4. Trạng thái
@@ -35,9 +35,9 @@ Tạo meeting, tiếp nhận audio upload hoặc recording, kiểm tra asset, ch
 
 ## 5. Liên kết implementation
 
-- API: `services/api/src/app/modules/meetings/`, `services/api/src/app/api/routes/meetings.py`
-- Media worker: `services/worker/src/worker/pipelines/media_ingestion/`
-- Audio preprocessing: `services/worker/src/worker/pipelines/audio_preprocessing/`
+- API: `services/api/src/modules/meetings/`, `services/api/src/api/routes/meetings.py`
+- Media worker: `services/worker/src/pipelines/media_ingestion/`
+- Audio preprocessing: `services/worker/src/pipelines/audio_preprocessing/`
 - Hợp đồng API: [`../04-api/api-contract.md`](../04-api/api-contract.md)
 - Data model: [`../05-data/data-model.md`](../05-data/data-model.md)
 

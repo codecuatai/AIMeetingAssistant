@@ -6,7 +6,8 @@ RUN apt-get update \
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/app/services/worker/src
 
 WORKDIR /app
 
@@ -20,4 +21,4 @@ RUN pip install --upgrade pip \
 
 USER appuser
 
-CMD ["celery", "-A", "worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues=meeting-processing,media-processing,speech-processing,llm-extraction,rag-indexing,exports"]
+CMD ["celery", "-A", "celery_app:celery_app", "worker", "--loglevel=INFO", "--queues=meeting-processing,media-processing,speech-processing,llm-extraction,rag-indexing,exports"]

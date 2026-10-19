@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | PostgreSQL 16 | dữ liệu domain relational, JSON output, audit, stage checkpoint | audio/video gốc |
 | pgvector | transcript embedding theo phạm vi | transcript row chuẩn |
-| MinIO/S3 | media, audio đã normalize, peak, voice sample, export | business state có thể query |
+| LocalStack S3-compatible / MinIO/S3 | media, audio đã normalize, peak, voice sample, export | business state có thể query |
 | Redis | queue, lock, progress fan-out, buffer giới hạn | source of truth hoặc audit |
 
 Migration ban đầu là `infra/postgres/migrations/0001_initial.sql`. Deployment production phải dùng migration runner thay vì mount SQL vào database container.

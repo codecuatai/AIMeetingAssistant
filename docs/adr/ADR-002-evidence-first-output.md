@@ -6,7 +6,16 @@
 
 ## Quyết định
 
-LLM output là proposal không đáng tin cậy. Mỗi decision, action item, summary claim và NoteChat answer được publish phải chứa source alias và quote text. Backend resolve alias tới utterance đã persist, kiểm tra quote similarity và hydrate timestamp value.
+LLM output là proposal không đáng tin cậy. Decision và action item chỉ được publish
+khi có source alias và quote text hợp lệ; các citation trong NoteChat cũng phải trỏ
+được về evidence đã persist. Backend resolve alias tới utterance, kiểm tra quote
+similarity và hydrate timestamp value.
+
+Baseline hiện tại chưa kiểm tra claim-level evidence cho toàn bộ overview và
+technical topics, vì hai trường này vẫn là text summary. NoteChat trả citation riêng
+cho câu trả lời nhưng chưa có một validator claim-level độc lập. Hai phần này là
+hạng mục nghiên cứu/implementation tiếp theo, không được xem là đã hoàn tất chỉ vì
+schema có trường citation.
 
 ## Lý do
 
@@ -14,4 +23,7 @@ Quyết định này xử lý trực tiếp timestamp bị hallucinate, quote b�
 
 ## Hệ quả
 
-Extractor có thể ít đầy đủ hơn free-form summarizer, nhưng hệ thống giải thích được mọi claim được chấp nhận và từ chối nội dung không có hỗ trợ. Verification failure trở thành research metric hạng nhất.
+Extractor có thể ít đầy đủ hơn free-form summarizer, nhưng hệ thống giải thích được
+mọi decision/action/citation được chấp nhận và từ chối nội dung không có hỗ trợ.
+Verification failure trở thành research metric hạng nhất; độ bao phủ evidence của
+overview/topics cần được đo riêng khi validator được bổ sung.

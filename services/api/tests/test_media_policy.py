@@ -1,6 +1,6 @@
 import pytest
 
-from app.modules.media.policy import InvalidUpload, validate_upload_filename, validate_upload_size
+from modules.media.policy import InvalidUpload, validate_upload_filename, validate_upload_size
 
 
 def test_upload_policy_accepts_supported_media() -> None:

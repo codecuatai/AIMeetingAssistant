@@ -132,7 +132,7 @@ Pipeline tạo `VOICE_ACTIVITY_AUDIO` để kiểm tra và hiển thị artifact
 
 **Đặc điểm:** mỗi stage lưu object riêng cùng `assetId`, `objectKey`, content type, byte size và SHA-256. Người dùng có thể phân biệt audio gốc với audio đã xử lý.
 
-**Code chính:** `services/worker/src/worker/pipelines/media_ingestion/normalizer.py` và `services/worker/src/worker/pipelines/runner.py`.
+**Code chính:** `services/worker/src/pipelines/media_ingestion/normalizer.py` và `services/worker/src/pipelines/runner.py`.
 
 ### 5.3 Energy VAD
 
@@ -142,7 +142,7 @@ Pipeline tạo `VOICE_ACTIVITY_AUDIO` để kiểm tra và hiển thị artifact
 
 **Giới hạn:** dễ bị ảnh hưởng bởi tiếng ồn, nhiều người nói chồng lấn và khác biệt âm lượng microphone.
 
-**Code chính:** `services/worker/src/worker/pipelines/audio_preprocessing/vad.py`.
+**Code chính:** `services/worker/src/pipelines/audio_preprocessing/vad.py`.
 
 ### 5.4 Waveform peaks
 
@@ -152,7 +152,7 @@ Pipeline tạo `VOICE_ACTIVITY_AUDIO` để kiểm tra và hiển thị artifact
 
 **Trạng thái:** peaks asset đã có; UI hiện vẫn dùng audio player/seek bars cơ bản, chưa nối WaveSurfer peaks và chưa có benchmark dưới 100 ms.
 
-**Code chính:** `services/worker/src/worker/pipelines/audio_preprocessing/waveform_renderer.py`.
+**Code chính:** `services/worker/src/pipelines/audio_preprocessing/waveform_renderer.py`.
 
 ### 5.5 ASR và transcript filters
 
@@ -164,7 +164,7 @@ Pipeline tạo `VOICE_ACTIVITY_AUDIO` để kiểm tra và hiển thị artifact
 
 **Giới hạn:** chưa có glossary versioning đầy đủ, chưa benchmark WER/technical-term recall và realtime chưa chạy toàn bộ filter chain.
 
-**Code chính:** `services/worker/src/worker/pipelines/speech_to_text/` và `services/worker/src/worker/providers/asr/`.
+**Code chính:** `services/worker/src/pipelines/speech_to_text/` và `services/worker/src/providers/asr/`.
 
 ### 5.6 Energy diarization và majority-overlap alignment
 
@@ -174,7 +174,7 @@ Pipeline tạo `VOICE_ACTIVITY_AUDIO` để kiểm tra và hiển thị artifact
 
 **Giới hạn:** provider hiện tại chưa phân biệt nhiều người nói thật sự. Pyannote/server diarization, voice sample và speaker rename là target.
 
-**Code chính:** `services/worker/src/worker/providers/diarization/energy.py` và `services/worker/src/worker/pipelines/speaker_diarization/alignment.py`.
+**Code chính:** `services/worker/src/providers/diarization/energy.py` và `services/worker/src/pipelines/speaker_diarization/alignment.py`.
 
 ### 5.7 EchoGate và TranscriptEcho
 

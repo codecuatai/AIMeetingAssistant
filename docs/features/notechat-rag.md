@@ -28,8 +28,8 @@ Cho phép hỏi đáp sau cuộc họp trên transcript/index đã tạo, kèm c
 ## 4. Liên kết implementation
 
 - Frontend: `apps/web/src/features/note-chat/`, `apps/web/src/components/workspace/chat-view.tsx`
-- Worker RAG: `services/worker/src/worker/pipelines/rag/`
-- API assistant/chat: `services/api/src/app/modules/assistant/`
+- Worker RAG: `services/worker/src/pipelines/rag/`
+- API assistant/chat: `services/api/src/modules/assistant/`
 - Evidence rule: [`evidence-grounded-summary.md`](evidence-grounded-summary.md)
 - API contract: [`../04-api/api-contract.md`](../04-api/api-contract.md)
 

@@ -1,13 +1,13 @@
-from worker.pipelines.audio_preprocessing.echo_gate import is_echo_frame
-from worker.pipelines.audio_preprocessing.transcript_echo import is_duplicate_transcript
-from worker.pipelines.audio_preprocessing.waveform import build_peaks
-from worker.pipelines.media_ingestion.models import InvalidMedia, MediaKind
-from worker.pipelines.media_ingestion.validator import detect_media_format
-from worker.pipelines.meeting_pipeline import MeetingPipeline, PipelineStage
-from worker.pipelines.rag.indexing.chunker import chunk_transcript
-from worker.pipelines.speech_to_text.filters.filters import apply_filters
-from worker.pipelines.speech_to_text.models import TranscriptSegment
-from worker.providers.llm.heuristic import HeuristicStructuredLlm
+from pipelines.audio_preprocessing.echo_gate import is_echo_frame
+from pipelines.audio_preprocessing.transcript_echo import is_duplicate_transcript
+from pipelines.audio_preprocessing.waveform import build_peaks
+from pipelines.media_ingestion.models import InvalidMedia, MediaKind
+from pipelines.media_ingestion.validator import detect_media_format
+from pipelines.meeting_pipeline import MeetingPipeline, PipelineStage
+from pipelines.rag.indexing.chunker import chunk_transcript
+from pipelines.speech_to_text.filters.filters import apply_filters
+from pipelines.speech_to_text.models import TranscriptSegment
+from providers.llm.heuristic import HeuristicStructuredLlm
 
 
 def test_media_validator_accepts_wav_signature() -> None:

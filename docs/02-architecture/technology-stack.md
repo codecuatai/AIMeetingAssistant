@@ -27,17 +27,17 @@ Quy tắc là: chỉ tách component thành service riêng khi scaling, runtime,
 ## 3. Ownership của folder
 
 ```text
-services/worker/src/worker/pipelines/media_ingestion/       kiểm tra upload và magic byte
-services/worker/src/worker/pipelines/audio_preprocessing/   echo, transcript echo, waveform port
-services/worker/src/worker/pipelines/speech_to_text/        ASR model, filter và port
-services/worker/src/worker/pipelines/speaker_diarization/  turn và overlap alignment
-services/worker/src/worker/pipelines/intelligence/          source alias và extraction port
-services/worker/src/worker/pipelines/rag/indexing/          chunking và embedding port
-services/worker/src/worker/pipelines/rag/retrieval/        retrieval model và port theo phạm vi
-services/worker/src/worker/pipelines/exports/                export renderer port
-services/worker/src/worker/agents/                          vai trò extractor, verifier, late-joiner
-services/worker/src/worker/providers/                        adapter SDK/provider bên ngoài
-services/api/src/app/modules/                                bounded context hướng HTTP
+services/worker/src/pipelines/media_ingestion/       kiểm tra upload và magic byte
+services/worker/src/pipelines/audio_preprocessing/   echo, transcript echo, waveform port
+services/worker/src/pipelines/speech_to_text/        ASR model, filter và port
+services/worker/src/pipelines/speaker_diarization/  turn và overlap alignment
+services/worker/src/pipelines/intelligence/          source alias và extraction port
+services/worker/src/pipelines/rag/indexing/          chunking và embedding port
+services/worker/src/pipelines/rag/retrieval/        retrieval model và port theo phạm vi
+services/worker/src/pipelines/exports/                export renderer port
+services/worker/src/agents/                          vai trò extractor, verifier, late-joiner
+services/worker/src/providers/                        adapter SDK/provider bên ngoài
+services/api/src/modules/                                bounded context hướng HTTP
 apps/web/src/features/                                       UI model và state theo feature
 packages/contracts/                                          schema và type cross-language
 ```
@@ -59,7 +59,7 @@ packages/contracts/                                          schema và type cro
 - Groq/OpenAI-compatible ASR adapter, sidecar ASR, heuristic LLM và Gemini/OpenAI-compatible LLM adapter;
 - JWT register/login/me, in-memory identity repository và PostgreSQL identity/meeting repository;
 - frontend contract types, API client and reconnecting realtime client;
-- Python tests, frontend lint và compose configuration checks.
+- Python tests, frontend typecheck/lint/build, live E2E smoke và compose configuration checks.
 
 ### Partial / prototype cần hoàn thiện
 

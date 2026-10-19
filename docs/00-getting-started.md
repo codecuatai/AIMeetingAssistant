@@ -15,7 +15,7 @@ Repository hiện cung cấp local MVP slice deterministic xoay quanh meeting li
 
 | Khu vực | Mức trạng thái | Ý nghĩa thực tế |
 | --- | --- | --- |
-| Khung workspace Next.js | Implemented locally | Có UI chạy được; một số route vẫn dùng mock fixture. |
+| Khung workspace Next.js | Implemented locally | Danh sách, tạo mới và chi tiết meeting dùng API; fixture chỉ giữ cho demo/test deterministic. |
 | Health và meeting vertical slice bằng FastAPI | Verified locally | Có test API cho lifecycle/evidence slice. |
 | Evidence validation và contract serialization | Verified | Có test source ID, quote, timestamp và output schema. |
 | Celery task, checkpoint và pipeline boundary | Implemented locally | Có Celery chain và PostgreSQL state store; cần kiểm tra integration khi chạy đầy đủ stack. |
@@ -39,9 +39,11 @@ GPU và credential AI bên ngoài không bắt buộc đối với bộ test det
 Chạy các lệnh sau từ thư mục gốc repository:
 
 ```powershell
-Copy-Item .env.example .env
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1
 docker compose up -d --build
 ```
+
+Script setup chỉ tạo `.env` từ `.env.example` khi `.env` chưa tồn tại, nên không ghi đè credential đã cấu hình.
 
 Lệnh Compose trên khởi động toàn bộ stack local: `web`, `api`, `worker`, PostgreSQL/pgvector, Redis và LocalStack S3-compatible. Storage local expose tại `http://localhost:4566`; đây là endpoint tương thích S3 để thay thế MinIO trong development. Khi chạy API/web native bên ngoài Docker, giữ `S3_ENDPOINT=http://localhost:4566` trong `.env`.
 
@@ -50,17 +52,30 @@ Sau khi stack sẵn sàng, mở web tại `http://localhost:3000` và API docs t
 Trong terminal khác, cài đặt và chạy API:
 
 ```powershell
-python -m venv services/api/.venv
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1
 .\services\api\.venv\Scripts\Activate.ps1
-python -m pip install -e "services/api[dev]"
-python -m uvicorn app.main:app --app-dir services/api/src --reload --port 8000
+python -m uvicorn main:app --app-dir services/api/src --reload --port 8000
 ```
+
+Script setup tạo riêng `services/api/.venv` và `services/worker/.venv`, cài dependency
+từ hai `pyproject.toml`, cài dependency frontend bằng `pnpm` và không cài project
+editable nên không sinh `egg-info` vào source tree. Worker native có thể kích hoạt
+environment bằng `.\services\worker\.venv\Scripts\Activate.ps1`.
 
 `.env` ở thư mục gốc được nạp vì Uvicorn được khởi động từ repository root. Web shell có tại `http://localhost:3000`; tài liệu API có tại `http://localhost:8000/docs`.
 
+Nếu cần debug worker native thay cho container worker, dùng terminal khác sau khi
+Redis/PostgreSQL/LocalStack đang chạy:
+
+```powershell
+.\services\worker\.venv\Scripts\Activate.ps1
+$env:PYTHONPATH = "services/worker/src"
+celery -A celery_app:celery_app worker --loglevel=INFO --queues=meeting-processing,media-processing,speech-processing,llm-extraction,rag-indexing,exports
+```
+
 ### Route UI demo
 
-Frontend hiện dùng mock repository có type để review trực quan luồng sản phẩm trước khi kết nối persistence/API đầy đủ:
+Frontend hiện dùng API local cho danh sách, tạo mới, chi tiết, upload và pipeline. Fixture có type vẫn được giữ trong `apps/web/src/mocks/fixtures/` để test/demo deterministic và không phải nguồn dữ liệu chính của các route này:
 
 ```text
 http://localhost:3000/meetings
@@ -68,7 +83,7 @@ http://localhost:3000/meetings/new
 http://localhost:3000/meetings/mtg_sprint14_auth_hotfix
 ```
 
-Demo bao gồm trang tổng quan, form tạo cuộc họp, danh sách cuộc họp đã lưu, tìm kiếm bản ghi, nghe lại theo từng đoạn, thanh phát ghi âm, tóm tắt, quyết định, việc cần làm và mục hỏi đáp. Dữ liệu demo nằm tại `apps/web/src/mocks/fixtures/` và được truy cập qua repository interface thay vì gọi trực tiếp từ UI component.
+Demo bao gồm trang tổng quan, form tạo cuộc họp, danh sách cuộc họp đã lưu, tìm kiếm bản ghi, nghe lại theo từng đoạn, thanh phát ghi âm, tóm tắt, quyết định, việc cần làm và mục hỏi đáp. Fixture tại `apps/web/src/mocks/fixtures/` chỉ phục vụ test/demo deterministic; UI chính gọi API qua `apps/web/src/features/meetings/api.ts`.
 
 Kiểm tra liveness và readiness:
 
@@ -82,8 +97,10 @@ Readiness có thể ở trạng thái `degraded` nếu dependency chưa sẵn s�
 ## 5. Lệnh kiểm tra
 
 ```powershell
-$env:PYTHONPATH = "services/api/src;services/worker/src"
-python -m pytest services/api/tests services/worker/tests -q
+$env:PYTHONPATH = "services/api/src"
+python -m pytest services/api/tests -q
+$env:PYTHONPATH = "services/worker/src"
+python -m pytest services/worker/tests -q
 ruff check services/api/src services/api/tests services/worker/src services/worker/tests
 pnpm typecheck
 pnpm lint:web
@@ -91,7 +108,17 @@ pnpm build:web
 docker compose config --quiet
 ```
 
-Baseline hiện tại vẫn còn lỗi TypeScript typed-route tại `apps/web/src/app/login/page.tsx` và `apps/web/src/app/register/page.tsx`; vì vậy không ghi frontend là release-ready chỉ vì lint đã pass.
+Khi Docker stack đang chạy, smoke test live có thể chạy bằng:
+
+```powershell
+& ".\services\api\.venv\Scripts\python.exe" ".\scripts\e2e_smoke.py"
+```
+
+Smoke test bao phủ auth, meeting lifecycle, recording, evidence summary, transcript,
+chat REST/SSE, action item, review, export, upload, event replay, WebSocket handshake
+và xóa meeting.
+
+Kiểm tra hiện tại đã pass `pnpm typecheck` và `pnpm lint:web`. Điều này xác nhận tính nhất quán type/lint của frontend local, chưa đồng nghĩa frontend đã production-ready vì authorization, observability và quality benchmark vẫn còn thiếu.
 
 ## 6. Chạy thử local vertical slice
 
@@ -113,10 +140,10 @@ Candidate input có thể tái sử dụng là [`sprint14_process.json`](../serv
 
 | Loại thay đổi | Bắt đầu tại |
 | --- | --- |
-| HTTP request/response | `services/api/src/app/api` và module phụ trách dưới `modules/` |
-| Lifecycle hoặc evidence rule | `services/api/src/app/domain` hoặc domain layer của module phụ trách |
-| Media/ASR/diarization/RAG stage | `services/worker/src/worker/pipelines/` |
-| External SDK integration | `services/worker/src/worker/providers/` |
+| HTTP request/response | `services/api/src/api` và module phụ trách dưới `modules/` |
+| Lifecycle hoặc evidence rule | `services/api/src/domain` hoặc domain layer của module phụ trách |
+| Media/ASR/diarization/RAG stage | `services/worker/src/pipelines/` |
+| External SDK integration | `services/worker/src/providers/` |
 | Browser feature | `apps/web/src/features/` |
 | Cross-language payload | `packages/contracts/` |
 | Thay đổi database | `infra/postgres/migrations/` cùng repository/integration test |

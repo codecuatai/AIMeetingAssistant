@@ -1,0 +1,36 @@
+"""Application-facing ports for meeting persistence.
+
+The meeting service depends on this small protocol instead of a concrete
+in-memory or PostgreSQL repository. Adapters may be synchronous or async;
+the application service normalizes both styles at its boundary.
+"""
+
+from __future__ import annotations
+
+from typing import Any, List, Protocol
+
+from modules.meetings.models import MeetingRecord
+
+
+class MeetingRepository(Protocol):
+    def add(self, record: MeetingRecord) -> Any: ...
+
+    def get(self, meeting_id: str) -> Any: ...
+
+    def list(self, *, limit: int = 50, offset: int = 0) -> Any: ...
+
+    def save(self, record: MeetingRecord) -> Any: ...
+
+    def delete(self, meeting_id: str) -> Any: ...
+
+    def add_utterances(self, meeting_id: str, utterances: List[dict[str, object]]) -> Any: ...
+
+    def get_utterances(self, meeting_id: str) -> Any: ...
+
+    def add_asset(self, meeting_id: str, asset: dict[str, object]) -> Any: ...
+
+    def get_asset(self, meeting_id: str, asset_id: str) -> Any: ...
+
+    def assets(self, meeting_id: str) -> Any: ...
+
+    def update_asset_sha256(self, meeting_id: str, asset_id: str, sha256: str) -> Any: ...

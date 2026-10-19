@@ -2,7 +2,7 @@
 
 Worker phụ trách các tác vụ chạy lâu và có thể retry: normalize bằng FFmpeg, tạo waveform peak, VAD, ASR, diarization, translation, extraction, verification và render export.
 
-Code được tổ chức theo pipeline stage dưới `src/worker/pipelines/`. Mỗi stage cung cấp port/model nhỏ và sau này có thể trở thành worker deploy riêng mà không đổi API contract. Implementation AI nằm dưới `src/worker/agents/`; integration SDK nằm dưới `src/worker/providers/`.
+Code được tổ chức theo pipeline stage dưới `src/pipelines/`. Mỗi stage cung cấp port/model nhỏ và sau này có thể trở thành worker deploy riêng mà không đổi API contract. Implementation AI nằm dưới `src/agents/`; integration SDK nằm dưới `src/providers/`.
 
 Worker production phải idempotent. Mỗi task nhận meeting ID cùng pipeline revision và lưu progress event trước khi publish completion. Retry tiếp tục từ durable stage cuối cùng thay vì tạo duplicate transcript row hoặc external side effect. PostgreSQL lưu checkpoint/event; Redis chỉ phát progress notification best-effort.
 
@@ -16,7 +16,9 @@ Queue boundary hiện tại:
 
 ## Trạng thái implementation
 
-Pipeline local đã chạy đủ theo thứ tự:
+Pipeline local hiện đã chạy được theo thứ tự dưới đây trên fixture/test path và
+provider được cấu hình. Điều này xác nhận component flow, chưa chứng minh chất lượng
+ASR/LLM trên dataset nghiên cứu hoặc độ ổn định production:
 
 ```text
 media ingestion → decode PCM → giảm vọng/âm phòng → khử nhiễu → voice gate/VAD (phân tích)
@@ -47,3 +49,8 @@ OpenAI-compatible và worker tự chia WAV lớn thành các phần nhỏ trư�
 và `EMBEDDING_PROVIDER=hashing` là các bộ xử lý deterministic, không tải model AI
 local; có thể thay bằng provider cloud riêng khi cần speaker diarization hoặc
 semantic embeddings production.
+
+Environment native được tạo từ repository root bằng
+`powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1`, sau đó kích hoạt
+`services/worker/.venv`. Docker Compose đã cài sẵn FFmpeg trong worker image; chạy
+worker native cần cài FFmpeg riêng trên máy host.

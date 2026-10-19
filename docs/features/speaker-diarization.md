@@ -26,9 +26,9 @@ Tách các voice span, gán speaker ổn định cho utterance và hỗ trợ co
 
 ## 4. Liên kết implementation
 
-- Provider: `services/worker/src/worker/providers/diarization/`
-- Pipeline/alignment: `services/worker/src/worker/pipelines/speaker_diarization/`
-- Domain speaker: `services/api/src/app/modules/speakers/`
+- Provider: `services/worker/src/providers/diarization/`
+- Pipeline/alignment: `services/worker/src/pipelines/speaker_diarization/`
+- Domain speaker: `services/api/src/modules/speakers/`
 - Domain model: [`../03-domain/domain-model.md`](../03-domain/domain-model.md)
 
 ## 5. Đánh giá cần bổ sung

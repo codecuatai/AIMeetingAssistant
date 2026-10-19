@@ -36,9 +36,9 @@ Thu đồng thời microphone/system audio trong browser, gửi dữ liệu theo
 ## 5. Liên kết implementation
 
 - Frontend: `apps/web/src/components/workspace/live-recording-panel.tsx`
-- API realtime: `services/api/src/app/modules/realtime/`
-- Worker ASR: `services/worker/src/worker/pipelines/speech_to_text/`
-- Audio filters: `services/worker/src/worker/pipelines/audio_preprocessing/`
+- API realtime: `services/api/src/modules/realtime/`
+- Worker ASR: `services/worker/src/pipelines/speech_to_text/`
+- Audio filters: `services/worker/src/pipelines/audio_preprocessing/`
 - Kiến trúc: [`../02-architecture/system-architecture.md`](../02-architecture/system-architecture.md)
 
 ## 6. Target chưa hoàn thiện

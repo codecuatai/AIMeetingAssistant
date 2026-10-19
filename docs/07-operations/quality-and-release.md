@@ -10,6 +10,7 @@ Tài liệu này tách rõ chất lượng đã kiểm tra trong repository kh�
 | JWT register/login/me | Verified locally | `services/api/tests/test_auth_api.py` |
 | Upload magic bytes/size policy | Verified locally | `test_media_policy.py`, `test_backend_routes.py` |
 | Worker media/checkpoint/ASR/filter/diarization/RAG/export | Implemented locally; component/fixture tests, chưa phải full production integration | `services/worker/tests/` |
+| Frontend production build | Verified locally | `pnpm build:web` và Docker web build |
 | Realtime recording | Prototype / Partial: MediaRecorder WebM buffer + Groq/OpenAI-compatible transcription | API realtime module và frontend recording panel |
 | EchoGate/TranscriptEcho | Prototype / Partial: primitive + unit test; chưa nối suppression runtime đầy đủ | `audio_preprocessing/` |
 | Tenant authorization | Planned / incomplete | meeting routes chưa có current-user dependency |
@@ -18,8 +19,10 @@ Tài liệu này tách rõ chất lượng đã kiểm tra trong repository kh�
 Lệnh kiểm tra baseline:
 
 ```powershell
-$env:PYTHONPATH = "services/api/src;services/worker/src"
-python -m pytest services/api/tests services/worker/tests -q
+$env:PYTHONPATH = "services/api/src"
+python -m pytest services/api/tests -q
+$env:PYTHONPATH = "services/worker/src"
+python -m pytest services/worker/tests -q
 ruff check services/api/src services/api/tests services/worker/src services/worker/tests
 pnpm lint:web
 pnpm typecheck
@@ -27,6 +30,13 @@ docker compose config --quiet
 ```
 
 `pnpm typecheck` phải được xử lý lỗi trước khi gọi frontend release-ready. Test Python và lint không thay thế benchmark model hoặc security review.
+
+Lần kiểm tra baseline gần nhất đã xác nhận: API **22 passed**, worker **20 passed**,
+live E2E smoke **passed**, `pnpm typecheck` **passed** và `pnpm lint:web`
+**passed**. E2E smoke kiểm tra deterministic/API/infrastructure flow; nó chưa xác
+nhận chất lượng ASR/diarization/LLM trên dataset nghiên cứu thật hoặc provider cloud
+thực tế. Package contracts hiện có script `test` nhưng chưa có test file nên không
+được dùng làm bằng chứng coverage.
 
 ## 2. NFR và target chưa được chứng minh
 
@@ -106,7 +116,7 @@ Gate chỉ được chuyển sang **Passed** khi có checklist, test run ID và 
 
 ### Demo hiện tại
 
-Có thể trình diễn local meeting workspace, upload/recording flow, transcript, summary 8 nhóm, unassigned alert, review, lexical NoteChat citation, audio player seek cơ bản và Markdown/JSON export. Dữ liệu UI có thể đến từ API hoặc mock fixture tùy route/configuration.
+Có thể trình diễn local meeting workspace, upload/recording flow, transcript, summary 8 nhóm, unassigned alert, review, lexical NoteChat citation, audio player seek cơ bản và Markdown/JSON export. Các route chính đọc dữ liệu từ API; mock fixture chỉ là dữ liệu deterministic cho demo/test riêng.
 
 ### Demo mục tiêu theo PRD
 

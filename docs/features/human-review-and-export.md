@@ -27,9 +27,9 @@ Cho phép người dùng kiểm tra candidate, xác nhận/chỉnh sửa action 
 ## 4. Liên kết implementation
 
 - Frontend: `apps/web/src/features/review/`, `apps/web/src/components/workspace/`
-- API review: `services/api/src/app/modules/review/`
-- API route: `services/api/src/app/api/routes/meetings.py`
-- Worker export: `services/worker/src/worker/pipelines/exports/`
+- API review: `services/api/src/modules/review/`
+- API route: `services/api/src/api/routes/meetings.py`
+- Worker export: `services/worker/src/pipelines/exports/`
 - Security: [`../06-security/security-privacy.md`](../06-security/security-privacy.md)
 
 ## 5. Acceptance cần theo dõi

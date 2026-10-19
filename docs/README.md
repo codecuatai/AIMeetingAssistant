@@ -7,6 +7,8 @@ Hệ thống tài liệu này tập hợp và chuẩn hóa các nội dung chín
 
 Khi có mâu thuẫn, code và test là nguồn sự thật cho trạng thái triển khai; Master PRD là nguồn sự thật cho mục tiêu và phạm vi sản phẩm.
 
+Lần rà soát đồng bộ code và tài liệu gần nhất: **2026-10-19**.
+
 ## Quy tắc lưu trữ
 
 - `docs/01-product/master-prd.md` là bản Markdown chuẩn để chỉnh sửa và review hằng ngày.
@@ -29,8 +31,11 @@ Khi có mâu thuẫn, code và test là nguồn sự thật cho trạng thái tr
 | Người review kiến trúc | `02-architecture/technology-stack.md`, `adr/` |
 | Kỹ sư frontend / thiết kế sản phẩm | `09-frontend/ui-design.md`, `04-api/api-contract.md` |
 | Phân tích một tính năng cụ thể | `features/<feature>.md` |
+| Tóm tắt theo từng loại cuộc họp Agile/Scrum | `features/agile-meeting-summaries.md` |
 
 ## Quy tắc sở hữu tài liệu
+
+Tài liệu [Hiểu Agile từ đầu và áp dụng vào AI Meeting Assistant](features/agile-meeting-summaries.md) bắt đầu bằng giải thích cho người không chuyên, sơ đồ chu trình và ví dụ hai tuần; sau đó nối từng ngữ cảnh với cách sản phẩm hỗ trợ Planning, Daily, Review, Retrospective và Refinement. Phần thiết kế đầu ra, evidence và tích hợp là đề xuất; các profile chuyên biệt chưa được coi là đã triển khai.
 
 | Phạm vi | Tài liệu chuẩn | Người sở hữu |
 | --- | --- | --- |
@@ -82,6 +87,7 @@ Mỗi tính năng có một file Markdown riêng trong `features/`. File tính n
 | Evidence-grounded summary | `features/evidence-grounded-summary.md` |
 | NoteChat và RAG | `features/notechat-rag.md` |
 | Human review và export | `features/human-review-and-export.md` |
+| Tóm tắt theo từng loại cuộc họp Agile/Scrum (đề xuất) | `features/agile-meeting-summaries.md` |
 
 ## Cách đọc
 
