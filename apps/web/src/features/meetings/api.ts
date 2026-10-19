@@ -64,7 +64,9 @@ export async function loadMeeting(meetingId: string): Promise<MeetingFixture> {
     api.getTranscript(meetingId).catch(() => ({ meetingId, utterances: [] })),
     api.listAssets(meetingId).catch(() => []),
   ]);
-  const summary = ["VERIFIED_READY", "EXPORTED"].includes(meeting.status)
+  // Extraction and RAG are independent after transcript completion. Expose
+  // summary data as soon as extraction persists it, even while RAG indexes.
+  const summary = ["EXTRACTING_LLM", "VERIFIED_READY", "EXPORTED"].includes(meeting.status)
     ? await api.getSummary(meetingId).catch(() => undefined)
     : undefined;
   return toMeetingFixture(meeting, transcriptResponse.utterances, summary, assets);

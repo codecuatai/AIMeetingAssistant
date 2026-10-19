@@ -41,6 +41,27 @@ Repository hiện triển khai mô hình này dưới dạng modular monolith/AP
 
 `services/worker` phụ trách công việc có thể retry: FFmpeg, peak, VAD, ASR, diarization, translation, extraction, verification và render export. Provider implementation là adapter phía sau interface để cùng một pipeline có thể chọn cloud, local GPU hoặc stub trong test.
 
+### Orchestration contract cho recording batch
+
+Sau khi browser upload thành công `ORIGINAL_MEDIA`, worker giữ thứ tự bắt buộc:
+
+```text
+process_media → process_speech → transcript ready
+```
+
+`process_media` lưu từng audio artifact sau mỗi bước FFmpeg; vì vậy giao diện có thể phát bản gốc hoặc artifact gần nhất trong khi bước tiếp theo đang chạy. `process_speech` chỉ bắt đầu sau khi audio normalization hoàn tất và tạo transcript/speaker alignment.
+
+Khi transcript đã có, worker tạo một Celery chord gồm hai nhánh độc lập:
+
+```text
+extract_meeting (summary + action items + decisions)
+index_rag       (Hỏi đáp)
+              \        /
+               finalize_pipeline
+```
+
+Meeting chỉ chuyển sang `VERIFIED_READY` sau khi cả hai nhánh hoàn tất. Như vậy thời gian chờ RAG không chặn việc hiển thị summary đã được lưu, và trạng thái từng tab không bị đánh đồng với trạng thái lưu audio.
+
 ### Lưu trữ bền vững
 
 - PostgreSQL: tenant, meeting, utterance, speaker, decision, action item, evidence, audit event và pipeline state.

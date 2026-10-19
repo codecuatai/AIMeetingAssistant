@@ -15,6 +15,7 @@ celery_app.conf.update(
         "tasks.process_meeting": {"queue": "meeting-processing"},
         "tasks.run_full_pipeline": {"queue": "meeting-processing"},
         "tasks.dispatch_pipeline": {"queue": "meeting-processing"},
+        "tasks.finalize_pipeline": {"queue": "meeting-processing"},
         "tasks.process_media": {"queue": "media-processing"},
         "tasks.process_speech": {"queue": "speech-processing"},
         "tasks.generate_summary": {"queue": "llm-extraction"},

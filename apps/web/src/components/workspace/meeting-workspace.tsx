@@ -220,7 +220,7 @@ export function MeetingWorkspace({
           {activeTab === "audio" && <AudioProcessingPanel fixture={currentFixture} duration={duration} />}
 
           {activeTab === "transcript" && (
-            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} />
+            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} status={currentFixture.status} />
           )}
 
           {activeTab === "summary" && (

@@ -2,12 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { Search, Play, Check, Copy } from "lucide-react";
+import type { MeetingStatus } from "@ai-meeting/contracts";
 import type { TranscriptUtterance } from "../../features/meetings/model";
 
 interface TranscriptViewProps {
   transcript: TranscriptUtterance[];
   activeSource: string;
   onSeekTo: (sourceId: string) => void;
+  status?: MeetingStatus;
 }
 
 function formatTime(seconds: number): string {
@@ -16,7 +18,7 @@ function formatTime(seconds: number): string {
   return `${minutes}:${remaining}`;
 }
 
-export function TranscriptView({ transcript, activeSource, onSeekTo }: TranscriptViewProps) {
+export function TranscriptView({ transcript, activeSource, onSeekTo, status }: TranscriptViewProps) {
   const [search, setSearch] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("Tất cả");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -32,6 +34,7 @@ export function TranscriptView({ transcript, activeSource, onSeekTo }: Transcrip
       return speakerMatches && searchMatches;
     });
   }, [activeSpeaker, transcript, search]);
+  const transcriptPending = transcript.length === 0 && status !== "VERIFIED_READY" && status !== "EXPORTED" && status !== "FAILED";
 
   const handleCopy = (e: React.MouseEvent, id: string, text: string) => {
     e.stopPropagation();
@@ -46,10 +49,10 @@ export function TranscriptView({ transcript, activeSource, onSeekTo }: Transcrip
         <div>
           <span className="eyebrow">Nội dung chính</span>
           <h2>Bản ghi cuộc họp</h2>
-          <p>Nhấn vào một câu để nghe lại đúng đoạn audio đó.</p>
+          <p>{transcriptPending ? "Audio đã được lưu; bản ghi sẽ xuất hiện sau khi xử lý âm thanh hoàn tất." : "Nhấn vào một câu để nghe lại đúng đoạn audio đó."}</p>
         </div>
         <span className="ready-label">
-          <i /> Đã ghi âm đầy đủ ({transcript.length} đoạn)
+          <i /> {transcriptPending ? "Đang tạo bản ghi..." : `Đã ghi âm đầy đủ (${transcript.length} đoạn)`}
         </span>
       </div>
 
@@ -126,9 +129,9 @@ export function TranscriptView({ transcript, activeSource, onSeekTo }: Transcrip
 
         {filteredTranscript.length === 0 && (
           <div className="empty-state">
-            <Search size={28} color="var(--faint)" />
-            <strong>Không tìm thấy nội dung phù hợp</strong>
-            <span>Thử tìm kiếm bằng từ khóa hoặc tên người nói khác.</span>
+            {transcriptPending ? <Play size={28} color="var(--faint)" /> : <Search size={28} color="var(--faint)" />}
+            <strong>{transcriptPending ? "Worker đang tạo bản ghi" : "Không tìm thấy nội dung phù hợp"}</strong>
+            <span>{transcriptPending ? "Bạn vẫn có thể nghe audio ở tab Xử lý âm thanh." : "Thử tìm kiếm bằng từ khóa hoặc tên người nói khác."}</span>
           </div>
         )}
       </div>

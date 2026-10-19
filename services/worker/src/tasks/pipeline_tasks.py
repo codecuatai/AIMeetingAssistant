@@ -1,4 +1,4 @@
-from celery import Task, chain
+from celery import Task, chain, chord
 
 from celery_app import celery_app
 from pipelines.runner import PipelineRunner
@@ -68,8 +68,25 @@ def extract_meeting(self: MeetingPipelineTask, meeting_id: str, revision: int = 
 def index_rag(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
     runner = PipelineRunner()
     result = runner.run_rag(meeting_id, revision)
-    runner.meetings.update_status(meeting_id, "VERIFIED_READY", revision)
     return {"meeting_id": meeting_id, "revision": revision, "status": "indexed", **result}
+
+
+@celery_app.task(
+    bind=True,
+    base=MeetingPipelineTask,
+    name="tasks.finalize_pipeline",
+    queue="meeting-processing",
+)
+def finalize_pipeline(
+    self: MeetingPipelineTask,
+    _results: list[dict[str, object]],
+    meeting_id: str,
+    revision: int = 1,
+) -> dict[str, object]:
+    """Mark the post-transcript fan-out complete after every branch succeeds."""
+    runner = PipelineRunner()
+    runner.meetings.update_status(meeting_id, "VERIFIED_READY", revision)
+    return {"meeting_id": meeting_id, "revision": revision, "status": "ready"}
 
 
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.render_export", queue="exports")
@@ -84,12 +101,17 @@ def render_export(self: MeetingPipelineTask, meeting_id: str, format_name: str =
 
 
 def enqueue_pipeline(meeting_id: str, revision: int = 1):
-    """Dispatch heavy stages to their dedicated queues."""
+    """Run capture, audio processing and transcript sequentially, then fan out."""
     return chain(
         process_media.si(meeting_id, revision),
         process_speech.si(meeting_id, revision),
-        extract_meeting.si(meeting_id, revision),
-        index_rag.si(meeting_id, revision),
+        chord(
+            [
+                extract_meeting.si(meeting_id, revision),
+                index_rag.si(meeting_id, revision),
+            ],
+            finalize_pipeline.s(meeting_id, revision),
+        ),
     ).apply_async()
 
 

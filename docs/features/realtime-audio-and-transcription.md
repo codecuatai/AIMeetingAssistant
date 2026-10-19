@@ -7,7 +7,7 @@
 
 ## Tóm tắt cho người dùng
 
-Người dùng mở tab **Ghi âm**, chọn nguồn âm thanh và bấm một nút để bắt đầu. Sau khi dừng, file ghi âm được upload và đi qua pipeline media, ASR, diarization, extraction và verification. Transcript chỉ hiển thị sau khi pipeline tạo bản ghi đầy đủ.
+Người dùng mở tab **Ghi âm**, chọn nguồn âm thanh và bấm một nút để bắt đầu. Sau khi dừng, file ghi âm được phát lại ngay từ browser và được upload thành `ORIGINAL_MEDIA`. Worker chạy tuần tự media/audio → transcript; sau đó extraction và RAG chạy song song.
 
 ## 1. Mục tiêu
 
@@ -25,9 +25,10 @@ Thu đồng thời microphone/system audio trong browser và lưu một file ghi
 
 1. Tab `Ghi âm` xin quyền microphone và system/tab audio.
 2. `MediaRecorder` lưu các chunk vào bộ nhớ trình duyệt.
-3. Khi dừng, client ghép chunk thành file WebM và upload lên API.
-4. API dispatch pipeline media → ASR → diarization → extraction → verification.
-5. Tab `Bản ghi` hiển thị transcript đầy đủ sau khi worker hoàn tất.
+3. Khi dừng, client ghép chunk thành file WebM, tạo `Blob URL` để nghe ngay, rồi upload lên API.
+4. API dispatch chuỗi bắt buộc `process_media → process_speech`.
+5. Khi transcript/speaker alignment xong, `extract_meeting` và `index_rag` chạy độc lập bằng Celery chord.
+6. Tab `Bản ghi` hiển thị transcript trước khi các nhánh summary/RAG hoàn tất; các audio artifact của bước trước vẫn nghe được ở tab `Xử lý âm thanh`.
 
 ## 4. Trạng thái
 

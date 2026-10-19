@@ -55,6 +55,8 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
     : commonAudioSteps;
   const ready = fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
   const failed = fixture.status === "FAILED";
+  const audioReady = assetByKind.has("NORMALIZED_AUDIO");
+  const transcriptReady = fixture.transcript.length > 0;
   const completedSteps = processingSteps.filter((step) => assetByKind.has(step.assetKind)).length;
   const activeStepIndex = processingSteps.findIndex((step) => !assetByKind.has(step.assetKind));
   const hasStageAudio = processingSteps.some((step) => step.assetKind !== "ORIGINAL_MEDIA" && assetByKind.get(step.assetKind)?.downloadUrl);
@@ -79,13 +81,27 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
           {failed ? <AlertTriangle size={14} /> : ready ? <Check size={14} /> : <Loader2 size={14} className="animate-spin" />}
         </span>
         <div>
-          <strong>{failed ? "Xử lý âm thanh gặp lỗi" : ready ? "Các bản audio trung gian đã được lưu" : "Worker đang xử lý từng lớp audio"}</strong>
+          <strong>
+            {failed
+              ? "Xử lý pipeline gặp lỗi"
+              : !audioReady
+                ? "Worker đang xử lý âm thanh"
+                : !transcriptReady
+                  ? "Audio đã lưu · đang tạo bản ghi"
+                  : !ready
+                    ? "Bản ghi đã lưu · các nhánh AI đang xử lý"
+                    : "Các bản audio trung gian đã được lưu"}
+          </strong>
           <p>
             {failed
               ? "Hãy kiểm tra lại tệp ghi âm hoặc thử xử lý lại cuộc họp."
+              : !audioReady
+              ? "Các bước xử lý audio chạy lần lượt. Bản audio của bước trước vẫn có thể nghe khi bước sau đang chạy."
+              : !transcriptReady
+              ? "Bước xử lý âm thanh đã tạo bản audio trung gian; worker đang chuyển bản audio cuối sang văn bản."
               : ready
               ? `Bạn có thể nghe từng kết quả ${isVideo ? "từ bước tách audio đến audio cuối cùng" : "từ audio gốc đến audio cuối cùng"}.`
-              : "Trang sẽ tự động cập nhật và thêm bản nghe mới khi từng bước tiền xử lý hoàn thành."}
+              : "Transcript đã có. Tóm tắt, việc cần làm, quyết định và hỏi đáp đang chạy độc lập."}
           </p>
         </div>
       </div>

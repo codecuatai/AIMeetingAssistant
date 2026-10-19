@@ -7,41 +7,41 @@
 
 ## Tóm tắt cho người dùng
 
-Hệ thống nhận audio từ microphone, system audio hoặc file video/audio. Audio được kiểm tra, chuẩn hóa, chuyển thành bản ghi, gán nhãn người nói tạm thời rồi đưa vào bước tạo summary và việc cần làm. Bản realtime chỉ là kết quả tạm; kết quả đầy đủ được tạo lại từ file recording sau khi người dùng dừng ghi.
+Hệ thống nhận audio từ microphone, system audio hoặc file video/audio. Khi người dùng dừng ghi, file audio gốc được lưu trước và phát lại ngay từ trình duyệt. Worker sau đó chạy tuần tự các bước media/audio và transcript; mỗi artifact audio đã hoàn tất được lưu riêng để người dùng nghe lại trong lúc bước tiếp theo đang chạy. Sau khi transcript hoàn tất, nhánh tóm tắt/việc cần làm/quyết định và nhánh lập chỉ mục cho Hỏi đáp chạy độc lập.
 
 ## 1. Sơ đồ quy trình tổng thể
 
 ```text
-Realtime browser capture hoặc offline upload
+Browser capture hoặc offline upload
                 ↓
-        Kiểm tra media và lưu asset gốc
+      Lưu `ORIGINAL_MEDIA` và phát lại ngay
                 ↓
-       FFmpeg audio preprocessing
+    Tuần tự: kiểm tra media → FFmpeg audio
   decode → echo/room reduction → noise reduction
                 ↓
-        voice activity artifact + peaks
+       Lưu từng audio artifact trung gian
                 ↓
     chuẩn hóa mono 16 kHz PCM WAV cho ASR
                 ↓
-       ASR → transcript segments
+       ASR → diarization → transcript
                 ↓
-  normalize/filter/deduplicate transcript (batch)
-                ↓
- energy voice spans → overlap alignment → speaker label
-                ↓
- evidence validation → summary / action / RAG / export
+     ┌──────────────┴──────────────┐
+     ↓                             ↓
+ summary / action / decision       RAG index → Hỏi đáp
+ (một nhánh extraction)            (nhánh độc lập)
 ```
 
-Audio processing kết thúc về mặt kỹ thuật khi đã có transcript và speaker alignment. Summary, RAG và export là các bước xử lý nội dung sau đó.
+Ba bước đầu bắt buộc theo thứ tự: lưu bản ghi → xử lý audio → tạo transcript. Hai nhánh sau transcript không phụ thuộc thứ tự của nhau; hệ thống chỉ đánh dấu meeting sẵn sàng khi cả hai nhánh hoàn tất.
 
 ## 2. Hai đường xử lý
 
 | Đường xử lý | Dùng khi nào | Kết quả hiện tại |
 | --- | --- | --- |
-| Realtime | Người dùng đang họp và muốn thấy bản ghi theo từng đoạn | WebM chunk qua WebSocket, API gọi Groq/OpenAI-compatible transcription, phát partial/final event |
-| Offline/batch | Người dùng tải file hoặc dừng recording | FFmpeg artifacts, normalized WAV, peaks, ASR, filters, diarization và pipeline summary |
+| Ghi và lưu | Người dùng đang thu âm | Browser giữ Blob, tạo audio URL phát lại ngay, sau đó upload `ORIGINAL_MEDIA` |
+| Offline/batch | Sau khi file đã lưu | FFmpeg artifacts, normalized WAV, peaks, ASR, filters, diarization và transcript |
+| Hậu xử lý | Sau transcript | Extraction summary/action/decision song song với RAG indexing cho Hỏi đáp |
 
-## 3. Đường realtime chi tiết
+## 3. Ghi âm và lưu bản gốc
 
 ### Bước 1 — Lấy audio từ browser
 
@@ -56,42 +56,7 @@ Frontend dùng:
 
 **Thực tế hiện tại:** browser trộn thành một track trước khi gửi. Đây chưa phải hai kênh độc lập để làm acoustic echo cancellation chính xác.
 
-### Bước 2 — Chia chunk và gửi WebSocket
-
-`MediaRecorder.start(1500)` tạo các chunk WebM ngắn. Client gửi hai message cho mỗi chunk:
-
-1. JSON metadata gồm `type`, `sequence`, `durationSeconds`;
-2. binary payload có MIME type `audio/webm`.
-
-**Output:** WebSocket server nhận được metadata và binary audio theo thứ tự gửi.
-
-### Bước 3 — Transcribe buffer tạm thời
-
-API tích lũy các WebM buffer ngắn và gọi endpoint multipart `/audio/transcriptions` của Groq/OpenAI-compatible provider. Kết quả được phát ra dưới dạng:
-
-- `transcript.partial`: kết quả tạm;
-- `transcript.finalized`: kết quả khi chunk/stream được coi là hoàn tất;
-- `realtime.error`: lỗi provider hoặc credential.
-
-Realtime ASR hiện gán nhãn tạm `SPEAKER_01`; nhãn này không phải kết quả diarization.
-
-### Bước 4 — Kết thúc recording
-
-Khi người dùng dừng ghi:
-
-1. Client gửi `stream.stop`.
-2. Các chunk được ghép thành một file WebM.
-3. File đầy đủ được upload như `ORIGINAL_MEDIA`.
-4. Client dispatch pipeline batch.
-5. Batch pipeline tạo transcript/summary đầy đủ hơn từ audio đã lưu.
-
-### Giới hạn realtime hiện tại
-
-- Chưa dùng AudioWorklet PCM 16 kHz/16-bit mono.
-- Chưa dùng Soniox streaming WebSocket.
-- Chưa nối đầy đủ EchoGate/TranscriptEcho vào realtime runtime.
-- Realtime chưa chạy đầy đủ batch text filter chain.
-- Chưa có sequence reconciliation và authenticated WebSocket production.
+Khi người dùng bấm dừng, frontend ghép các `MediaRecorder` chunk thành một `File`. `URL.createObjectURL(file)` được đưa ngay vào audio player để phát lại cục bộ. Song song sau đó, file được upload vào `ORIGINAL_MEDIA`; pipeline chỉ được dispatch sau khi API lưu file thành công.
 
 ## 4. Đường offline/batch chi tiết
 
