@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Mic, Monitor, Radio, Square } from "lucide-react";
 import { api } from "../../features/meetings/api";
 
-type RecordingPhase = "idle" | "recording" | "stopping" | "processing" | "complete";
+type RecordingPhase = "idle" | "recording" | "stopping" | "uploading" | "processing" | "complete";
 type CaptureMode = "full" | "microphone";
 
 function formatRecordingTime(seconds: number): string {
@@ -146,8 +146,9 @@ export function LiveRecordingPanel({
 
         void (async () => {
           try {
-            setPhase("processing");
+            setPhase("uploading");
             await api.uploadAsset(meetingId, file);
+            setPhase("processing");
             await api.dispatchPipeline(meetingId);
             await onRefresh?.();
             setPhase("complete");
@@ -185,7 +186,14 @@ export function LiveRecordingPanel({
   }
 
   const isRecording = phase === "recording";
-  const isBusy = phase === "stopping" || phase === "processing";
+  const isBusy = phase === "stopping" || phase === "uploading" || phase === "processing";
+
+  const busyLabel =
+    phase === "stopping"
+      ? "Đang hoàn thiện bản ghi..."
+      : phase === "uploading"
+        ? "Đang tải bản ghi lên..."
+        : "Đã lưu · đang xử lý...";
 
   return (
     <section className={`live-recording-panel ${isRecording ? "is-recording" : ""}`}>
@@ -198,10 +206,10 @@ export function LiveRecordingPanel({
           <h3>{isRecording ? "Đang ghi âm cuộc họp" : "Sẵn sàng ghi âm"}</h3>
           <p>
             {isRecording
-              ? "Âm thanh đang được gửi liên tục. Văn bản sẽ xuất hiện ngay trong nội dung chính bên dưới."
+              ? "Âm thanh được giữ trong trình duyệt. Sau khi dừng, bản ghi sẽ được tải lên để xử lý theo pipeline."
               : captureMode === "full"
                 ? "Thu cả microphone của bạn và âm thanh từ tab/cửa sổ cuộc họp đã chia sẻ."
-                : "Chỉ thu microphone của bạn và xem bản ghi realtime ngay trong trang này."}
+                : "Chỉ thu microphone của bạn."}
           </p>
         </div>
         <div className="live-recording-actions">
@@ -213,7 +221,7 @@ export function LiveRecordingPanel({
           ) : (
             <button type="button" className="button button-primary" onClick={() => void startRecording()} disabled={isBusy || phase === "complete"}>
               {isBusy ? <Loader2 size={14} className="animate-spin" /> : phase === "complete" ? <CheckCircle2 size={14} /> : <Mic size={14} />}
-              {isBusy ? "Đang lưu bản ghi..." : phase === "complete" ? "Đã lưu bản ghi" : "Bắt đầu ghi âm"}
+              {isBusy ? busyLabel : phase === "complete" ? "Đã lưu bản ghi" : "Bắt đầu ghi âm"}
             </button>
           )}
         </div>
