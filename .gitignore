@@ -27,7 +27,15 @@ __pycache__/
 *.egg-info/
 celerybeat-schedule*
 *.sqlite3
-models/
+models/*
+!models/README.md
+!models/.gitkeep
+!models/asr/
+models/asr/*
+!models/asr/.gitkeep
+!models/ollama/
+models/ollama/*
+!models/ollama/.gitkeep
 data/local/
 uploads/
 secrets/

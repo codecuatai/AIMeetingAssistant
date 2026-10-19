@@ -2,7 +2,7 @@
 
 ## Quy trình phát triển
 
-1. Đọc [`docs/00-getting-started.md`](docs/00-getting-started.md) và tạo `.env` từ `.env.example`.
+1. Đọc [`docs/00-getting-started.md`](docs/00-getting-started.md), chạy setup để tạo `.venv` ở root và tạo `.env` từ `.env.example`.
 2. Khởi động PostgreSQL, Redis và MinIO bằng `docker compose up -d postgres redis minio`.
 3. Chạy API test từ thư mục gốc repository với `PYTHONPATH` đã được ghi trong tài liệu.
 4. Chạy `ruff`, `pnpm typecheck`, `pnpm lint:web` và `pnpm build:web` trước khi mở pull request.

@@ -52,5 +52,6 @@ semantic embeddings production.
 
 Environment native được tạo từ repository root bằng
 `powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1`, sau đó kích hoạt
-`services/worker/.venv`. Docker Compose đã cài sẵn FFmpeg trong worker image; chạy
-worker native cần cài FFmpeg riêng trên máy host.
+`.venv`. Model weight local được đặt dưới `models/asr/`; Ollama có thể được cấu hình
+để lưu dưới `models/ollama/`. Docker Compose đã cài sẵn FFmpeg trong worker image;
+chạy worker native cần cài FFmpeg riêng trên máy host.

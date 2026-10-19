@@ -7,7 +7,7 @@ API được thiết kế là business boundary stateless. API đã có authenti
 ```powershell
 # Chạy từ repository root để tạo environment dùng chung và nạp .env ở thư mục gốc.
 powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1
-.\services\api\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 $env:PYTHONPATH = "services/api/src"
 python -m uvicorn main:app --app-dir services/api/src --reload --port 8000
 ```

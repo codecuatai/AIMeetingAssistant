@@ -40,6 +40,8 @@ apps/web/              lớp presentation bằng Next.js 15
 services/api/          HTTP boundary FastAPI, domain rule deterministic và realtime adapter theo kế hoạch
 services/worker/       orchestration Celery cho job media, ASR, diarization và extraction
 packages/contracts/    JSON Schema có version và contract type TypeScript
+.venv/                 Python virtual environment dùng chung cho local development
+models/                model weight local, bị ignore khỏi Git
 infra/                 dependency local PostgreSQL/pgvector, Redis và S3-compatible storage
 docs/                  tài liệu product, kiến trúc, API, data, vận hành và research
 ```
@@ -72,9 +74,14 @@ Nếu cần chạy API native để debug, vẫn chạy từ thư mục gốc re
 # Chạy một lần sau khi clone, hoặc chạy lại khi pyproject/package-lock thay đổi
 powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1
 
-.\services\api\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 python -m uvicorn main:app --app-dir services/api/src --reload --port 8000
 ```
+
+Local development dùng một virtual environment chung tại `.venv/`. Model weight
+được giữ ở `models/asr/` và `models/ollama/`; các thư mục này đã được ignore để
+không commit file lớn lên Git. Ollama vẫn là runtime riêng, còn `.venv` chứa package
+Python và adapter local.
 
 API cung cấp `/api/health/live`, `/api/health/ready` và `/docs`. Web app chạy tại `http://localhost:3000`.
 

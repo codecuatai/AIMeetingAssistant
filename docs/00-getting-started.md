@@ -53,14 +53,14 @@ Trong terminal khác, cài đặt và chạy API:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1
-.\services\api\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 python -m uvicorn main:app --app-dir services/api/src --reload --port 8000
 ```
 
-Script setup tạo riêng `services/api/.venv` và `services/worker/.venv`, cài dependency
-từ hai `pyproject.toml`, cài dependency frontend bằng `pnpm` và không cài project
-editable nên không sinh `egg-info` vào source tree. Worker native có thể kích hoạt
-environment bằng `.\services\worker\.venv\Scripts\Activate.ps1`.
+Script setup tạo `.venv` ở thư mục gốc, hợp nhất dependency từ hai `pyproject.toml`, tạo
+`models/asr/` và `models/ollama/`, cài dependency frontend bằng `pnpm` và không cài project
+editable nên không sinh `egg-info` vào source tree. API và worker native dùng cùng
+environment này; Docker vẫn giữ image/runtime riêng cho từng service.
 
 `.env` ở thư mục gốc được nạp vì Uvicorn được khởi động từ repository root. Web shell có tại `http://localhost:3000`; tài liệu API có tại `http://localhost:8000/docs`.
 
@@ -68,10 +68,14 @@ Nếu cần debug worker native thay cho container worker, dùng terminal khác 
 Redis/PostgreSQL/LocalStack đang chạy:
 
 ```powershell
-.\services\worker\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 $env:PYTHONPATH = "services/worker/src"
 celery -A celery_app:celery_app worker --loglevel=INFO --queues=meeting-processing,media-processing,speech-processing,llm-extraction,rag-indexing,exports
 ```
+
+Model local không nằm trong `.venv`: ASR weight đặt dưới `models/asr/`; Ollama có
+thể dùng `OLLAMA_MODELS` để đặt kho weight dưới `models/ollama/`. Tách package và
+weight giúp tạo lại `.venv` mà không phải tải lại model.
 
 ### Route UI demo
 
@@ -111,7 +115,7 @@ docker compose config --quiet
 Khi Docker stack đang chạy, smoke test live có thể chạy bằng:
 
 ```powershell
-& ".\services\api\.venv\Scripts\python.exe" ".\scripts\e2e_smoke.py"
+& ".\.venv\Scripts\python.exe" ".\scripts\e2e_smoke.py"
 ```
 
 Smoke test bao phủ auth, meeting lifecycle, recording, evidence summary, transcript,

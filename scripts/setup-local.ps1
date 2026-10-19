@@ -15,33 +15,40 @@ function Invoke-Checked {
     }
 }
 
-function Install-ServiceEnvironment {
+function Get-PyprojectDependencies {
     param(
-        [string]$ServiceName,
-        [string]$VenvRelativePath,
+        [string]$PythonPath,
         [string]$PyprojectRelativePath
     )
 
-    $venvPath = Join-Path $repoRoot $VenvRelativePath
-    $pythonPath = Join-Path $venvPath "Scripts\python.exe"
     $pyprojectPath = Join-Path $repoRoot $PyprojectRelativePath
-
-    if (-not (Test-Path $pythonPath)) {
-        Write-Host "Creating $ServiceName virtual environment..."
-        Invoke-Checked "python" @("-m", "venv", $venvPath)
-    }
-
-    Write-Host "Installing $ServiceName dependencies..."
-    Invoke-Checked $pythonPath @("-m", "pip", "install", "--upgrade", "pip")
-
-    $runtimeDependencies = @(& $pythonPath -c "import sys,tomllib; p=tomllib.load(open(sys.argv[1],'rb')); print(*p['project']['dependencies'], sep='\n')" $pyprojectPath)
-    $devDependencies = @(& $pythonPath -c "import sys,tomllib; p=tomllib.load(open(sys.argv[1],'rb')); print(*p['project'].get('optional-dependencies',{}).get('dev',[]), sep='\n')" $pyprojectPath)
+    $dependencies = @(& $PythonPath -c "import sys,tomllib; p=tomllib.load(open(sys.argv[1],'rb')); deps=list(p['project']['dependencies']); deps += p['project'].get('optional-dependencies',{}).get('dev',[]); print(*deps, sep='\n')" $pyprojectPath)
     if ($LASTEXITCODE -ne 0) {
         throw "Could not read dependencies from $PyprojectRelativePath"
     }
-
-    Invoke-Checked $pythonPath (@("-m", "pip", "install") + $runtimeDependencies + $devDependencies)
+    return $dependencies
 }
+
+$venvPath = Join-Path $repoRoot ".venv"
+$pythonPath = Join-Path $venvPath "Scripts\python.exe"
+
+if (-not (Test-Path $pythonPath)) {
+    Write-Host "Creating repository virtual environment..."
+    Invoke-Checked "python" @("-m", "venv", $venvPath)
+}
+
+Write-Host "Installing API, worker and development dependencies into .venv..."
+Invoke-Checked $pythonPath @("-m", "pip", "install", "--upgrade", "pip")
+
+$allDependencies = @()
+$allDependencies += Get-PyprojectDependencies $pythonPath "services/api/pyproject.toml"
+$allDependencies += Get-PyprojectDependencies $pythonPath "services/worker/pyproject.toml"
+$allDependencies = @($allDependencies | Where-Object { $_ } | Sort-Object -Unique)
+Invoke-Checked $pythonPath (@("-m", "pip", "install") + $allDependencies)
+
+Write-Host "Creating local model directories..."
+New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot "models\asr") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot "models\ollama") | Out-Null
 
 if (-not (Test-Path ".env")) {
     Copy-Item ".env.example" ".env"
@@ -51,9 +58,6 @@ else {
     Write-Host ".env already exists; leaving it unchanged."
 }
 
-Install-ServiceEnvironment "API" "services/api/.venv" "services/api/pyproject.toml"
-Install-ServiceEnvironment "worker" "services/worker/.venv" "services/worker/pyproject.toml"
-
 Write-Host "Installing frontend workspace dependencies..."
 Invoke-Checked "pnpm" @("install", "--frozen-lockfile")
 
@@ -62,5 +66,5 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
 }
 
 Write-Host "Local environment setup complete."
-Write-Host "API:    .\services\api\.venv\Scripts\Activate.ps1"
-Write-Host "Worker: .\services\worker\.venv\Scripts\Activate.ps1"
+Write-Host "Python: .\.venv\Scripts\Activate.ps1"
+Write-Host "Models: .\models\asr and .\models\ollama"
