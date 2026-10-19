@@ -56,7 +56,7 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
     setIsBusy(true);
     try {
       await onExport();
-      showToast("Đã xuất bản ghi cuộc họp thành công!");
+      showToast("Đã tải biên bản cuộc họp xuống máy!");
     } catch (reason) {
       showToast(reason instanceof Error ? reason.message : "Không thể xuất bản ghi");
     } finally {
@@ -101,7 +101,7 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
             )}
           </div>
           <p>
-            {formattedDate} · {fixture.transcript.length} đoạn ghi âm · {speakerCount} người nói
+            {formattedDate} · {fixture.transcript.length} đoạn thoại · {speakerCount} người nói
           </p>
         </div>
         <div className="workspace-actions">
@@ -109,11 +109,11 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
             <button
               className="button button-ghost"
               type="button"
-              title="Lưu nháp vào máy"
+              title="Tải biên bản Markdown xuống máy"
               onClick={() => void handleSaveDraft()}
               disabled={isSaving || isBusy}
             >
-              <Bookmark size={14} /> Lưu bản ghi
+              <Bookmark size={14} /> Tải biên bản
             </button>
           )}
           <button
@@ -141,6 +141,8 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
 
       {toastMessage && (
         <div
+          role="status"
+          aria-live="polite"
           style={{
             position: "fixed",
             bottom: "80px",

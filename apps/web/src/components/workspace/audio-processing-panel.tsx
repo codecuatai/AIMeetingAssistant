@@ -55,6 +55,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
     : commonAudioSteps;
   const ready = fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
   const failed = fixture.status === "FAILED";
+  const missingOriginal = ready && !assetByKind.has("ORIGINAL_MEDIA");
   const audioReady = assetByKind.has("NORMALIZED_AUDIO");
   const transcriptReady = fixture.transcript.length > 0;
   const completedSteps = processingSteps.filter((step) => assetByKind.has(step.assetKind)).length;
@@ -77,13 +78,15 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
       </div>
 
       <div className="processing-banner">
-          <span className={`processing-banner-icon ${failed ? "failed" : ""}`}>
-          {failed ? <AlertTriangle size={14} /> : ready ? <Check size={14} /> : <Loader2 size={14} className="animate-spin" />}
+          <span className={`processing-banner-icon ${failed || missingOriginal ? "failed" : ""}`}>
+          {failed || missingOriginal ? <AlertTriangle size={14} /> : ready ? <Check size={14} /> : <Loader2 size={14} className="animate-spin" />}
         </span>
         <div>
           <strong>
             {failed
               ? "Xử lý pipeline gặp lỗi"
+              : missingOriginal
+                ? "Thiếu tệp audio gốc"
               : !audioReady
                 ? "Worker đang xử lý âm thanh"
                 : !transcriptReady
@@ -95,6 +98,8 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
           <p>
             {failed
               ? "Hãy kiểm tra lại tệp ghi âm hoặc thử xử lý lại cuộc họp."
+              : missingOriginal
+                ? "Cuộc họp đã hoàn tất nhưng kho lưu trữ không còn tệp audio gốc để phát hoặc đối chiếu."
               : !audioReady
               ? "Các bước xử lý audio chạy lần lượt. Bản audio của bước trước vẫn có thể nghe khi bước sau đang chạy."
               : !transcriptReady
@@ -111,7 +116,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
           {processingSteps.map((step, index) => {
             const asset = assetByKind.get(step.assetKind);
             const isComplete = Boolean(asset);
-            const isActive = !isComplete && index === activeStepIndex && !failed && !ready;
+            const isActive = !isComplete && index === activeStepIndex && !failed && !missingOriginal && !ready;
             return (
             <article className={`processing-step ${isComplete ? "is-complete" : isActive ? "is-active" : ""}`} key={step.number}>
               <div className="processing-step-marker">
@@ -129,7 +134,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
                   <h3>{step.title}</h3>
                   <span className={`processing-result ${isActive ? "is-active" : !isComplete ? "is-pending" : ""}`}>
                     {isComplete && <CheckCircle2 size={11} style={{ marginRight: "3px", display: "inline" }} />}
-                    {isComplete ? "Đã xong" : isActive ? "Đang xử lý" : "Chờ xử lý"}
+                    {isComplete ? "Đã xong" : missingOriginal ? "Không có dữ liệu" : isActive ? "Đang xử lý" : "Chờ xử lý"}
                   </span>
                 </div>
                 <p>{step.description}</p>
@@ -162,7 +167,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
             </div>
             <div>
               <dt style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                <FileAudio size={12} /> Số đoạn ghi âm
+                <FileAudio size={12} /> Số đoạn thoại
               </dt>
               <dd>{fixture.transcript.length} đoạn</dd>
             </div>
@@ -177,7 +182,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
                 <CheckCircle2 size={12} /> Trạng thái
               </dt>
               <dd style={{ color: ready ? "var(--success)" : "var(--muted)" }}>
-                {ready ? "Sẵn sàng sử dụng" : "Đang xử lý"}
+                {missingOriginal ? "Thiếu audio gốc" : ready ? "Sẵn sàng sử dụng" : "Đang xử lý"}
               </dd>
             </div>
           </dl>

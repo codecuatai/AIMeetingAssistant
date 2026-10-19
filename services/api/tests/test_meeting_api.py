@@ -97,3 +97,21 @@ def test_processing_a_ready_meeting_returns_state_conflict() -> None:
 
         second = client.post(f"/api/v1/meetings/{meeting_id}/process", json=payload)
         assert second.status_code == 409
+
+
+def test_export_download_returns_markdown_attachment() -> None:
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        processed = client.post(f"/api/v1/meetings/{meeting_id}/process", json=payload)
+        assert processed.status_code == 200
+
+        exported = client.post(f"/api/v1/meetings/{meeting_id}/export", json={"format": "markdown"})
+        assert exported.status_code == 200, exported.text
+        export_id = exported.json()["asset"]["assetId"]
+
+        downloaded = client.get(f"/api/v1/meetings/{meeting_id}/exports/{export_id}/download")
+        assert downloaded.status_code == 200, downloaded.text
+        assert downloaded.headers["content-disposition"].startswith("attachment;")
+        assert downloaded.text.startswith("# Sprint 14 Review")

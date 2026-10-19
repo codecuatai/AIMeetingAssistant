@@ -7,7 +7,7 @@ import asyncio
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from core.config import settings
 from dependencies import meeting_service, object_storage
@@ -429,6 +429,22 @@ async def get_export(meeting_id: str, export_id: str) -> AssetResponse:
         raise HTTPException(status_code=404, detail="export not found")
     asset["downloadUrl"] = object_storage.presign(str(asset["objectKey"]), expires_in=settings.signed_url_ttl_seconds)
     return to_asset_response(asset)
+
+
+@router.get("/{meeting_id}/exports/{export_id}/download")
+async def download_export(meeting_id: str, export_id: str) -> Response:
+    record = await _record(meeting_id)
+    asset = await meeting_service.get_asset(meeting_id, export_id)
+    if asset is None or asset.get("kind") != "EXPORT":
+        raise HTTPException(status_code=404, detail="export not found")
+    content_type = str(asset.get("contentType") or "application/octet-stream")
+    extension = "json" if content_type == "application/json" else "md"
+    filename = f"meeting-{record.meeting_id}.{extension}"
+    return Response(
+        content=object_storage.get(str(asset["objectKey"])),
+        media_type=content_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/{meeting_id}/events")

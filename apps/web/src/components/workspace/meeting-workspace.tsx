@@ -139,7 +139,14 @@ export function MeetingWorkspace({
 
   async function exportMeeting() {
     const response = await api.exportMeeting(currentFixture.id, "markdown");
-    if (response.asset.downloadUrl) window.open(response.asset.downloadUrl, "_blank", "noopener,noreferrer");
+    const blobUrl = URL.createObjectURL(await api.downloadExport(currentFixture.id, response.asset.assetId));
+    const link = document.createElement("a");
+    link.href = blobUrl;
+    link.download = `${currentFixture.title.replace(/[^\\w\\-\\sÀ-ỹ]/g, "").trim() || "bien-ban-cuoc-hop"}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
     await onRefresh?.();
   }
 

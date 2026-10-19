@@ -122,6 +122,18 @@ export function createApiClient(baseUrl: string) {
     });
   }
 
+  async function downloadExport(meetingId: string, exportId: string): Promise<Blob> {
+    const token = getAuthToken();
+    const response = await fetch(`${baseUrl}/v1/meetings/${meetingId}/exports/${exportId}/download`, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "X-Contract-Version": "1.0.0",
+      },
+    });
+    if (!response.ok) throw new ApiError("Không thể tải biên bản xuống máy.", response.status);
+    return response.blob();
+  }
+
   return {
     request,
     listMeetings: () => request<{ items: ApiMeeting[] }>("/v1/meetings"),
@@ -136,6 +148,7 @@ export function createApiClient(baseUrl: string) {
     startRecording: (meetingId: string) =>
       request<ApiMeeting>(`/v1/meetings/${meetingId}/recording/start`, { method: "POST" }),
     uploadAsset,
+    downloadExport,
     listAssets: (meetingId: string) => request<ApiAsset[]>(`/v1/meetings/${meetingId}/assets`),
     dispatchPipeline: (meetingId: string) =>
       request<{ meetingId: string; revision: number; status: string; taskId: string }>(

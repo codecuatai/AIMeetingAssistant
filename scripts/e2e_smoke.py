@@ -209,6 +209,12 @@ def run_rest_flow() -> dict[str, str]:
     assert_status(status, 200, "GET /exports/{export_id}")
     assert isinstance(export_asset, dict) and export_asset["kind"] == "EXPORT"
 
+    status, downloaded_export = request(
+        "GET", f"/api/v1/meetings/{meeting_id}/exports/{export_id}/download", token=token
+    )
+    assert_status(status, 200, "GET /exports/{export_id}/download")
+    assert isinstance(downloaded_export, str) and downloaded_export.startswith("# Live E2E meeting")
+
     wav = b"RIFF" + (28).to_bytes(4, "little") + b"WAVE" + b"\x00" * 20
     status, uploaded = request(
         "POST",

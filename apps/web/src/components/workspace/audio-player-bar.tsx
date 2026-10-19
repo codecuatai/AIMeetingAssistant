@@ -107,7 +107,7 @@ export function AudioPlayerBar({
         <div className="audio-track-top">
           <strong className="audio-track-title">
             <Volume2 size={13} color={disabled ? "var(--muted)" : "var(--brand)"} />
-            {disabled ? "Chưa có tệp audio để phát" : isPlaying ? "Đang phát ghi âm gốc" : "Ghi âm gốc (WebM)"}
+            {disabled ? "Chưa có tệp audio để phát" : isPlaying ? "Đang phát audio gốc" : "Audio gốc"}
           </strong>
           <span>
             {formatTime(currentTime)} / {formatTime(duration)}
@@ -149,7 +149,10 @@ export function AudioPlayerBar({
           onError={() => setAudioError(true)}
           onTimeUpdate={(event) => {
             const nextTime = event.currentTarget.currentTime;
-            if (Number.isFinite(nextTime)) onSeek(nextTime);
+            if (Number.isFinite(nextTime)) {
+              const cappedTime = duration > 0 ? Math.min(nextTime, duration) : nextTime;
+              onSeek(cappedTime);
+            }
           }}
           onEnded={() => {
             onSeek(0);
