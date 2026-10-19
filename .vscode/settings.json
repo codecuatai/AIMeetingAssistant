@@ -7,8 +7,6 @@
     "**/__pycache__": true,
     "**/*.egg-info": true,
     "**/build": true,
-    "**/models/asr": true,
-    "**/models/ollama": true,
     "**/*.pyc": true
   }
 }
