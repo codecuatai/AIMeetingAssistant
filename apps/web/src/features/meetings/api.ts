@@ -34,7 +34,9 @@ export function toMeetingFixture(
   assets: ApiAsset[] = [],
 ): MeetingFixture {
   const output = (summary ?? emptyMeetingOutput(meeting)) as MeetingOutput;
-  const original = assets.find((asset) => asset.kind === "ORIGINAL_MEDIA");
+  // The API returns assets in creation order. A meeting can be re-recorded,
+  // so the current source is the latest ORIGINAL_MEDIA asset.
+  const original = [...assets].reverse().find((asset) => asset.kind === "ORIGINAL_MEDIA");
   const mediaKind = original?.contentType.startsWith("video/") || original?.objectKey.toLowerCase().endsWith(".mp4")
     ? "VIDEO"
     : "AUDIO";
@@ -50,7 +52,9 @@ export function toMeetingFixture(
     mediaKind,
     audioUrl: original?.downloadUrl ?? undefined,
     assets: assets.map((asset) => ({
+      assetId: asset.assetId,
       kind: asset.kind,
+      objectKey: asset.objectKey,
       downloadUrl: asset.downloadUrl,
       contentType: asset.contentType,
       byteSize: asset.byteSize,

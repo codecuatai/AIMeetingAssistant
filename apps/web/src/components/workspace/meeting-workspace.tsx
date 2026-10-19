@@ -44,13 +44,22 @@ function tabFromHash(defaultTab: MeetingTab): MeetingTab {
 
 function keepStableAssetUrls(previous: MeetingFixture, next: MeetingFixture): MeetingFixture {
   if (previous.id !== next.id) return next;
-  const previousAssets = new Map((previous.assets ?? []).map((asset) => [asset.kind, asset.downloadUrl]));
+  const identity = (asset: NonNullable<MeetingFixture["assets"]>[number]) =>
+    `${asset.kind}:${asset.objectKey ?? asset.assetId ?? "unknown"}`;
+  const previousAssets = new Map((previous.assets ?? []).map((asset) => [identity(asset), asset.downloadUrl]));
+  const previousOriginal = [...(previous.assets ?? [])].reverse().find((asset) => asset.kind === "ORIGINAL_MEDIA");
+  const nextOriginal = [...(next.assets ?? [])].reverse().find((asset) => asset.kind === "ORIGINAL_MEDIA");
+  const sameOriginal = Boolean(
+    previousOriginal &&
+    nextOriginal &&
+    (previousOriginal.objectKey ?? previousOriginal.assetId) === (nextOriginal.objectKey ?? nextOriginal.assetId),
+  );
   return {
     ...next,
-    audioUrl: previous.audioUrl ?? next.audioUrl,
+    audioUrl: sameOriginal ? previous.audioUrl ?? next.audioUrl : next.audioUrl,
     assets: next.assets?.map((asset) => ({
       ...asset,
-      downloadUrl: previousAssets.get(asset.kind) ?? asset.downloadUrl,
+      downloadUrl: previousAssets.get(identity(asset)) ?? asset.downloadUrl,
     })),
   };
 }

@@ -23,7 +23,9 @@ export interface MeetingFixture {
   mediaKind?: "AUDIO" | "VIDEO";
   audioUrl?: string;
   assets?: Array<{
+    assetId?: string;
     kind: string;
+    objectKey?: string;
     downloadUrl?: string | null;
     contentType: string;
     byteSize?: number;
