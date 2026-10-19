@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ActionItem } from "@ai-meeting/contracts";
 import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 import { api } from "../../features/meetings/api";
@@ -42,6 +42,19 @@ function tabFromHash(defaultTab: MeetingTab): MeetingTab {
   return validTabs.has(value) ? value : defaultTab;
 }
 
+function keepStableAssetUrls(previous: MeetingFixture, next: MeetingFixture): MeetingFixture {
+  if (previous.id !== next.id) return next;
+  const previousAssets = new Map((previous.assets ?? []).map((asset) => [asset.kind, asset.downloadUrl]));
+  return {
+    ...next,
+    audioUrl: previous.audioUrl ?? next.audioUrl,
+    assets: next.assets?.map((asset) => ({
+      ...asset,
+      downloadUrl: previousAssets.get(asset.kind) ?? asset.downloadUrl,
+    })),
+  };
+}
+
 export function MeetingWorkspace({
   fixture,
   onRefresh,
@@ -60,6 +73,7 @@ export function MeetingWorkspace({
   const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDuration, setMediaDuration] = useState(0);
   const [localAudioUrl, setLocalAudioUrl] = useState<string>();
+  const meetingIdRef = useRef(fixture.id);
 
   useEffect(() => {
     return () => {
@@ -68,13 +82,17 @@ export function MeetingWorkspace({
   }, [localAudioUrl]);
 
   useEffect(() => {
-    setCurrentFixture(fixture);
-    setCurrentTime(0);
-    setActiveSource("s2");
-    setIsPlaying(false);
-    setMediaDuration(fixture.transcript.at(-1)?.endTime ?? 0);
+    const isNewMeeting = meetingIdRef.current !== fixture.id;
+    setCurrentFixture((previous) => keepStableAssetUrls(previous, fixture));
+    if (isNewMeeting) {
+      setCurrentTime(0);
+      setActiveSource("s2");
+      setIsPlaying(false);
+      setMediaDuration(fixture.transcript.at(-1)?.endTime ?? 0);
+      setActiveTab(tabFromHash("recording"));
+    }
     if (fixture.audioUrl) setLocalAudioUrl(undefined);
-    setActiveTab(tabFromHash("recording"));
+    meetingIdRef.current = fixture.id;
   }, [fixture]);
 
   const output = currentFixture.output.executiveSummary8Groups;

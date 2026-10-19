@@ -38,11 +38,21 @@ export function AudioPlayerBar({
     setAudioError(false);
     const audio = audioRef.current;
     if (!audio || !audioUrl || disabled) return;
-    audio.currentTime = currentTime;
     audio.playbackRate = playbackRate;
     if (isPlaying) void audio.play().catch(() => undefined);
     else audio.pause();
-  }, [audioUrl, currentTime, disabled, isPlaying, playbackRate]);
+  }, [audioUrl, disabled, isPlaying, playbackRate]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !audioUrl || disabled || !Number.isFinite(currentTime)) return;
+    // Timeupdate is emitted while playback is running. Only seek when the
+    // requested position differs materially; otherwise setting currentTime on
+    // every event makes the browser fight its own playback clock.
+    if (Math.abs(audio.currentTime - currentTime) > 0.25) {
+      audio.currentTime = Math.max(0, currentTime);
+    }
+  }, [audioUrl, currentTime, disabled]);
 
   const cycleRate = () => {
     if (playbackRate === 1) setPlaybackRate(1.25);
@@ -97,7 +107,7 @@ export function AudioPlayerBar({
         <div className="audio-track-top">
           <strong className="audio-track-title">
             <Volume2 size={13} color={disabled ? "var(--muted)" : "var(--brand)"} />
-            {disabled ? "Chưa có tệp audio để phát" : isPlaying ? "Đang phát ghi âm cuộc họp" : "Ghi âm cuộc họp (Chất lượng cao)"}
+            {disabled ? "Chưa có tệp audio để phát" : isPlaying ? "Đang phát ghi âm gốc" : "Ghi âm gốc (WebM)"}
           </strong>
           <span>
             {formatTime(currentTime)} / {formatTime(duration)}
@@ -130,11 +140,21 @@ export function AudioPlayerBar({
         <audio
           ref={audioRef}
           src={audioUrl}
-          preload="metadata"
-          onLoadedMetadata={(event) => onDurationChange?.(event.currentTarget.duration)}
+          preload="auto"
+          onLoadedMetadata={(event) => {
+            const loadedDuration = event.currentTarget.duration;
+            onDurationChange?.(loadedDuration);
+            if (Number.isFinite(loadedDuration) && currentTime > loadedDuration) onSeek(0);
+          }}
           onError={() => setAudioError(true)}
-          onTimeUpdate={(event) => onSeek(event.currentTarget.currentTime)}
-          onEnded={() => onTogglePlay()}
+          onTimeUpdate={(event) => {
+            const nextTime = event.currentTarget.currentTime;
+            if (Number.isFinite(nextTime)) onSeek(nextTime);
+          }}
+          onEnded={() => {
+            onSeek(0);
+            if (isPlaying) onTogglePlay();
+          }}
           aria-label="Audio cuộc họp"
         />
       )}
