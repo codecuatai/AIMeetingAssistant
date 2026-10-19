@@ -59,6 +59,13 @@ export function MeetingWorkspace({
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDuration, setMediaDuration] = useState(0);
+  const [localAudioUrl, setLocalAudioUrl] = useState<string>();
+
+  useEffect(() => {
+    return () => {
+      if (localAudioUrl) URL.revokeObjectURL(localAudioUrl);
+    };
+  }, [localAudioUrl]);
 
   useEffect(() => {
     setCurrentFixture(fixture);
@@ -66,12 +73,14 @@ export function MeetingWorkspace({
     setActiveSource("s2");
     setIsPlaying(false);
     setMediaDuration(fixture.transcript.at(-1)?.endTime ?? 0);
+    if (fixture.audioUrl) setLocalAudioUrl(undefined);
     setActiveTab(tabFromHash("recording"));
   }, [fixture]);
 
   const output = currentFixture.output.executiveSummary8Groups;
   const transcript = currentFixture.transcript;
   const duration = mediaDuration || transcript.at(-1)?.endTime || 0;
+  const audioUrl = localAudioUrl ?? currentFixture.audioUrl;
   const speakerCount = new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])).size;
 
   useEffect(() => {
@@ -85,7 +94,7 @@ export function MeetingWorkspace({
     if (!source) return;
     setActiveSource(sourceId);
     setCurrentTime(source.startTime);
-    if (currentFixture.audioUrl) setIsPlaying(true);
+    if (audioUrl) setIsPlaying(true);
   }
 
   function changeTab(tab: MeetingTab) {
@@ -193,6 +202,7 @@ export function MeetingWorkspace({
                 meetingId={currentFixture.id}
                 meetingStatus={currentFixture.status}
                 onRefresh={onRefresh}
+                onAudioReady={(file) => setLocalAudioUrl(URL.createObjectURL(file))}
               />
             ) : (
               <section className="tab-view recording-empty-state">
@@ -236,13 +246,13 @@ export function MeetingWorkspace({
         <AudioPlayerBar
           isPlaying={isPlaying}
           onTogglePlay={() => {
-            if (currentFixture.audioUrl) setIsPlaying((v) => !v);
+            if (audioUrl) setIsPlaying((v) => !v);
           }}
           currentTime={currentTime}
           duration={duration}
           onSeek={(sec) => setCurrentTime(sec)}
-          audioUrl={currentFixture.audioUrl}
-          disabled={!currentFixture.audioUrl}
+          audioUrl={audioUrl}
+          disabled={!audioUrl}
           onDurationChange={(seconds) => {
             if (Number.isFinite(seconds) && seconds > 0) setMediaDuration(seconds);
           }}

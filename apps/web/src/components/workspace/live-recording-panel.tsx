@@ -25,10 +25,12 @@ export function LiveRecordingPanel({
   meetingId,
   meetingStatus,
   onRefresh,
+  onAudioReady,
 }: {
   meetingId: string;
   meetingStatus: string;
   onRefresh?: () => Promise<void>;
+  onAudioReady?: (file: File) => void;
 }) {
   const [phase, setPhase] = useState<RecordingPhase>("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -131,6 +133,10 @@ export function LiveRecordingPanel({
           `meeting-recording-${Date.now()}.${extension}`,
           { type },
         );
+        // Make the just-recorded file playable immediately. Uploading it to
+        // object storage and running the worker pipeline can continue in the
+        // background without blocking local playback.
+        onAudioReady?.(file);
         microphoneStream?.getTracks().forEach((track) => track.stop());
         meetingAudioStream?.getTracks().forEach((track) => track.stop());
         mixedStream?.getTracks().forEach((track) => track.stop());

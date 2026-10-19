@@ -150,7 +150,7 @@ export function AudioPlayerBar({
       </button>
 
       <span className={`audio-status ${disabled || audioError ? "unavailable" : ""}`}>
-        <i /> {audioError ? "Không thể tải audio" : audioUrl ? "Audio từ kho lưu trữ" : "Chưa có audio"}
+        <i /> {audioError ? "Không thể tải audio" : audioUrl ? (audioUrl.startsWith("blob:") ? "Audio vừa ghi" : "Audio từ kho lưu trữ") : "Chưa có audio"}
       </span>
     </footer>
   );
