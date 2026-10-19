@@ -56,7 +56,7 @@ Repository hiện triển khai mô hình này dưới dạng modular monolith/AP
 | API | FastAPI, Pydantic v2, Uvicorn | HTTP contract, lifecycle, identity, evidence validation | route và local vertical slice đã có; tenant guard còn thiếu |
 | Worker | Celery, Redis broker boundary, Python 3.12 | pipeline media và AI có thể retry | pipeline local, checkpoint và provider adapters đã có |
 | Audio/media | FFmpeg, MediaRecorder, waveform/EchoGate primitives | normalize, inspect, tạo peak, xử lý echo | FFmpeg/peaks đã có; echo runtime và AudioWorklet chưa có |
-| Speech | Groq/OpenAI-compatible batch ASR, sidecar và transcript filters | transcript tiếng Việt/code-switched | adapter/filter đã có; Soniox/Faster-Whisper local chưa có |
+| Speech | Faster-Whisper local mặc định, Groq/OpenAI-compatible batch ASR, sidecar và transcript filters | transcript tiếng Việt/code-switched | adapter/filter đã có; Soniox chưa có |
 | Speaker | energy diarization và overlap alignment | speaker turn, label và HITL sample | energy fallback/alignment đã có; voice-sample HITL chưa có |
 | Intelligence/RAG | heuristic/Gemini-compatible extraction, grounding, chunking, hashing embeddings | summary có grounding và cited NoteChat | local path đã có; multi-agent/quality evaluation còn partial |
 | Persistence | PostgreSQL 16 + pgvector, LocalStack S3-compatible, memory adapters | record, vector, media và export bền vững | Compose path đã có; native mặc định dùng memory |

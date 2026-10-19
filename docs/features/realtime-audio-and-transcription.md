@@ -18,7 +18,7 @@ Thu đồng thời microphone/system audio trong browser, gửi dữ liệu theo
 - Browser: `MediaRecorder` tạo WebM chunk khoảng 1.5 giây; Web Audio API trộn các nguồn audio.
 - Transport: WebSocket gửi metadata JSON và binary WebM.
 - API: realtime session, event envelope và buffer transcription.
-- ASR: Groq/OpenAI-compatible adapter hoặc sidecar; realtime hiện không phải Soniox WebSocket.
+- ASR: Faster-Whisper local mặc định hoặc Groq/OpenAI-compatible adapter; realtime hiện không phải Soniox WebSocket.
 - Batch text processing: normalize/filter transcript trong worker trước khi đưa vào pipeline verified. Realtime route hiện chưa chạy đầy đủ filter chain này.
 
 ## 3. Luồng hiện tại

@@ -46,7 +46,7 @@ thực tế. Package contracts hiện có script `test` nhưng chưa có test fi
 | NFR-02 | 60 phút xử lý trong 6–8 phút | wall-clock, RTF, hardware profile | Chưa đo |
 | NFR-03 | waveform < 100 ms; seek < 50 ms | peaks loaded → paint; click → seek | Chưa đo; UI chưa dùng WaveSurfer |
 | NFR-04 | timestamp lookup error 0 ms | so sánh source evidence với hydrated output | Invariant đã test trên vertical slice; chưa phải quality benchmark |
-| NFR-05 | GPU 4–6 GB, OOM 0% | nhiều run với model profile cụ thể | Chưa áp dụng vì chưa có Pyannote/Faster-Whisper local |
+| NFR-05 | GPU 4–6 GB, OOM 0% | nhiều run với model profile cụ thể | Faster-Whisper local đã có; cần benchmark cùng Pyannote trước khi cam kết |
 | NFR-06 | reconnect/UTF-8/continue ổn định | fault injection trên WebSocket/SSE | Partial; chưa có SseDecoder/auto-continue như PRD |
 | NFR-07 | JWT + tenant isolation + offline mode | auth, cross-tenant, storage and provider policy tests | JWT có; tenant isolation và offline model chưa hoàn tất |
 
@@ -120,4 +120,4 @@ Có thể trình diễn local meeting workspace, upload/recording flow, transcri
 
 ### Demo mục tiêu theo PRD
 
-Soniox streaming, Pyannote/Faster-Whisper local, voice sample rename, WaveSurfer peaks, Qwen translation, LiveAssistant và benchmark ablation chỉ được đưa vào storyboard chính thức sau khi implementation và acceptance test tương ứng hoàn tất.
+Soniox streaming, Pyannote production, voice sample rename, WaveSurfer peaks, Qwen translation, LiveAssistant và benchmark ablation chỉ được đưa vào storyboard chính thức sau khi implementation và acceptance test tương ứng hoàn tất. Faster-Whisper local hiện đã có adapter, nhưng chất lượng và OOM vẫn cần benchmark.

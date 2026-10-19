@@ -18,7 +18,7 @@ Quy tắc là: chỉ tách component thành service riêng khi scaling, runtime,
 | Vector retrieval | pgvector | giữ retrieval theo meeting gần dữ liệu authorization relational ở giai đoạn scale đầu | Partial; hashing embedding và local indexing/retrieval có |
 | Binary asset | LocalStack S3-compatible ở local, MinIO/S3 ở production | media và export lớn không được nằm trong PostgreSQL | Partial; Compose, memory/S3 adapter và signed URL có |
 | Audio/media | FFmpeg, Web Audio API và MediaRecorder | normalize upload, trộn Mic/System Audio và tạo waveform peaks | Partial; browser dùng MediaRecorder WebM, chưa phải AudioWorklet PCM |
-| ASR | OpenAI-compatible batch ASR, Groq hoặc sidecar; realtime dùng buffer transcription | cho phép cloud/local fallback mà không đổi domain code | Partial; chưa có Soniox WebSocket hoặc Faster-Whisper local |
+| ASR | Faster-Whisper local mặc định (`small`, INT8), OpenAI-compatible/Groq hoặc sidecar; realtime dùng buffer transcription | cho phép đổi model/provider bằng cấu hình mà không đổi domain code | Local adapter đã có; chưa có Soniox WebSocket và benchmark chất lượng |
 | Diarization | energy diarization + majority-overlap alignment | cô lập model output khỏi speaker/domain ID ổn định | Prototype / Partial; Pyannote/server model chưa có |
 | Translation | identity translation provider | giữ pipeline chạy được khi chưa bật dịch thật | Prototype / Partial; Qwen hoặc live translation chưa có |
 | LLM | heuristic offline hoặc OpenAI-compatible Gemini/LLM + grounding verifier | extraction theo schema và evidence validation | Partial; model pinning/evaluation chưa hoàn thiện |
@@ -73,7 +73,7 @@ packages/contracts/                                          schema và type cro
 
 ### Planned / target theo PRD v3
 
-- Soniox streaming ASR, Faster-Whisper local GPU và Qwen translation;
+- Soniox streaming ASR, Pyannote production và Qwen translation;
 - AudioWorklet PCM 16 kHz, WaveSurfer sử dụng peaks asset;
 - cross-meeting retrieval, external ticket integration và multi-instance event fan-out;
 - quality target WER/DER/F1/hallucination/latency chỉ được đánh dấu đạt sau khi có dataset và run record.

@@ -5,6 +5,7 @@ from infrastructure.storage import ObjectStore
 
 from .openai_compatible import OpenAICompatibleAsrProvider
 from .sidecar import SidecarAsrProvider
+from .faster_whisper import FasterWhisperAsrProvider
 
 
 def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
@@ -24,4 +25,16 @@ def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
             max_file_bytes=settings.asr_max_file_bytes,
             store=store,
         )
-    return SidecarAsrProvider(store)
+    if settings.asr_provider in {"faster_whisper", "local_faster_whisper", "whisper_local"}:
+        return FasterWhisperAsrProvider(
+            model=settings.asr_model,
+            model_dir=settings.asr_model_dir,
+            language=settings.asr_language,
+            device=settings.asr_device,
+            compute_type=settings.asr_compute_type,
+            beam_size=settings.asr_beam_size,
+            store=store,
+        )
+    if settings.asr_provider == "sidecar":
+        return SidecarAsrProvider(store)
+    raise ValueError(f"Unsupported ASR_PROVIDER: {settings.asr_provider}")

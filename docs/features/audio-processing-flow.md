@@ -104,7 +104,7 @@ Khi người dùng dừng ghi:
 | 5. Voice activity artifact | Audio đã khử nhiễu | giảm mức khoảng lặng, giữ timeline | `VOICE_ACTIVITY_AUDIO` | Implemented locally |
 | 6. Chuẩn hóa ASR | Audio đã khử nhiễu | mono, 16-bit PCM WAV, 16 kHz | `NORMALIZED_AUDIO` | Implemented locally |
 | 7. Waveform | normalized WAV | gom biên độ vào 2.048 bucket | `PEAKS` JSON | Implemented locally; UI chưa dùng WaveSurfer |
-| 8. ASR | normalized WAV | provider adapter + transcript filters | transcript segments | Partial; provider/model quality chưa benchmark |
+| 8. ASR | normalized WAV | Faster-Whisper local mặc định (`small`, INT8) hoặc provider adapter + transcript filters | transcript segments | Implemented; chất lượng model chưa benchmark |
 | 9. Voice spans | normalized WAV | RMS energy VAD, frame 30 ms | voice spans | Prototype |
 | 10. Speaker alignment | voice spans + transcript segments | majority-overlap alignment | speaker label trên utterance | Prototype / Partial |
 

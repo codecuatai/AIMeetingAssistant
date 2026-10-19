@@ -3,6 +3,11 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from dotenv import load_dotenv
+
+
+load_dotenv()
+
 
 def _env(name: str, default: str) -> str:
     return os.getenv(name, default)
@@ -19,10 +24,14 @@ class WorkerSettings:
     s3_region: str = _env("S3_REGION", "us-east-1")
     object_storage_backend: str = _env("WORKER_OBJECT_STORAGE_BACKEND", "s3")
     state_backend: str = _env("WORKER_STATE_BACKEND", "postgres")
-    asr_provider: str = _env("ASR_PROVIDER", "sidecar")
+    asr_provider: str = _env("ASR_PROVIDER", "faster_whisper")
     asr_base_url: str = _env("ASR_BASE_URL", "")
     asr_api_key: str = _env("ASR_API_KEY", "")
-    asr_model: str = _env("ASR_MODEL", "whisper-1")
+    asr_model: str = _env("ASR_MODEL", "small")
+    asr_model_dir: str = _env("ASR_MODEL_DIR", "models/asr")
+    asr_device: str = _env("ASR_DEVICE", "auto")
+    asr_compute_type: str = _env("ASR_COMPUTE_TYPE", "int8")
+    asr_beam_size: int = int(_env("ASR_BEAM_SIZE", "5"))
     asr_language: str = _env("ASR_LANGUAGE", "vi")
     asr_max_file_bytes: int = int(_env("ASR_MAX_FILE_BYTES", "24000000"))
     groq_api_key: str = _env("GROQ_API_KEY", "")

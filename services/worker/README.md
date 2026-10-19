@@ -22,7 +22,7 @@ ASR/LLM trên dataset nghiên cứu hoặc độ ổn định production:
 
 ```text
 media ingestion → decode PCM → giảm vọng/âm phòng → khử nhiễu → voice gate/VAD (phân tích)
-→ normalize audio sau khử nhiễu 16 kHz/peaks → Groq Whisper hoặc OpenAI-compatible ASR
+→ normalize audio sau khử nhiễu 16 kHz/peaks → Faster-Whisper local (mặc định `small`, INT8)
 → energy diarization → grounded LLM extraction/verification
 → hashing embedding + pgvector RAG → Markdown/JSON/PDF export
 ```
@@ -41,11 +41,13 @@ Các task được dispatch qua `meeting-processing`, `media-processing`,
 `speech-processing`, `llm-extraction`, `rag-indexing` và `exports`. API có thể
 đưa một meeting vào chain bằng `POST /api/v1/meetings/{meetingId}/pipeline`.
 
-`.env.example` đã cấu hình cloud mode: `ASR_PROVIDER=groq` với
-`whisper-large-v3-turbo` và `LLM_PROVIDER=gemini`. Groq dùng endpoint
-OpenAI-compatible và worker tự chia WAV lớn thành các phần nhỏ trước khi gửi.
-Điền `GROQ_API_KEY` và `GEMINI_API_KEY` (hoặc giữ biến tương thích cũ
-`ASR_API_KEY`/`LLM_API_KEY`) trước khi chạy pipeline thật. `DIARIZATION_PROVIDER=energy`
+`.env.example` đã cấu hình local mode: `ASR_PROVIDER=faster_whisper` với model
+`small`, lượng tử hóa INT8 và thư mục weight `models/asr/`. Model được tải lười ở
+lần chạy ASR đầu tiên. Để đổi model, chỉ cần đổi `ASR_MODEL` (ví dụ
+`medium`, `large-v3-turbo` hoặc đường dẫn model CTranslate2) và giữ nguyên pipeline.
+Nếu cần dùng cloud, đặt `ASR_PROVIDER=groq`, `ASR_MODEL=whisper-large-v3-turbo` và
+điền `GROQ_API_KEY`. `GEMINI_API_KEY` vẫn cần cho LLM khi dùng Gemini.
+`DIARIZATION_PROVIDER=energy`
 và `EMBEDDING_PROVIDER=hashing` là các bộ xử lý deterministic, không tải model AI
 local; có thể thay bằng provider cloud riêng khi cần speaker diarization hoặc
 semantic embeddings production.

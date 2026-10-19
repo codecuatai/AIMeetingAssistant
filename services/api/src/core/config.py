@@ -39,10 +39,14 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: str = Field(default="", repr=False)
     llm_model: str = "gpt-4o-mini"
-    asr_provider: str = "groq"
+    asr_provider: str = "faster_whisper"
     asr_base_url: str = "https://api.groq.com/openai/v1"
     asr_api_key: str = Field(default="", repr=False)
-    asr_model: str = "whisper-large-v3-turbo"
+    asr_model: str = "small"
+    asr_model_dir: str = "models/asr"
+    asr_device: str = "auto"
+    asr_compute_type: str = "int8"
+    asr_beam_size: int = 5
     asr_language: str = "vi"
     groq_api_key: str = Field(default="", repr=False)
     embedding_dimension: int = 1536

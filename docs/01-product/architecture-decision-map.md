@@ -4,7 +4,7 @@
 
 Bảng dưới đây chuẩn hóa 12 Quyết định Kiến trúc Cốt lõi (Architectural Decisions D-01 đến D-12) theo **Master PRD v3.0** (AIMEETING-V3.0-MASTER). Đây là baseline/target decision map, không đồng nghĩa mọi implementation đã hoàn tất.
 
-Trạng thái khi đối chiếu code: D-01 và D-07–D-10 có implementation nền tảng; D-02 và D-12 có implementation một phần; D-03 có primitive nhưng chưa nối suppression runtime; D-04 có Groq/OpenAI-compatible ASR và text filters nhưng chưa có Soniox/Faster-Whisper local; D-05, D-06 và D-11 chưa hoàn thiện. Các target latency, token saving, OOM, hallucination và accuracy phải được xác nhận bằng benchmark riêng.
+Trạng thái khi đối chiếu code: D-01 và D-07–D-10 có implementation nền tảng; D-02 và D-12 có implementation một phần; D-03 có primitive nhưng chưa nối suppression runtime; D-04 có Faster-Whisper local mặc định, Groq/OpenAI-compatible ASR và text filters nhưng chưa có Soniox; D-05, D-06 và D-11 chưa hoàn thiện. Các target latency, token saving, OOM, hallucination và accuracy phải được xác nhận bằng benchmark riêng.
 
 | Mã QĐ | Chủ đề Kiến trúc | Phương án Kỹ thuật Định hướng (Baseline/Target) | Lý do Kỹ thuật & Giá trị Kỳ vọng |
 | --- | --- | --- | --- |

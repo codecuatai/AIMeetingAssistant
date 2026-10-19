@@ -118,4 +118,4 @@ Các ngưỡng WER, DER, F1, latency và chi phí trong PRD là target cần đo
 
 ## Trạng thái baseline hiện tại
 
-Baseline hiện tại có meeting lifecycle, evidence validation, PostgreSQL/S3 adapter, worker pipeline local, Groq/OpenAI-compatible ASR, energy diarization, heuristic/Gemini-compatible LLM, RAG indexing, export và UI meeting workspace ở mức local MVP. Các provider Soniox, Pyannote, Faster-Whisper local, Qwen translation, WaveSurfer/AudioWorklet, voice-sample HITL, tenant authorization đầy đủ và benchmark chất lượng vẫn là partial, planned hoặc not measured tùy mục.
+Baseline hiện tại có meeting lifecycle, evidence validation, PostgreSQL/S3 adapter, worker pipeline local, Faster-Whisper local mặc định, Groq/OpenAI-compatible ASR, energy diarization, heuristic/Gemini-compatible LLM, RAG indexing, export và UI meeting workspace ở mức local MVP. Các provider Soniox, Pyannote, Qwen translation, WaveSurfer/AudioWorklet, voice-sample HITL, tenant authorization đầy đủ và benchmark chất lượng vẫn là partial, planned hoặc not measured tùy mục.

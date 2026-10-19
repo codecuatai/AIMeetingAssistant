@@ -20,6 +20,7 @@ from core.config import WorkerSettings
 from providers.asr.sidecar import SidecarAsrProvider
 from providers.asr.openai_compatible import OpenAICompatibleAsrProvider
 from providers.asr.factory import build_asr_provider
+from providers.asr.faster_whisper import FasterWhisperAsrProvider
 from providers.diarization.energy import EnergyDiarizationProvider
 from providers.embeddings.hashing import HashingEmbeddingProvider
 from providers.llm.config import LlmSettings
@@ -71,6 +72,22 @@ def test_cloud_provider_factories_support_groq_and_gemini() -> None:
     assert isinstance(asr, OpenAICompatibleAsrProvider)
     assert asr.base_url == "https://api.groq.com/openai/v1"
     assert isinstance(llm, OpenAICompatibleStructuredLlm)
+
+
+def test_local_asr_factory_is_lazy_and_model_swappable() -> None:
+    provider = build_asr_provider(
+        WorkerSettings(
+            asr_provider="faster_whisper",
+            asr_model="small",
+            asr_model_dir="models/asr",
+            asr_device="cpu",
+            asr_compute_type="int8",
+        ),
+        MemoryObjectStore(),
+    )
+    assert isinstance(provider, FasterWhisperAsrProvider)
+    assert provider.model == "small"
+    assert provider._model is None
 
 
 def test_cloud_asr_splits_large_wav_without_running_a_local_model() -> None:

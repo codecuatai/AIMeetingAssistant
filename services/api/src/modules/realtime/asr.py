@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from urllib import error, request
 
 from core.config import settings
+from modules.realtime.local_asr import LocalFasterWhisperRealtime
 
 
 class RealtimeAsrError(RuntimeError):
@@ -23,14 +24,35 @@ class RealtimeTranscript:
 class RealtimeAsr:
     """Transcribe short accumulated WebM buffers without exposing provider keys."""
 
+    def __init__(self) -> None:
+        self._local_provider: LocalFasterWhisperRealtime | None = None
+
     async def transcribe(self, payload: bytes, *, duration_seconds: float) -> RealtimeTranscript:
         if not payload:
             return RealtimeTranscript("", [], duration_seconds)
         return await asyncio.to_thread(self._transcribe_sync, payload, duration_seconds)
 
     def _transcribe_sync(self, payload: bytes, duration_seconds: float) -> RealtimeTranscript:
+        if settings.asr_provider in {"faster_whisper", "local_faster_whisper", "whisper_local"}:
+            if self._local_provider is None:
+                self._local_provider = LocalFasterWhisperRealtime(settings)
+            try:
+                text, segments = self._local_provider.transcribe(payload)
+            except Exception as exc:
+                raise RealtimeAsrError(f"local ASR failed: {exc}") from exc
+            if text and not segments:
+                segments = [
+                    {
+                        "sourceId": "live-1",
+                        "startTime": 0.0,
+                        "endTime": duration_seconds,
+                        "text": text,
+                        "speakerLabel": "SPEAKER_01",
+                    }
+                ]
+            return RealtimeTranscript(text, segments, duration_seconds)
         if settings.asr_provider not in {"groq", "openai_compatible"}:
-            raise RealtimeAsrError("realtime transcription currently requires the Groq ASR provider")
+            raise RealtimeAsrError(f"unsupported realtime ASR provider: {settings.asr_provider}")
         api_key = settings.groq_api_key or settings.asr_api_key
         if not api_key:
             raise RealtimeAsrError("ASR_API_KEY or GROQ_API_KEY is required for realtime transcription")
