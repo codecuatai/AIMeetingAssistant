@@ -172,12 +172,12 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
             <strong>{isLiveMeeting && !canReview ? "Cuộc họp trực tiếp đã sẵn sàng" : "Bản ghi và nội dung cuộc họp đã sẵn sàng"}</strong>
             <span>
               {isLiveMeeting && !canReview
-                ? "Mở tab Bản ghi để bắt đầu ghi âm và xem văn bản realtime ngay trong cuộc họp."
+                ? "Mở tab Ghi âm để thu âm cuộc họp. Transcript đầy đủ sẽ được tạo sau khi bạn dừng ghi."
                 : "Hãy xem lại những điều đã thống nhất và giao người phụ trách cho các việc còn thiếu."}
             </span>
           </div>
-          <button className="text-button" type="button" onClick={() => setActiveTab(isLiveMeeting && !canReview ? "transcript" : "actions")}>
-            {isLiveMeeting && !canReview ? "Mở bản ghi →" : "Xem việc cần làm →"}
+          <button className="text-button" type="button" onClick={() => setActiveTab(isLiveMeeting && !canReview ? "recording" : "actions")}>
+            {isLiveMeeting && !canReview ? "Mở ghi âm →" : "Xem việc cần làm →"}
           </button>
         </div>
       )}

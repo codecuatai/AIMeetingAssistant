@@ -11,7 +11,7 @@ Tài liệu này tách rõ chất lượng đã kiểm tra trong repository kh�
 | Upload magic bytes/size policy | Verified locally | `test_media_policy.py`, `test_backend_routes.py` |
 | Worker media/checkpoint/ASR/filter/diarization/RAG/export | Implemented locally; component/fixture tests, chưa phải full production integration | `services/worker/tests/` |
 | Frontend production build | Verified locally | `pnpm build:web` và Docker web build |
-| Realtime recording | Prototype / Partial: MediaRecorder WebM buffer + Groq/OpenAI-compatible transcription | API realtime module và frontend recording panel |
+| Recording and batch transcription | Implemented locally: MediaRecorder WebM buffer, upload sau khi dừng và worker ASR | API recording lifecycle và frontend recording panel |
 | EchoGate/TranscriptEcho | Prototype / Partial: primitive + unit test; chưa nối suppression runtime đầy đủ | `audio_preprocessing/` |
 | Tenant authorization | Planned / incomplete | meeting routes chưa có current-user dependency |
 | WER/DER/F1/hallucination/latency benchmark | Not measured | chỉ có research protocol/target |

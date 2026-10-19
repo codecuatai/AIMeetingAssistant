@@ -1,37 +1,37 @@
-# Thu âm realtime và transcript
+# Thu âm cuộc họp và xử lý transcript theo pipeline
 
-| Trạng thái | Partial / Prototype |
+| Trạng thái | Implemented locally / Batch after recording |
 | --- | --- |
 | Dành cho | Product, Frontend, Backend, AI/audio |
 | Bằng chứng | Code realtime + test liên quan; chưa có latency/quality benchmark |
 
 ## Tóm tắt cho người dùng
 
-Khi đang họp, người dùng có thể bật ghi âm và xem bản ghi xuất hiện theo từng đoạn. Bản ghi trực tiếp là bản tạm để theo dõi; sau khi dừng họp, pipeline offline mới tạo kết quả đầy đủ hơn.
+Người dùng mở tab **Ghi âm**, chọn nguồn âm thanh và bấm một nút để bắt đầu. Sau khi dừng, file ghi âm được upload và đi qua pipeline media, ASR, diarization, extraction và verification. Transcript chỉ hiển thị sau khi pipeline tạo bản ghi đầy đủ.
 
 ## 1. Mục tiêu
 
-Thu đồng thời microphone/system audio trong browser, gửi dữ liệu theo chunk và hiển thị transcript provisional/final.
+Thu đồng thời microphone/system audio trong browser và lưu một file ghi âm hoàn chỉnh để xử lý theo từng stage.
 
 ## 2. Kỹ thuật và công nghệ hiện tại
 
 - Browser: `MediaRecorder` tạo WebM chunk khoảng 1.5 giây; Web Audio API trộn các nguồn audio.
-- Transport: WebSocket gửi metadata JSON và binary WebM.
-- API: realtime session, event envelope và buffer transcription.
-- ASR: Faster-Whisper local mặc định hoặc Groq/OpenAI-compatible adapter; realtime hiện không phải Soniox WebSocket.
+- Transport: API recording lifecycle và upload file WebM sau khi dừng.
+- API: nhận trạng thái ghi âm, lưu asset và dispatch pipeline.
+- ASR: Faster-Whisper local mặc định hoặc Groq/OpenAI-compatible adapter trong worker batch.
 - Batch text processing: normalize/filter transcript trong worker trước khi đưa vào pipeline verified. Realtime route hiện chưa chạy đầy đủ filter chain này.
 
 ## 3. Luồng hiện tại
 
-1. `live-recording-panel.tsx` xin quyền và tạo MediaRecorder.
-2. Client gửi chunk audio qua WebSocket.
-3. API buffer/chuyển chunk tới ASR adapter.
-4. Runtime phát `transcript.partial` hoặc `transcript.finalized`.
-5. UI cập nhật transcript và audio player.
+1. Tab `Ghi âm` xin quyền microphone và system/tab audio.
+2. `MediaRecorder` lưu các chunk vào bộ nhớ trình duyệt.
+3. Khi dừng, client ghép chunk thành file WebM và upload lên API.
+4. API dispatch pipeline media → ASR → diarization → extraction → verification.
+5. Tab `Bản ghi` hiển thị transcript đầy đủ sau khi worker hoàn tất.
 
 ## 4. Trạng thái
 
-**Partial:** capture, WebSocket, ASR adapter, transcript event và batch text filters đã có. EchoGate, duplicate suppression, realtime text filters và transcript retract chưa được nối đầy đủ vào realtime runtime.
+**Implemented locally:** capture, upload và batch pipeline đã được nối. Realtime transcript/WebSocket transcription được giữ ở backend contract nhưng không còn được gọi từ UI để tránh tạo hai luồng xử lý cạnh tranh.
 
 ## 5. Liên kết implementation
 
@@ -43,4 +43,4 @@ Thu đồng thời microphone/system audio trong browser, gửi dữ liệu theo
 
 ## 6. Target chưa hoàn thiện
 
-AudioWorklet PCM 16 kHz, Soniox streaming, backpressure/sample clock, AEC runtime, reconnect reconciliation và benchmark latency < 1.5 giây vẫn là target/planned.
+AudioWorklet PCM 16 kHz, Soniox streaming, AEC runtime và benchmark chất lượng/latency vẫn là target/planned.

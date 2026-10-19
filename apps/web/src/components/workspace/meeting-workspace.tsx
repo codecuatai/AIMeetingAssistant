@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { ActionItem } from "@ai-meeting/contracts";
-import type { MeetingFixture, MeetingTab, TranscriptUtterance } from "../../features/meetings/model";
+import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 import { api } from "../../features/meetings/api";
 import { AppShell } from "../layout/app-shell";
 import { AudioProcessingPanel } from "./audio-processing-panel";
@@ -21,9 +21,11 @@ import {
   CheckSquare,
   Scale,
   MessageCircle,
+  Mic,
 } from "lucide-react";
 
 const tabItems: Array<{ key: MeetingTab; label: string; icon: ReactNode }> = [
+  { key: "recording", label: "Ghi âm", icon: <Mic size={16} /> },
   { key: "audio", label: "Xử lý âm thanh", icon: <AudioLines size={16} /> },
   { key: "transcript", label: "Bản ghi", icon: <FileText size={16} /> },
   { key: "summary", label: "Tóm tắt", icon: <Sparkles size={16} /> },
@@ -57,7 +59,6 @@ export function MeetingWorkspace({
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDuration, setMediaDuration] = useState(0);
-  const [liveTranscript, setLiveTranscript] = useState<TranscriptUtterance[]>([]);
 
   useEffect(() => {
     setCurrentFixture(fixture);
@@ -65,12 +66,11 @@ export function MeetingWorkspace({
     setActiveSource("s2");
     setIsPlaying(false);
     setMediaDuration(fixture.transcript.at(-1)?.endTime ?? 0);
-    setActiveTab(tabFromHash(fixture.operationalMode === "REALTIME_STREAMING" ? "transcript" : "audio"));
-    if (["VERIFIED_READY", "EXPORTED"].includes(fixture.status)) setLiveTranscript([]);
+    setActiveTab(tabFromHash("recording"));
   }, [fixture]);
 
   const output = currentFixture.output.executiveSummary8Groups;
-  const transcript = [...currentFixture.transcript, ...liveTranscript];
+  const transcript = currentFixture.transcript;
   const duration = mediaDuration || transcript.at(-1)?.endTime || 0;
   const speakerCount = new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])).size;
 
@@ -187,24 +187,30 @@ export function MeetingWorkspace({
         </nav>
 
         <main className="meeting-content panel-surface">
+          {activeTab === "recording" && (
+            currentFixture.operationalMode === "REALTIME_STREAMING" ? (
+              <LiveRecordingPanel
+                meetingId={currentFixture.id}
+                meetingStatus={currentFixture.status}
+                onRefresh={onRefresh}
+              />
+            ) : (
+              <section className="tab-view recording-empty-state">
+                <div className="content-heading">
+                  <div>
+                    <span className="eyebrow">Ghi âm cuộc họp</span>
+                    <h2>Cuộc họp này dùng tệp đã tải lên</h2>
+                    <p>Không có thao tác ghi âm trực tiếp cho cuộc họp được tạo từ tệp media.</p>
+                  </div>
+                </div>
+              </section>
+            )
+          )}
+
           {activeTab === "audio" && <AudioProcessingPanel fixture={currentFixture} duration={duration} />}
 
           {activeTab === "transcript" && (
-            <>
-              {currentFixture.operationalMode === "REALTIME_STREAMING" && (
-                <LiveRecordingPanel
-                  meetingId={currentFixture.id}
-                  meetingStatus={currentFixture.status}
-                  onRefresh={onRefresh}
-                  onTranscriptUpdate={(segments) => setLiveTranscript(segments)}
-                />
-              )}
-              <TranscriptView
-                transcript={transcript}
-                activeSource={activeSource}
-                onSeekTo={seekTo}
-              />
-            </>
+            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} />
           )}
 
           {activeTab === "summary" && (

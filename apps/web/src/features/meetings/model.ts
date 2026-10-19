@@ -30,4 +30,4 @@ export interface MeetingFixture {
   }>;
 }
 
-export type MeetingTab = "audio" | "transcript" | "summary" | "actions" | "decisions" | "chat";
+export type MeetingTab = "recording" | "audio" | "transcript" | "summary" | "actions" | "decisions" | "chat";
