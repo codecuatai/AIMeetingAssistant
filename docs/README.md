@@ -7,7 +7,9 @@ Hệ thống tài liệu này tập hợp và chuẩn hóa các nội dung chín
 
 Khi có mâu thuẫn, code và test là nguồn sự thật cho trạng thái triển khai; Master PRD là nguồn sự thật cho mục tiêu và phạm vi sản phẩm.
 
-Lần rà soát đồng bộ code và tài liệu gần nhất: **2026-10-19**.
+Để khởi động dự án, bắt đầu từ [README ở root](../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển), sau đó dùng [hướng dẫn phát triển local](00-getting-started.md) khi cần chạy native hoặc xử lý lỗi. Hai hướng dẫn này chỉ dùng dữ liệu thử. Mô hình **mỗi doanh nghiệp một bản cài độc lập**, nguồn image/model và các gate chưa đạt nằm ở [tài liệu tự host](07-operations/self-hosted-deployment.md).
+
+Lần rà soát đồng bộ code và tài liệu gần nhất: **2026-10-20**.
 
 ## Quy tắc lưu trữ
 
@@ -27,7 +29,7 @@ Lần rà soát đồng bộ code và tài liệu gần nhất: **2026-10-19**.
 | Kỹ sư frontend | `04-api/api-contract.md`, `02-architecture/system-architecture.md` |
 | Kỹ sư backend | `03-domain/domain-model.md`, `04-api/api-contract.md`, `05-data/data-model.md` |
 | Kỹ sư AI/audio | `02-architecture/pipeline-boundaries.md`, `08-research/experiments.md` |
-| Người vận hành/deploy | `06-security/security-privacy.md`, `07-operations/quality-and-release.md` |
+| Người vận hành/deploy | `07-operations/self-hosted-deployment.md`, `06-security/security-privacy.md`, `07-operations/quality-and-release.md` |
 | Người review kiến trúc | `02-architecture/technology-stack.md`, `adr/` |
 | Kỹ sư frontend / thiết kế sản phẩm | `09-frontend/ui-design.md`, `04-api/api-contract.md` |
 | Phân tích một tính năng cụ thể | `features/<feature>.md` |
@@ -48,6 +50,7 @@ Tài liệu [Hiểu Agile từ đầu và áp dụng vào AI Meeting Assistant](
 | Schema, migration, retention | `05-data/data-model.md` | Backend + Data |
 | Mô hình mối đe dọa, privacy, access control | `06-security/security-privacy.md` | Security owner |
 | SLO, observability, gate, rollback | `07-operations/quality-and-release.md` | Engineering |
+| Topology mỗi doanh nghiệp, dữ liệu/model và điều kiện tự host | `07-operations/self-hosted-deployment.md` | Engineering + Security owner |
 | Metric, benchmark, ablation study | `08-research/experiments.md` | Research owner |
 | Phân tích tính năng, trạng thái as-built và giới hạn | `features/` | Product + Engineering |
 | Decision map mục tiêu D-01..D-12 | `01-product/architecture-decision-map.md` | Product + Tech Lead |
@@ -81,7 +84,7 @@ Mỗi tính năng có một file Markdown riêng trong `features/`. File tính n
 | Tính năng | Tài liệu |
 | --- | --- |
 | Meeting lifecycle và upload | `features/meeting-lifecycle-and-upload.md` |
-| Thu âm realtime và transcript | `features/realtime-audio-and-transcription.md` |
+| Ghi âm browser và xử lý transcript batch | `features/realtime-audio-and-transcription.md` |
 | Quy trình xử lý âm thanh chi tiết | `features/audio-processing-flow.md` |
 | Speaker diarization | `features/speaker-diarization.md` |
 | Evidence-grounded summary | `features/evidence-grounded-summary.md` |
@@ -95,7 +98,7 @@ Mỗi tính năng có một file Markdown riêng trong `features/`. File tính n
 2. Đọc `01-product/master-prd.md` để hiểu phạm vi và tiêu chí nghiệm thu.
 3. Đọc `02-architecture/system-architecture.md` để hiểu boundary giữa web, API, worker và provider.
 4. Đọc `03-domain/domain-model.md` cùng `packages/contracts/json/meeting-output.schema.json` trước khi thêm tính năng.
-5. Đọc `07-operations/quality-and-release.md` trước khi đánh dấu một gate là hoàn tất.
+5. Đọc `07-operations/self-hosted-deployment.md` và `07-operations/quality-and-release.md` trước khi chuẩn bị hoặc đánh dấu gate của một bản cài doanh nghiệp.
 6. Đọc `09-frontend/ui-design.md` trước khi thêm màn hình hoặc thay đổi tên gọi trên giao diện.
 7. Với một tính năng cụ thể, bắt đầu từ file tương ứng trong `features/`, sau đó mở các tài liệu chuyên sâu được liên kết trong file đó.
 

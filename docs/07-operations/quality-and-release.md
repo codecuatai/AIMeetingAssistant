@@ -6,7 +6,7 @@ Tài liệu này tách rõ chất lượng đã kiểm tra trong repository kh�
 
 | Hạng mục | Trạng thái hiện tại | Bằng chứng |
 | --- | --- | --- |
-| API lifecycle/evidence validation | Verified locally | `services/api/tests/` |
+| API lifecycle/evidence validation | Verified locally cho API vertical slice; worker verifier còn nhận item có lẫn source hợp lệ và source không tồn tại | `services/api/tests/`, `services/worker/src/agents/verifier/grounding.py` |
 | JWT register/login/me | Verified locally | `services/api/tests/test_auth_api.py` |
 | Upload magic bytes/size policy | Verified locally | `test_media_policy.py`, `test_backend_routes.py` |
 | Worker media/checkpoint/ASR/filter/diarization/RAG/export | Implemented locally; component/fixture tests, chưa phải full production integration | `services/worker/tests/` |
@@ -31,12 +31,14 @@ docker compose config --quiet
 
 `pnpm typecheck` phải được xử lý lỗi trước khi gọi frontend release-ready. Test Python và lint không thay thế benchmark model hoặc security review.
 
-Lần kiểm tra baseline gần nhất đã xác nhận: API **22 passed**, worker **20 passed**,
-live E2E smoke **passed**, `pnpm typecheck` **passed** và `pnpm lint:web`
-**passed**. E2E smoke kiểm tra deterministic/API/infrastructure flow; nó chưa xác
-nhận chất lượng ASR/diarization/LLM trên dataset nghiên cứu thật hoặc provider cloud
-thực tế. Package contracts hiện có script `test` nhưng chưa có test file nên không
-được dùng làm bằng chứng coverage.
+Lệnh khởi động, tải trước ASR model và kiểm tra Ollama từ worker nằm trong [README](../../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển). `/api/health/ready` và `scripts/e2e_smoke.py` kiểm tra phạm vi service/contract tương ứng; chúng không xác nhận chất lượng ASR/LLM, quyền truy cập trên mọi route hoặc chế độ offline. Cấu hình Compose hiện là development baseline; không xem việc `docker compose ps` hiển thị `Up` là release gate cho doanh nghiệp. Xem [điều kiện tự host](self-hosted-deployment.md) và [ranh giới bảo mật](../06-security/security-privacy.md).
+
+Lần kiểm tra tài liệu ngày **2026-10-20** đã chạy lại: API **23 passed** và worker
+**21 passed**. Live E2E smoke, `pnpm typecheck` và `pnpm lint:web` chưa được chạy
+lại trong lần rà soát này; các kết quả pass trước đó không xác nhận trạng thái
+hiện tại. E2E smoke cũng không đo chất lượng ASR/diarization/LLM trên dataset
+nghiên cứu thật hoặc provider cloud thực tế. Package contracts hiện có script
+`test` nhưng chưa có test file nên không được dùng làm bằng chứng coverage.
 
 ## 2. NFR và target chưa được chứng minh
 
@@ -82,7 +84,7 @@ Các AT dưới đây là target backlog, không phải tuyên bố đã pass to
 | AT-03 | Speaker voice sample 3–5 giây và rename | Chưa có runtime/UI đầy đủ |
 | AT-04 | Unassigned action item | Có trong contract, domain rule và test |
 | AT-05 | FINAL/TENTATIVE/UNRESOLVED | Có trong contract và vertical slice |
-| AT-06 | Reject source/quote không hợp lệ | Có `validate_summary_with()` và `GroundingVerifier` |
+| AT-06 | Reject source/quote không hợp lệ | API `validate_summary_with()` kiểm tra mọi source; worker `GroundingVerifier` chưa từ chối item có lẫn source hợp lệ và source không tồn tại |
 | AT-07 | Relative deadline → ISO-8601 | Schema hỗ trợ; parser tự động từ transcript chưa hoàn thiện |
 | AT-08 | Peaks/WaveSurfer/NoteChat citation | NoteChat citation và seek cơ bản có; WaveSurfer/latency target chưa có |
 

@@ -123,7 +123,7 @@ Pipeline tạo `VOICE_ACTIVITY_AUDIO` để kiểm tra và hiển thị artifact
 
 **Mục đích:** chuyển audio thành các segment có source ID, thời gian, text và confidence.
 
-**Provider hiện tại:** Groq/OpenAI-compatible hoặc sidecar tùy cấu hình. Provider được tạo qua factory để có thể thay đổi mà không đổi domain contract.
+**Provider hiện tại:** Faster-Whisper local mặc định; có thể chọn Groq/OpenAI-compatible hoặc sidecar qua cấu hình. Provider được tạo qua factory để có thể thay đổi mà không đổi domain contract.
 
 **Batch filters hiện tại:** normalize khoảng trắng/thuật ngữ, loại câu lặp, loại tốc độ nói bất khả thi, loại một số hallucination signature và deduplicate segment trùng nhau.
 

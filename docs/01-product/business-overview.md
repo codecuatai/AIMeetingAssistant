@@ -36,9 +36,9 @@ Hỏi đáp hoặc xuất biên bản
 | --- | --- |
 | Tạo và theo dõi cuộc họp | Có trong local MVP và có test |
 | Tải media và kiểm tra file | Có kiểm tra kích thước, loại file và magic bytes |
-| Ghi âm trực tiếp | Có MediaRecorder/WebSocket buffer; chất lượng realtime production chưa được chứng minh |
-| Bản ghi tiếng Việt | Có adapter Groq/OpenAI-compatible hoặc sidecar; cần credential/provider phù hợp |
-| Tóm tắt có trích dẫn | Có kiểm tra source ID, quote và timestamp |
+| Ghi âm trực tiếp | UI dùng MediaRecorder, phát lại file tại browser, rồi upload và chạy pipeline batch sau khi dừng; WebSocket transcription hiện chỉ có ở backend |
+| Bản ghi tiếng Việt | Worker mặc định dùng Faster-Whisper local; cũng có adapter Groq/OpenAI-compatible hoặc sidecar. Chất lượng chưa được benchmark trên dữ liệu họp thật |
+| Tóm tắt có trích dẫn | API vertical slice kiểm tra mọi source ID và quote; verifier của worker hiện chưa từ chối item có lẫn source hợp lệ và source không tồn tại |
 | Cảnh báo việc chưa có người phụ trách | Có trong contract/domain rule |
 | Người dùng xem lại và xác nhận | Có local review flow; authorization/audit production chưa hoàn chỉnh |
 | Hỏi đáp sau cuộc họp | Có lexical retrieval và citation cơ bản |
@@ -49,7 +49,7 @@ Hỏi đáp hoặc xuất biên bản
 - Tách nhiều người nói chính xác bằng Pyannote hoặc model diarization production.
 - Dịch thuật realtime bằng Qwen hoặc provider tương đương.
 - AudioWorklet PCM 16 kHz, Soniox streaming và echo suppression hai tầng hoàn chỉnh.
-- Phân quyền theo organization/tenant trên toàn bộ meeting, asset, chat, WebSocket và export.
+- Phân quyền người dùng theo meeting, asset, chat, WebSocket và export trong từng bản cài; schema organization hiện có vẫn cần được enforcement nếu sử dụng nhiều organization.
 - Benchmark WER, DER, latency, hallucination, chi phí và usability trên dữ liệu họp thật.
 - Retention, audit, secret management, monitoring và incident response ở mức production.
 
@@ -58,7 +58,7 @@ Hỏi đáp hoặc xuất biên bản
 1. Nội dung AI tạo ra là **đề xuất**, không tự động là biên bản chính thức.
 2. Mọi quyết định hoặc việc cần làm nên có đoạn nói gốc để người phụ trách kiểm tra.
 3. Không đưa dữ liệu họp nhạy cảm lên provider cloud nếu chưa có chính sách đồng ý và xử lý dữ liệu.
-4. Trước khi triển khai cho nhiều tổ chức, phải hoàn thiện tenant authorization và test cross-tenant.
+4. Mỗi doanh nghiệp dùng một bản cài và kho dữ liệu riêng; trước khi đưa dữ liệu thật vào, phải hoàn thiện kiểm tra quyền giữa người dùng/cuộc họp trong bản cài đó. Xem [điều kiện tự host](../07-operations/self-hosted-deployment.md).
 
 ## Đọc tiếp
 

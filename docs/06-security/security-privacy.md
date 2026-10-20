@@ -6,7 +6,7 @@
 
 | Mối đe dọa | Ảnh hưởng | Kiểm soát mong muốn | Mức hiện tại |
 | --- | --- | --- | --- |
-| Truy cập meeting cross-tenant | lộ audio và dữ liệu khách hàng | authorization theo organization trên mọi query và signed asset URL | **Planned**; meeting routes chưa có guard đầy đủ |
+| Truy cập meeting giữa người dùng không có quyền | lộ audio và dữ liệu cuộc họp | authorization theo actor/meeting trên mọi query và signed asset URL | **Planned**; meeting routes chưa có guard đầy đủ |
 | Upload media độc hại | chiếm quyền server hoặc cạn tài nguyên | giới hạn kích thước, magic bytes, FFmpeg sandbox, timeout, allowlist và virus scan | **Partial**; size/magic bytes có, sandbox/scan chưa có |
 | Prompt injection trong transcript | tool action không an toàn hoặc output bịa | transcript không có tool access, schema giới hạn, verification deterministic | **Partial / local** |
 | Source hoặc timestamp bị hallucinate | biên bản sai và quy trách nhiệm sai | validation source alias, quote threshold, hydrate timestamp từ backend | **Verified locally** |
@@ -25,7 +25,7 @@ Các role đã có trong schema, nhưng danh sách này chưa đồng nghĩa m�
 - `PARTICIPANT`: xem meeting được mời và dùng chat theo phạm vi.
 - `REVIEWER`: đọc evidence và metric mà không sửa biên bản.
 
-PostgreSQL schema có `organization_id`, membership và index theo organization. Tuy nhiên các meeting route hiện chưa gọi `get_current_user` và repository meeting đang dùng organization mặc định cấu hình local. Vì vậy tenant isolation trên meeting, asset, WebSocket, chat và export chưa được xem là hoàn tất. Trước production cần gắn actor/organization context vào mọi query và mutation, thêm test cross-tenant, bảo vệ WebSocket và kiểm soát signed URL.
+Mô hình triển khai mục tiêu là **mỗi doanh nghiệp một stack, database, storage và secret riêng**. PostgreSQL schema vẫn có `organization_id`, membership và index theo organization. Tuy nhiên các meeting route hiện chưa gọi `get_current_user` và repository meeting đang dùng organization mặc định cấu hình local. Vì vậy người dùng trong cùng một bản cài có thể chưa được cách ly theo meeting, asset, WebSocket, chat và export; tách stack theo doanh nghiệp không sửa được lỗ hổng này. Trước khi nhận dữ liệu thật cần gắn actor/organization context vào mọi query và mutation, thêm test quyền giữa người dùng và meeting, bảo vệ WebSocket và kiểm soát signed URL. Xem [điều kiện tự host](../07-operations/self-hosted-deployment.md).
 
 ## 3. Bảo vệ dữ liệu
 
@@ -34,7 +34,13 @@ PostgreSQL schema có `organization_id`, membership và index theo organization.
 - Chính sách yêu cầu redact audio, transcript text, exact quote và token trong log; logging/redaction wiring đầy đủ hiện **chưa hoàn thiện**.
 - Signed object URL mặc định hết hạn sau 15 phút trong cấu hình API.
 - Audio gốc, audio trung gian và export có object metadata; voice-sample lifecycle chưa được nối đầy đủ vào UI/pipeline.
-- Export kế thừa access policy và expiration của meeting.
+- Export API hiện chỉ kiểm tra meeting và summary tồn tại, chưa kiểm tra actor/organization hoặc yêu cầu human confirmation; route download cũng chưa có auth guard. Bảo vệ export theo quyền meeting là yêu cầu production chưa triển khai.
+
+### Phạm vi của lệnh khởi động local
+
+`docker compose up -d --build` trong [hướng dẫn bắt đầu](../00-getting-started.md) là lệnh **phát triển bằng dữ liệu thử**. `docker-compose.yml` công bố web, API, PostgreSQL, Redis và LocalStack ra các cổng host; các cổng không chỉ định địa chỉ bind cụ thể. PostgreSQL/LocalStack dùng credential thử nghiệm và JWT có secret dự phòng. Chọn ASR/Ollama local chỉ đổi nơi suy luận model, không bổ sung xác thực, mã hóa, phân quyền hay chính sách ngăn kết nối ra ngoài. `.env.example` hiện chọn Gemini, nên nếu dùng cấu hình đó, transcript được gửi tới Gemini trong bước trích xuất.
+
+Mỗi doanh nghiệp tự host cần cấu hình triển khai riêng trước khi đưa dữ liệu họp thật vào hệ thống: giới hạn cổng và egress, cấp secret riêng, bật TLS, bảo vệ storage/backup, và hoàn thiện authorization trên meeting/asset/export/WebSocket. Chưa có profile triển khai doanh nghiệp đáp ứng đủ các điều kiện này trong repo; [runbook và gate mục tiêu](../07-operations/self-hosted-deployment.md) ghi rõ phần phải xây dựng.
 
 ## 4. AI safety và provenance
 
@@ -48,7 +54,7 @@ LLM chỉ nhận context cần cho task hiện tại. Transcript text là data, 
 - SAST, secret scanning và review lockfile.
 - Rate limit cho endpoint upload, recording, chat và export.
 - Audit event đầy đủ cho thay đổi role, truy cập media, human edit, confirmation, export và deletion là planned; event hub hiện chủ yếu giữ lịch sử in-memory và pipeline event được lưu riêng bởi worker khi dùng PostgreSQL.
-- Incident runbook cho provider outage, nghi ngờ truy cập cross-tenant và retention ngoài ý muốn.
+- Incident runbook cho provider outage, nghi ngờ truy cập trái quyền giữa người dùng/cuộc họp và retention ngoài ý muốn.
 
 ## 6. Quyết định về privacy
 

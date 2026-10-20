@@ -7,7 +7,7 @@
 
 ## Tóm tắt cho người dùng
 
-Hệ thống chỉ đưa một quyết định hoặc việc cần làm vào kết quả đã xác nhận khi có thể chỉ ra câu nói gốc và thời điểm tương ứng. AI được xem là công cụ đề xuất, không phải người phê duyệt cuối cùng.
+Đường API vertical slice kiểm tra nguồn và thời điểm cho decision/action candidate do extraction tạo. Đường worker có verifier riêng nhưng còn một lỗ hổng với item chứa lẫn source hợp lệ và source không tồn tại. Action do người dùng thêm thủ công hiện không bắt buộc có source. AI được xem là công cụ đề xuất, không phải người phê duyệt cuối cùng.
 
 ## 1. Mục tiêu
 
@@ -17,7 +17,7 @@ Sinh summary, decision và action item có thể truy ngược về utterance g�
 
 - Source alias cục bộ theo meeting: `s1`, `s2`, ...
 - Pydantic schema kiểm tra hình dạng output.
-- Deterministic validation kiểm tra source ID, quote similarity và hydrate timestamp từ transcript evidence.
+- API `validate_summary_with()` kiểm tra mọi source ID, quote similarity và hydrate timestamp từ utterance trong request.
 - Worker có `GroundingVerifier` cho pipeline processing.
 - Extractor provider được đặt sau port; heuristic/Gemini-compatible path có thể chạy local, nhưng chưa có benchmark model production.
 
@@ -25,13 +25,13 @@ Sinh summary, decision và action item có thể truy ngược về utterance g�
 
 1. Transcript đã normalize được gán source alias.
 2. Extractor tạo candidate summary/decision/action.
-3. Validator kiểm tra source và exact quote.
-4. Timestamp được lấy lại từ utterance đã persist, không tin timestamp do model tạo.
-5. Candidate hợp lệ được đưa vào verified output; candidate lỗi nằm trong `rejectedItems`/verification log.
+3. API validator từ chối mọi source ID không tồn tại và quote yếu. Worker verifier hiện từ chối item chỉ có source không tồn tại, nhưng vẫn chấp nhận item có cả source hợp lệ lẫn source không tồn tại nếu quote khớp source hợp lệ.
+4. Timestamp được lấy lại từ utterance trong request API hoặc segment đã align trong worker, không tin timestamp do model tạo.
+5. Candidate được verifier chấp nhận đi vào output; item bị từ chối nằm trong `rejectedItems`. Route tạo action thủ công đi ngoài luồng này và lưu `sourceIds: []`.
 
 ## 4. Trạng thái
 
-**Mức hiện tại: Partial.** Evidence validation, timestamp hydration và contract schema đã có. Audit durable, model pinning, quality dataset và benchmark hallucination/coverage vẫn cần hoàn thiện.
+**Mức hiện tại: Partial.** Evidence validation, timestamp hydration và contract schema đã có. Cần đồng bộ worker verifier với API validator và xác định contract evidence cho action thủ công. Audit durable, model pinning, quality dataset và benchmark hallucination/coverage vẫn cần hoàn thiện.
 
 ## 5. Liên kết implementation
 

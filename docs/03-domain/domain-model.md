@@ -21,7 +21,7 @@ Tài liệu này là domain target và contract baseline. Một số rule đã �
 
 ### Meeting aggregate
 
-Meeting là process aggregate. Meeting phụ trách `anchor_datetime`, `operational_mode`, status hiện tại và `pipeline_revision`. Một state transition chỉ được chấp nhận từ state trước đó hợp lệ và được ghi vào `audit_events`.
+Meeting là process aggregate. Meeting phụ trách `anchor_datetime`, `operational_mode`, status hiện tại và `pipeline_revision`. API lifecycle có bảng chuyển trạng thái hợp lệ qua `transition()`; worker hiện cập nhật status trực tiếp và chưa ghi mọi state transition vào `audit_events`. Sơ đồ dưới đây là lifecycle mục tiêu, chưa phải một invariant được enforcement thống nhất ở mọi đường chạy.
 
 ```text
 CREATED
@@ -73,7 +73,7 @@ API chỉ nhận timestamp do model tạo như input không đáng tin cậy và
 
 | ID | Quy tắc | Cách thực thi |
 | --- | --- | --- |
-| BR-01 | Mọi decision/action item cần source ID và exact quote | Pydantic input + deterministic validator |
+| BR-01 | Candidate decision/action do extraction tạo cần source ID và exact quote; action do người dùng thêm thủ công hiện là ngoại lệ | API vertical slice kiểm tra toàn bộ source ID; worker verifier còn chấp nhận item có lẫn source hợp lệ và source không tồn tại. Route tạo action thủ công lưu `sourceIds: []` |
 | BR-02 | LLM không được sở hữu timestamp | hydrate từ utterance repository |
 | BR-03 | Thảo luận không phải decision | decision classifier + host review |
 | BR-04 | Không đoán assignee | invariant `ActionItem` và review UI |
@@ -86,11 +86,12 @@ API chỉ nhận timestamp do model tạo như input không đáng tin cậy và
 
 ## 5. Chính sách human review
 
-Host có thể sửa status/assignee của action item, thêm action thủ công và confirm/reject summary. Human review persistence/audit đầy đủ, chỉnh text và chuyển decision classification là phần mở rộng. Confirmation bị chặn khi:
+API hiện cho sửa status/assignee của action item, thêm action thủ công và confirm/reject summary; route chưa kiểm tra role `HOST`. Human review persistence/audit đầy đủ, chỉnh text và chuyển decision classification là phần mở rộng. Route confirmation hiện bị chặn khi:
 
-- an unassigned alert remains without an explicit review decision;
-- the pipeline is not in `VERIFIED_READY`;
-- the output contract version is unsupported.
+- còn `unassignedAlerts` trong summary;
+- meeting chưa ở `VERIFIED_READY` hoặc `EXPORTED`, hoặc chưa có summary.
+
+`ensure_confirmation_allowed()` có kiểm tra `VERIFIED_READY` và evidence failure nhưng route review hiện không gọi hàm này. Kiểm tra output contract version và chặn xác nhận item thiếu evidence là yêu cầu cần bổ sung, chưa phải behavior của route hiện tại.
 
 Organization/actor check là security requirement nhưng chưa được gắn vào mọi route trong baseline hiện tại.
 

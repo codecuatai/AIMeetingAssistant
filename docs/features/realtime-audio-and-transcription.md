@@ -3,7 +3,7 @@
 | Trạng thái | Implemented locally / Batch after recording |
 | --- | --- |
 | Dành cho | Product, Frontend, Backend, AI/audio |
-| Bằng chứng | Code realtime + test liên quan; chưa có latency/quality benchmark |
+| Bằng chứng | UI MediaRecorder/upload, worker batch và WebSocket backend; chưa có latency/quality benchmark |
 
 ## Tóm tắt cho người dùng
 
@@ -28,11 +28,11 @@ Thu đồng thời microphone/system audio trong browser và lưu một file ghi
 3. Khi dừng, client ghép chunk thành file WebM, tạo `Blob URL` để nghe ngay, rồi upload lên API.
 4. API dispatch chuỗi bắt buộc `process_media → process_speech`.
 5. Khi transcript/speaker alignment xong, `extract_meeting` và `index_rag` chạy độc lập bằng Celery chord.
-6. Tab `Bản ghi` hiển thị transcript trước khi các nhánh summary/RAG hoàn tất; các audio artifact của bước trước vẫn nghe được ở tab `Xử lý âm thanh`.
+6. API lưu transcript sau `process_speech`, trước khi hai nhánh summary/RAG hoàn tất. UI hiện chỉ poll trạng thái meeting trong lúc pipeline chạy và tải lại transcript, summary, asset khi meeting chuyển sang `VERIFIED_READY`, `EXPORTED` hoặc `FAILED`; vì vậy transcript mới chưa tự xuất hiện ở tab `Bản ghi` ngay sau `process_speech`.
 
 ## 4. Trạng thái
 
-**Implemented locally:** capture, upload và batch pipeline đã được nối. Realtime transcript/WebSocket transcription được giữ ở backend contract nhưng không còn được gọi từ UI để tránh tạo hai luồng xử lý cạnh tranh.
+**Implemented locally:** capture, upload và batch pipeline đã được nối. WebSocket transcription có route/backend riêng nhưng UI ghi âm hiện không gọi route này.
 
 ## 5. Liên kết implementation
 

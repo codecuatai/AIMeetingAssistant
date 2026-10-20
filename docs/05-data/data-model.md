@@ -11,6 +11,8 @@
 
 Migration ban đầu là `infra/postgres/migrations/0001_initial.sql`. Deployment production phải dùng migration runner thay vì mount SQL vào database container.
 
+Topology mục tiêu là [mỗi doanh nghiệp một bản cài và một kho dữ liệu riêng](../07-operations/self-hosted-deployment.md). Các bảng `Organization`/`Membership` là mô hình domain hiện có, không có nghĩa nhiều doanh nghiệp dùng chung PostgreSQL. Dù chỉ có một doanh nghiệp trong bản cài, API vẫn phải kiểm tra quyền của từng người dùng trên meeting và asset.
+
 ## 2. Quan hệ entity
 
 ![Sơ đồ quan hệ thực thể (ERD) và thiết kế lưu trữ đa tầng](../asset/data-model-erd.png)
@@ -34,7 +36,7 @@ Organization ──< Membership >── User
 
 ### `meetings`
 
-Lưu tenant, anchor time, mode, lifecycle status và `pipeline_revision`. Revision tăng khi pipeline được chạy lại có chủ đích với model hoặc configuration mới. Output cũ vẫn audit được thay vì bị ghi đè âm thầm.
+Lưu tenant, anchor time, mode, lifecycle status và `pipeline_revision`. Cột revision và bảng `pipeline_stage_runs` hỗ trợ phân biệt lần chạy pipeline; route hiện chưa cung cấp luồng reprocess có chủ đích với model/configuration mới. `summary_documents` hiện có một row cho mỗi meeting và dùng upsert, nên output cũ có thể bị ghi đè; version history/audit output đầy đủ là mục tiêu chưa triển khai.
 
 ### `meeting_assets`
 
@@ -42,15 +44,15 @@ Chỉ lưu object metadata: object key, content type, size, SHA-256 và retentio
 
 ### `utterances`
 
-`source_id` là duy nhất trong mỗi meeting. `start_time_seconds` và `end_time_seconds` là giá trị decimal có độ chính xác mili-giây để giữ seek contract ổn định. Retraction đánh dấu row thay vì xóa để audit trail giải thích được vì sao realtime segment biến mất.
+`source_id` là duy nhất trong mỗi meeting. `start_time_seconds` và `end_time_seconds` là giá trị decimal có độ chính xác mili-giây để giữ seek contract ổn định. Schema có cờ `is_retracted`, nhưng runtime hiện chưa có producer `transcript_retract` hoặc quy trình audit retraction đầy đủ.
 
 ### `summary_documents`
 
-Lưu contract version và JSON output đầy đủ để giữ nguyên document chính xác mà con người đã review. Decision/action row đã normalize hỗ trợ filter và kanban query. JSON và row đã normalize được ghi trong một transaction sau verification.
+Lưu contract version và JSON output hiện tại. API PostgreSQL repository lưu JSON cùng decision/action row đã normalize trong một transaction. Worker batch hiện upsert JSON summary nhưng chưa ghi decision/action row đã normalize. Việc giữ lịch sử document đã review qua nhiều lần chạy và đồng bộ mọi write path còn cần triển khai.
 
 ### `evidence_links`
 
-Cung cấp liên kết many-to-one tường minh từ summary, decision, action hoặc chat message tới source alias. Không bao giờ tin source link chỉ vì nó tồn tại; verifier lưu score và publication gate yêu cầu source utterance vẫn hợp lệ.
+Table đã có trong migration để lưu liên kết từ summary, decision, action hoặc chat message tới source alias, nhưng API/worker hiện chưa ghi row vào `evidence_links`. Source ID, quote, score và timestamp hiện được giữ trong JSON output. Publication gate thống nhất giữa API và worker vẫn cần hoàn thiện.
 
 ### `transcript_chunks`
 
@@ -66,7 +68,7 @@ Chunking hiện giới hạn theo meeting và worker có hashing embedding/pgvec
 
 ## 5. Retention và xóa dữ liệu
 
-Khuyến nghị mặc định (cần organization phê duyệt): media gốc 30 ngày, audio đã normalize 30 ngày, voice sample tới khi xóa meeting hoặc 7 ngày sau confirmation, peak và export 90 ngày, transcript và biên bản 1 năm. Legal hold được ưu tiên hơn expiry. Deletion job xóa S3 object trước, sau đó xóa relational reference và phát deletion audit record không nhạy cảm.
+Khuyến nghị mặc định (cần organization phê duyệt): media gốc 30 ngày, audio đã normalize 30 ngày, voice sample tới khi xóa meeting hoặc 7 ngày sau confirmation, peak và export 90 ngày, transcript và biên bản 1 năm. Legal hold được ưu tiên hơn expiry. Retention executor/deletion job chưa triển khai; luồng mục tiêu là xóa S3 object trước, sau đó xóa relational reference và phát deletion audit record không nhạy cảm.
 
 ## 6. Ranh giới transaction
 

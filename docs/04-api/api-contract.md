@@ -42,14 +42,15 @@ Token dùng HS256, issuer cấu hình qua `JWT_ISSUER`, secret qua `JWT_SECRET`,
 | POST | `/api/v1/meetings/{meetingId}/assets` | Upload trực tiếp | kiểm tra filename, size, magic bytes |
 | POST | `/api/v1/meetings/{meetingId}/upload-session` | Tạo signed PUT URL | tạo asset placeholder |
 | POST | `/api/v1/meetings/{meetingId}/upload-complete` | Ghi SHA-256 sau upload | chưa tự dispatch pipeline |
-| POST | `/api/v1/meetings/{meetingId}/review` | `CONFIRM` hoặc `REJECT` summary | không confirm khi còn unassigned alert |
+| POST | `/api/v1/meetings/{meetingId}/review` | `CONFIRM` hoặc `REJECT` summary | yêu cầu summary và trạng thái `VERIFIED_READY`/`EXPORTED`; không confirm khi còn unassigned alert; chưa kiểm tra actor hoặc contract version |
 | POST | `/api/v1/meetings/{meetingId}/confirm` | Alias của review confirm | local MVP |
 | PATCH | `/api/v1/meetings/{meetingId}/actions/{taskId}` | Sửa status/assignee | có alias `action-items` |
-| POST | `/api/v1/meetings/{meetingId}/actions` | Tạo task thủ công | có alias `action-items` |
+| POST | `/api/v1/meetings/{meetingId}/actions` | Tạo task thủ công | có alias `action-items`; item hiện được lưu với `sourceIds: []` |
 | POST | `/api/v1/meetings/{meetingId}/chat` | Trả lời citation-based | lexical ranking, không phải LLM RAG đầy đủ |
 | GET | `/api/v1/meetings/{meetingId}/chat/stream` | SSE NoteChat | phát `message.start`, `message.delta`, `citation`, `message.done` |
-| POST | `/api/v1/meetings/{meetingId}/export` | Export `markdown` hoặc `json` | cũng chấp nhận alias `/exports` |
+| POST | `/api/v1/meetings/{meetingId}/export` | Export `markdown` hoặc `json` | cũng chấp nhận alias `/exports`; chỉ yêu cầu summary tồn tại, chưa bắt human confirm/auth |
 | GET | `/api/v1/meetings/{meetingId}/exports/{exportId}` | Đọc export asset/signed URL | local MVP |
+| GET | `/api/v1/meetings/{meetingId}/exports/{exportId}/download` | Tải nội dung export | chưa có auth guard |
 | GET | `/api/v1/meetings/{meetingId}/events` | Replay tối đa 100 event gần nhất | query `after_event_id` |
 
 ## 4. Local vertical slice
@@ -62,7 +63,7 @@ POST /api/v1/meetings/{meetingId}/process
 GET  /api/v1/meetings/{meetingId}/summary
 ```
 
-`process` nhận utterance đã normalize và decision/action candidate. `validate_summary_with()` kiểm tra source ID, quote similarity và hydrate timestamp từ evidence; candidate không hợp lệ được trả trong `rejectedItems`. Đây là domain/evidence slice deterministic, không chứng minh model ASR/LLM production.
+`process` nhận utterance đã normalize và decision/action candidate. `validate_summary_with()` kiểm tra mọi source ID, quote similarity và hydrate timestamp từ evidence trong request; candidate không hợp lệ được trả trong `rejectedItems`. Worker batch dùng `GroundingVerifier` riêng, hiện vẫn có thể chấp nhận item chứa cả source hợp lệ lẫn source không tồn tại. Đây là domain/evidence slice deterministic, không chứng minh model ASR/LLM production.
 
 ## 5. Output evidence
 
@@ -82,7 +83,7 @@ Meeting output dùng `packages/contracts/json/meeting-output.schema.json`. Decis
 
 Endpoint: `/api/v1/meetings/{meetingId}/stream`.
 
-Client gửi metadata JSON rồi gửi binary WebM từ `MediaRecorder`:
+Client nào sử dụng endpoint này sẽ gửi metadata JSON rồi gửi binary WebM từ `MediaRecorder`. UI ghi âm hiện tại không gọi endpoint này; UI upload file khi dừng và dispatch pipeline batch:
 
 ```json
 { "type": "audio.chunk", "sequence": 1, "durationSeconds": 3.0 }

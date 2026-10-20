@@ -7,7 +7,7 @@
 
 ## Tóm tắt cho người dùng
 
-Đây là bước người phụ trách kiểm tra nội dung AI đề xuất, sửa hoặc xác nhận trước khi chia sẻ cho nhóm. Bản xuất ra chỉ có giá trị nghiệp vụ khi người có quyền đã review và chính sách truy cập dữ liệu đã được áp dụng.
+Đây là bước người phụ trách kiểm tra nội dung AI đề xuất, sửa hoặc xác nhận trước khi chia sẻ cho nhóm. API local hiện cho export khi có summary, kể cả khi chưa human confirm, và chưa kiểm tra quyền actor/organization. Cần hoàn thiện review gate và access policy trước khi dùng bản xuất làm hồ sơ chính thức.
 
 ## 1. Mục tiêu
 
@@ -16,13 +16,13 @@ Cho phép người dùng kiểm tra candidate, xác nhận/chỉnh sửa action 
 ## 2. Kỹ thuật và công nghệ hiện tại
 
 - Frontend workspace hiển thị summary, transcript, task và evidence navigation.
-- API review policy xử lý action/confirmation state.
-- Export renderer phía worker hỗ trợ Markdown, JSON và PDF path.
-- Evidence link giữ source ID, quote và timestamp để reviewer kiểm tra lại audio/transcript.
+- API route cho sửa status/assignee, thêm action thủ công, confirm/reject summary; chưa cho sửa decision qua route public.
+- API export hỗ trợ Markdown/JSON. Worker có renderer Markdown/JSON/PDF nhưng PDF chưa được public API route hỗ trợ.
+- JSON output giữ source ID, quote và timestamp cho claim do AI tạo để reviewer kiểm tra lại audio/transcript; table `evidence_links` hiện chưa được ghi.
 
 ## 3. Trạng thái
 
-**Partial:** review domain policy, evidence navigation cơ bản và worker export đã có. Quyền reviewer theo organization, audit log đầy đủ, optimistic concurrency và toàn bộ export format trong API public chưa hoàn thiện.
+**Partial:** review route, evidence navigation cơ bản và worker export đã có. Action thủ công hiện không có source ID; confirm route chỉ chặn `unassignedAlerts` và thiếu summary/trạng thái phù hợp. Quyền reviewer theo organization, evidence gate cho action thủ công, audit log đầy đủ, optimistic concurrency và PDF trong API public chưa hoàn thiện.
 
 ## 4. Liên kết implementation
 
@@ -34,4 +34,4 @@ Cho phép người dùng kiểm tra candidate, xác nhận/chỉnh sửa action 
 
 ## 5. Acceptance cần theo dõi
 
-Reviewer phải thấy source của từng claim, không thể xác nhận item thiếu evidence, thao tác lặp phải idempotent và export phải giữ nguyên source alias/timestamp sau khi render.
+Mục tiêu nghiệm thu: reviewer thấy source của từng claim do AI tạo, action thủ công có provenance rõ ràng, không thể xác nhận item thiếu evidence, thao tác lặp idempotent và export giữ nguyên source alias/timestamp. Đây chưa phải toàn bộ behavior đã được route hiện tại đảm bảo.
