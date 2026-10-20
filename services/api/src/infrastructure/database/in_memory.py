@@ -54,6 +54,9 @@ class InMemoryMeetingRepository:
         record = self._records.get(meeting_id)
         return list(record.assets) if record else []
 
+    def stage_runs(self, meeting_id: str, revision: int) -> List[dict[str, object]]:
+        return []
+
     def update_asset_sha256(self, meeting_id: str, asset_id: str, sha256: str) -> dict[str, object] | None:
         asset = self.get_asset(meeting_id, asset_id)
         if asset is not None:

@@ -53,13 +53,14 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
   const processingSteps = isVideo
     ? [commonAudioSteps[0], videoExtractionStep, ...commonAudioSteps.slice(1)]
     : commonAudioSteps;
-  const ready = fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
-  const failed = fixture.status === "FAILED";
+  const hasOriginalAudio = assetByKind.has("ORIGINAL_MEDIA");
+  const ready = assetByKind.has("NORMALIZED_AUDIO") || fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
+  const failed = fixture.pipelineStages?.some((stage) =>
+    stage.status === "FAILED" && (stage.stage === "MEDIA_INGESTION" || stage.stage.startsWith("AUDIO_PREPROCESSING"))) ?? false;
   const missingOriginal = ready && !assetByKind.has("ORIGINAL_MEDIA");
-  const audioReady = assetByKind.has("NORMALIZED_AUDIO");
-  const transcriptReady = fixture.transcript.length > 0;
+  const waitingForAudio = !hasOriginalAudio && !failed && !missingOriginal;
   const completedSteps = processingSteps.filter((step) => assetByKind.has(step.assetKind)).length;
-  const activeStepIndex = processingSteps.findIndex((step) => !assetByKind.has(step.assetKind));
+  const activeStepIndex = hasOriginalAudio ? processingSteps.findIndex((step) => !assetByKind.has(step.assetKind)) : -1;
   const hasStageAudio = processingSteps.some((step) => step.assetKind !== "ORIGINAL_MEDIA" && assetByKind.get(step.assetKind)?.downloadUrl);
 
   return (
@@ -73,52 +74,29 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
             : "Nghe lại kết quả từ audio đầu vào sau từng bước làm sạch trước khi chuyển thành văn bản."}</p>
         </div>
         <span className="ready-label">
-          <i /> Đã hoàn tất {completedSteps}/{processingSteps.length} bước
+          <i /> {waitingForAudio ? "Chưa bắt đầu" : `Đã hoàn tất ${completedSteps}/${processingSteps.length} bước`}
         </span>
       </div>
 
-      <div className="processing-banner">
-          <span className={`processing-banner-icon ${failed || missingOriginal ? "failed" : ""}`}>
-          {failed || missingOriginal ? <AlertTriangle size={14} /> : ready ? <Check size={14} /> : <Loader2 size={14} className="animate-spin" />}
-        </span>
-        <div>
-          <strong>
-            {failed
-              ? "Xử lý pipeline gặp lỗi"
-              : missingOriginal
-                ? "Thiếu tệp audio gốc"
-              : !audioReady
-                ? "Worker đang xử lý âm thanh"
-                : !transcriptReady
-                  ? "Audio đã lưu · đang tạo bản ghi"
-                  : !ready
-                    ? "Bản ghi đã lưu · các nhánh AI đang xử lý"
-                    : "Các bản audio trung gian đã được lưu"}
-          </strong>
-          <p>
-            {failed
-              ? "Hãy kiểm tra lại tệp ghi âm hoặc thử xử lý lại cuộc họp."
-              : missingOriginal
-                ? "Cuộc họp đã hoàn tất nhưng kho lưu trữ không còn tệp audio gốc để phát hoặc đối chiếu."
-              : !audioReady
-              ? "Các bước xử lý audio chạy lần lượt. Bản audio của bước trước vẫn có thể nghe khi bước sau đang chạy."
-              : !transcriptReady
-              ? "Bước xử lý âm thanh đã tạo bản audio trung gian; worker đang chuyển bản audio cuối sang văn bản."
-              : ready
-              ? `Bạn có thể nghe từng kết quả ${isVideo ? "từ bước tách audio đến audio cuối cùng" : "từ audio gốc đến audio cuối cùng"}.`
-              : "Transcript đã có. Tóm tắt, việc cần làm, quyết định và hỏi đáp đang chạy độc lập."}
-          </p>
+      {missingOriginal && (
+        <div className="processing-banner is-error" role="alert">
+          <span className="processing-banner-icon failed"><AlertTriangle size={14} /></span>
+          <div>
+            <strong>Thiếu tệp audio gốc</strong>
+            <p>Cuộc họp đã hoàn tất nhưng kho lưu trữ không còn tệp audio gốc để phát hoặc đối chiếu.</p>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="processing-layout">
         <div className="processing-timeline">
           {processingSteps.map((step, index) => {
             const asset = assetByKind.get(step.assetKind);
             const isComplete = Boolean(asset);
-            const isActive = !isComplete && index === activeStepIndex && !failed && !missingOriginal && !ready;
+            const isActive = hasOriginalAudio && !isComplete && index === activeStepIndex && !failed && !missingOriginal && !ready;
+            const isFailed = failed && !isComplete && index === activeStepIndex;
             return (
-            <article className={`processing-step ${isComplete ? "is-complete" : isActive ? "is-active" : ""}`} key={step.number}>
+            <article className={`processing-step ${isComplete ? "is-complete" : isFailed ? "is-failed" : isActive ? "is-active" : ""}`} key={step.assetKind}>
               <div className="processing-step-marker">
                 <span>
                   {isComplete ? (
@@ -132,9 +110,9 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
               <div className="processing-step-content">
                 <div className="processing-step-heading">
                   <h3>{step.title}</h3>
-                  <span className={`processing-result ${isActive ? "is-active" : !isComplete ? "is-pending" : ""}`}>
+                  <span className={`processing-result ${isFailed ? "is-failed" : isActive ? "is-active" : !isComplete ? "is-pending" : ""}`}>
                     {isComplete && <CheckCircle2 size={11} style={{ marginRight: "3px", display: "inline" }} />}
-                    {isComplete ? "Đã xong" : missingOriginal ? "Không có dữ liệu" : isActive ? "Đang xử lý" : "Chờ xử lý"}
+                    {isComplete ? "Đã xong" : missingOriginal ? "Không có dữ liệu" : isFailed ? "Gặp lỗi" : isActive ? "Đang xử lý" : "Chờ xử lý"}
                   </span>
                 </div>
                 <p>{step.description}</p>
@@ -147,6 +125,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
                 {!asset && isActive && (
                   <span className="processing-audio-pending"><Loader2 size={12} className="animate-spin" /> Đang tạo bản audio trung gian...</span>
                 )}
+                {isFailed && <span className="processing-audio-pending is-failed" role="alert"><AlertTriangle size={12} /> Không tạo được audio ở bước này.</span>}
               </div>
             </article>
             );
@@ -181,14 +160,18 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
               <dt style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                 <CheckCircle2 size={12} /> Trạng thái
               </dt>
-              <dd style={{ color: ready ? "var(--success)" : "var(--muted)" }}>
-                {missingOriginal ? "Thiếu audio gốc" : ready ? "Sẵn sàng sử dụng" : "Đang xử lý"}
+              <dd style={{ color: failed ? "var(--danger)" : ready ? "var(--success)" : "var(--muted)" }}>
+                {missingOriginal ? "Thiếu audio gốc" : failed ? "Gặp lỗi khi xử lý âm thanh" : !hasOriginalAudio ? "Chờ audio đầu vào" : ready ? "Sẵn sàng sử dụng" : "Đang xử lý"}
               </dd>
             </div>
           </dl>
           <div className="processing-audio-note">
             <Play size={13} />
-            {hasStageAudio ? "Mỗi bước đã có một file audio riêng để so sánh." : "Audio từng bước sẽ xuất hiện khi worker xử lý xong."}
+            {!hasOriginalAudio
+              ? "Audio từng bước sẽ xuất hiện sau khi bạn ghi âm hoặc tải tệp lên."
+              : hasStageAudio
+                ? "Mỗi bước đã có một file audio riêng để so sánh."
+                : "Audio từng bước sẽ xuất hiện khi worker xử lý xong."}
           </div>
         </aside>
       </div>

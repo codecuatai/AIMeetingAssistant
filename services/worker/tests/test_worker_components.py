@@ -74,6 +74,12 @@ def test_cloud_provider_factories_support_groq_and_gemini() -> None:
     assert isinstance(llm, OpenAICompatibleStructuredLlm)
 
 
+def test_meeting_model_setting_overrides_system_llm_model(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("MEETING_LLM_MODEL", "gemini-3.5-flash-lite")
+    assert LlmSettings().model == "gemini-3.5-flash-lite"
+
+
 def test_local_asr_factory_is_lazy_and_model_swappable() -> None:
     provider = build_asr_provider(
         WorkerSettings(
@@ -182,7 +188,8 @@ class _FakeMeetingStore:
         self.chunks = chunks
 
 
-def test_pipeline_runner_executes_all_stages_with_offline_adapters() -> None:
+def test_pipeline_runner_executes_all_stages_with_offline_adapters(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "heuristic")
     meeting_id = str(uuid4())
     original_key = f"meetings/{meeting_id}/original/audio.wav"
     store = MemoryObjectStore()

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ActionItem } from "@ai-meeting/contracts";
 import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 import { api } from "../../features/meetings/api";
@@ -22,24 +22,96 @@ import {
   Scale,
   MessageCircle,
   Mic,
+  FileAudio,
+  FileVideo,
+  CheckCircle2,
+  Loader2,
+  AlertCircle,
+  Clock3,
+  Play,
+  Pause,
+  ArrowRight,
 } from "lucide-react";
 
-const tabItems: Array<{ key: MeetingTab; label: string; icon: ReactNode }> = [
-  { key: "recording", label: "Ghi âm", icon: <Mic size={16} /> },
-  { key: "audio", label: "Xử lý âm thanh", icon: <AudioLines size={16} /> },
-  { key: "transcript", label: "Bản ghi", icon: <FileText size={16} /> },
-  { key: "summary", label: "Tóm tắt", icon: <Sparkles size={16} /> },
-  { key: "actions", label: "Việc cần làm", icon: <CheckSquare size={16} /> },
-  { key: "decisions", label: "Quyết định", icon: <Scale size={16} /> },
-  { key: "chat", label: "Hỏi đáp", icon: <MessageCircle size={16} /> },
+const tabItems: Array<{ key: MeetingTab; label: string; description: string; icon: ReactNode }> = [
+  { key: "recording", label: "Ghi âm", description: "Lưu tệp ghi âm hoặc video gốc để nghe lại và xử lý.", icon: <Mic size={16} /> },
+  { key: "audio", label: "Xử lý âm thanh", description: "Tách tiếng từ video, giảm vọng, khử nhiễu và chuẩn hóa âm thanh.", icon: <AudioLines size={16} /> },
+  { key: "transcript", label: "ASR / Bản ghi", description: "ASR chuyển giọng nói thành chữ, sau đó xác định người nói.", icon: <FileText size={16} /> },
+  { key: "summary", label: "AI tóm tắt", description: "AI đọc bản ghi và tạo phần tóm tắt cuộc họp.", icon: <Sparkles size={16} /> },
+  { key: "actions", label: "Việc cần làm", description: "Lấy các công việc và người phụ trách từ cùng lượt phân tích AI với tóm tắt.", icon: <CheckSquare size={16} /> },
+  { key: "decisions", label: "Quyết định", description: "Lấy các quyết định từ cùng lượt phân tích AI với tóm tắt.", icon: <Scale size={16} /> },
+  { key: "chat", label: "Hỏi đáp", description: "Lập chỉ mục bản ghi để tìm đoạn liên quan khi đặt câu hỏi.", icon: <MessageCircle size={16} /> },
 ];
 
 const validTabs = new Set<MeetingTab>(tabItems.map((item) => item.key));
+
+type TabProgress = "complete" | "processing" | "failed" | "pending";
+
+function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress> {
+  const status = fixture.status;
+  const stage = (name: string) => fixture.pipelineStages?.find((item) => item.stage === name)?.status;
+  const hasOriginal = fixture.assets?.some((asset) => asset.kind === "ORIGINAL_MEDIA") ?? false;
+  const audioRun = stage("AUDIO_PREPROCESSING_ARTIFACTS") ?? stage("AUDIO_PREPROCESSING");
+  const speechRun = stage("SPEECH_TO_TEXT");
+  const speakerRun = stage("SPEAKER_DIARIZATION");
+  const intelligenceRun = stage("INTELLIGENCE");
+  const ragRun = stage("RAG_INDEXING");
+  const finished = ["VERIFIED_READY", "EXPORTED"].includes(status);
+  const hasNormalized = fixture.assets?.some((asset) => asset.kind === "NORMALIZED_AUDIO") ?? false;
+  const recording: TabProgress = hasOriginal ? "complete" : status === "FAILED" ? "failed" :
+    ["RECORDING", "UPLOADING"].includes(status) ? "processing" : "pending";
+  const audio: TabProgress = stage("MEDIA_INGESTION") === "FAILED" || audioRun === "FAILED" ? "failed" :
+    audioRun === "RUNNING" ? "processing" :
+    audioRun === "COMPLETED" || hasNormalized ? "complete" :
+    hasOriginal && status === "UPLOADING" ? "processing" : "pending";
+  const transcript: TabProgress = speechRun === "FAILED" || speakerRun === "FAILED" ? "failed" :
+    speakerRun === "COMPLETED" || (finished && !speechRun) ? "complete" :
+    speechRun === "RUNNING" || speakerRun === "RUNNING" ||
+    ["PROCESSING_SPEECH", "ALIGNING_SPEAKERS"].includes(status) ? "processing" : "pending";
+  const summary: TabProgress = intelligenceRun === "FAILED" ? "failed" :
+    intelligenceRun === "COMPLETED" || (finished && !intelligenceRun) ? "complete" :
+    intelligenceRun === "RUNNING" || status === "EXTRACTING_LLM" ? "processing" : "pending";
+  const extracted: TabProgress = summary === "complete" ? "complete" : "pending";
+  const chat: TabProgress = ragRun === "FAILED" ? "failed" :
+    ragRun === "COMPLETED" || (finished && !ragRun) ? "complete" :
+    ragRun === "RUNNING" ? "processing" : "pending";
+  return { recording, audio, transcript, summary, actions: extracted, decisions: extracted, chat };
+}
+
+const progressLabels: Record<TabProgress, string> = {
+  complete: "Đã xong", processing: "Đang xử lý", failed: "Gặp lỗi", pending: "Chờ xử lý",
+};
+
+function stageDetail(tab: MeetingTab, fixture: MeetingFixture): string | null {
+  const failed = (stage: string) => fixture.pipelineStages?.some((item) => item.stage === stage && item.status === "FAILED");
+  if (tab === "recording" && fixture.status === "FAILED" && !fixture.assets?.some((asset) => asset.kind === "ORIGINAL_MEDIA")) return "Chưa lưu được tệp nguồn để bắt đầu xử lý.";
+  if (tab === "audio" && failed("MEDIA_INGESTION")) return "Đã lưu tệp gốc nhưng không đọc được định dạng âm thanh để xử lý.";
+  if (tab === "audio" && (failed("AUDIO_PREPROCESSING") || failed("AUDIO_PREPROCESSING_ARTIFACTS"))) return "Không thể hoàn tất bước làm sạch âm thanh. Mở tab để xem bước audio còn thiếu.";
+  if (tab === "transcript" && failed("SPEECH_TO_TEXT")) return "ASR không chuyển được âm thanh thành văn bản.";
+  if (tab === "transcript" && failed("SPEAKER_DIARIZATION")) return "Đã nhận dạng lời nói nhưng không hoàn tất bước xác định người nói.";
+  if (tab === "summary" && failed("INTELLIGENCE")) return "AI chưa tạo được tóm tắt; việc cần làm và quyết định đang chờ cùng lượt phân tích này.";
+  if ((tab === "actions" || tab === "decisions") && failed("INTELLIGENCE")) return "Đang chờ lượt phân tích AI tạo tóm tắt, việc cần làm và quyết định.";
+  if (tab === "chat" && failed("RAG_INDEXING")) return "Không lập được chỉ mục bản ghi cho tính năng hỏi đáp.";
+  return null;
+}
 
 function tabFromHash(defaultTab: MeetingTab): MeetingTab {
   if (typeof window === "undefined") return defaultTab;
   const value = window.location.hash.replace(/^#/, "") as MeetingTab;
   return validTabs.has(value) ? value : defaultTab;
+}
+
+function formatMediaSize(bytes?: number): string | null {
+  if (bytes === undefined || !Number.isFinite(bytes)) return null;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatMediaDuration(seconds: number): string | null {
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const minutes = Math.floor(seconds / 60);
+  const remaining = Math.floor(seconds % 60).toString().padStart(2, "0");
+  return `${minutes}:${remaining}`;
 }
 
 function keepStableAssetUrls(previous: MeetingFixture, next: MeetingFixture): MeetingFixture {
@@ -100,7 +172,6 @@ export function MeetingWorkspace({
       setMediaDuration(fixture.transcript.at(-1)?.endTime ?? 0);
       setActiveTab(tabFromHash("recording"));
     }
-    if (fixture.audioUrl) setLocalAudioUrl(undefined);
     meetingIdRef.current = fixture.id;
   }, [fixture]);
 
@@ -109,6 +180,13 @@ export function MeetingWorkspace({
   const duration = mediaDuration || transcript.at(-1)?.endTime || 0;
   const audioUrl = localAudioUrl ?? currentFixture.audioUrl;
   const speakerCount = new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])).size;
+  const uploadedMedia = [...(currentFixture.assets ?? [])].reverse().find((asset) => asset.kind === "ORIGINAL_MEDIA");
+  const isUploadedMeeting = currentFixture.operationalMode !== "REALTIME_STREAMING";
+  const mediaTypeLabel = currentFixture.mediaKind === "VIDEO" ? "Video" : "Âm thanh";
+  const mediaDetails = [mediaTypeLabel, formatMediaSize(uploadedMedia?.byteSize), formatMediaDuration(duration)].filter(Boolean);
+  const tabProgress = getTabProgress(currentFixture);
+  const activeTabItem = tabItems.find((tab) => tab.key === activeTab)!;
+  const activeTabDetail = stageDetail(activeTab, currentFixture);
 
   useEffect(() => {
     const handleHashChange = () => setActiveTab(tabFromHash("recording"));
@@ -116,7 +194,7 @@ export function MeetingWorkspace({
     return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
 
-  function seekTo(sourceId: string) {
+  const seekTo = useCallback((sourceId: string) => {
     const source = transcript.find((row) => row.sourceId === sourceId);
     if (!source) return;
     setActiveSource(sourceId);
@@ -125,7 +203,7 @@ export function MeetingWorkspace({
       if (activeTab !== "recording") changeTab("recording");
       setIsPlaying(true);
     }
-  }
+  }, [activeTab, audioUrl, transcript]);
 
   function changeTab(tab: MeetingTab) {
     setActiveTab(tab);
@@ -218,19 +296,33 @@ export function MeetingWorkspace({
         <nav className="meeting-tabs" aria-label="Nội dung cuộc họp" role="tablist">
           {tabItems.map((tab) => (
             <button
-              className={`meeting-tab ${activeTab === tab.key ? "active" : ""}`}
+              className={`meeting-tab ${activeTab === tab.key ? "active" : ""} ${tabProgress[tab.key] === "failed" ? "is-failed" : ""}`}
               key={tab.key}
               onClick={() => changeTab(tab.key)}
               role="tab"
               aria-selected={activeTab === tab.key}
+              aria-label={`${tab.key === "recording" && isUploadedMeeting ? "Tệp tải lên" : tab.label}: ${tabProgress[tab.key] === "complete" ? "đã xong" : tabProgress[tab.key] === "processing" ? "đang xử lý" : tabProgress[tab.key] === "failed" ? "gặp lỗi" : "chờ xử lý"}`}
+              title={`${tab.description} ${progressLabels[tabProgress[tab.key]]}.`}
               type="button"
             >
-              <span>{tab.icon}</span>
-              {tab.label}
+              <span>{tab.key === "recording" && isUploadedMeeting ? (currentFixture.mediaKind === "VIDEO" ? <FileVideo size={16} /> : <FileAudio size={16} />) : tab.icon}</span>
+              {tab.key === "recording" && isUploadedMeeting ? "Tệp tải lên" : tab.label}
               {tab.key === "actions" && <em>{output.actionItems.length}</em>}
+              {tabProgress[tab.key] !== "pending" && (
+                <span className={`meeting-tab-progress is-${tabProgress[tab.key]}`} aria-hidden="true">
+                  {tabProgress[tab.key] === "complete" ? <CheckCircle2 size={15} /> :
+                    tabProgress[tab.key] === "processing" ? <Loader2 size={15} className="animate-spin" /> :
+                    <AlertCircle size={15} />}
+                </span>
+              )}
             </button>
           ))}
         </nav>
+
+        <div className={`meeting-stage-detail ${tabProgress[activeTab] === "failed" ? "is-failed" : ""}`} role="status">
+          <strong>{activeTab === "recording" && isUploadedMeeting ? "Tệp tải lên" : activeTabItem.label} · {progressLabels[tabProgress[activeTab]]}</strong>
+          <span>{activeTabDetail ?? activeTabItem.description}</span>
+        </div>
 
         <main className="meeting-content panel-surface">
           {activeTab === "recording" && (
@@ -239,15 +331,41 @@ export function MeetingWorkspace({
                 meetingId={currentFixture.id}
                 meetingStatus={currentFixture.status}
                 onRefresh={onRefresh}
-                onAudioReady={(file) => setLocalAudioUrl(URL.createObjectURL(file))}
+                onAudioReady={(file, recordedDuration) => {
+                  setLocalAudioUrl(URL.createObjectURL(file));
+                  if (recordedDuration > 0) setMediaDuration(recordedDuration);
+                }}
               />
             ) : (
-              <section className="tab-view recording-empty-state">
-                <div className="content-heading">
-                  <div>
-                    <span className="eyebrow">Ghi âm cuộc họp</span>
-                    <h2>Cuộc họp này dùng tệp đã tải lên</h2>
-                    <p>Không có thao tác ghi âm trực tiếp cho cuộc họp được tạo từ tệp media.</p>
+              <section className="tab-view recording-upload-view" aria-label="Tệp cuộc họp đã tải lên">
+                <div className="uploaded-media-card">
+                  <div className="uploaded-media-icon" aria-hidden="true">
+                    {currentFixture.mediaKind === "VIDEO" ? <FileVideo size={30} /> : <FileAudio size={30} />}
+                  </div>
+                  <div className="uploaded-media-content">
+                    <div className="uploaded-media-topline">
+                      <span className="eyebrow">Nguồn cuộc họp</span>
+                      <span className={`uploaded-media-status ${uploadedMedia ? "is-ready" : ""}`}>
+                        {uploadedMedia ? <CheckCircle2 size={14} /> : <Clock3 size={14} />}
+                        {uploadedMedia ? "Đã tải lên" : "Đang chờ tệp"}
+                      </span>
+                    </div>
+                    <h2>{uploadedMedia ? "Tệp cuộc họp đã sẵn sàng" : "Chưa có tệp cuộc họp"}</h2>
+                    <p>{uploadedMedia
+                      ? "Nghe lại tệp gốc hoặc theo dõi quá trình tạo bản ghi và biên bản."
+                      : "Tệp cuộc họp chưa xuất hiện trong kho lưu trữ. Hãy tải lại trang sau khi quá trình tải lên hoàn tất."}</p>
+                    {uploadedMedia && <div className="uploaded-media-details" aria-label="Thông tin tệp">
+                      {mediaDetails.map((detail) => <span key={detail}>{detail}</span>)}
+                    </div>}
+                    <div className="uploaded-media-actions">
+                      <button className="button button-primary" type="button" onClick={() => setIsPlaying((playing) => !playing)} disabled={!audioUrl}>
+                        {isPlaying ? <Pause size={15} /> : <Play size={15} />}
+                        {isPlaying ? "Tạm dừng" : "Nghe tệp gốc"}
+                      </button>
+                      <button className="button button-ghost" type="button" onClick={() => changeTab(transcript.length > 0 ? "transcript" : "audio")}>
+                        {transcript.length > 0 ? "Xem bản ghi" : "Xem tiến trình xử lý"} <ArrowRight size={15} />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -257,11 +375,11 @@ export function MeetingWorkspace({
           {activeTab === "audio" && <AudioProcessingPanel fixture={currentFixture} duration={duration} />}
 
           {activeTab === "transcript" && (
-            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} status={currentFixture.status} />
+            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} progress={tabProgress.transcript} pipelineStages={currentFixture.pipelineStages} />
           )}
 
           {activeTab === "summary" && (
-            <SummaryView output={output} onSeekTo={seekTo} />
+            <SummaryView output={output} onSeekTo={seekTo} failed={tabProgress.summary === "failed"} />
           )}
 
           {activeTab === "actions" && (

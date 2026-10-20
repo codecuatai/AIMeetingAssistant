@@ -118,6 +118,10 @@ class MeetingApplicationService:
         await self.get(meeting_id)
         return await self._call(self.repository.assets, meeting_id)
 
+    async def stage_runs(self, meeting_id: str) -> List[dict[str, object]]:
+        record = await self.get(meeting_id)
+        return await self._call(self.repository.stage_runs, meeting_id, record.pipeline_revision)
+
     async def update_asset_sha256(self, meeting_id: str, asset_id: str, sha256: str) -> dict[str, object] | None:
         await self.get(meeting_id)
         return await self._call(self.repository.update_asset_sha256, meeting_id, asset_id, sha256)

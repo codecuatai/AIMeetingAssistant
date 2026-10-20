@@ -1,5 +1,5 @@
 import type { MeetingOutput, MeetingStatus } from "@ai-meeting/contracts";
-import { createConfiguredApiClient, type ApiAsset, type ApiMeeting, type ApiUtterance } from "../../lib/api-client";
+import { createConfiguredApiClient, type ApiAsset, type ApiMeeting, type ApiPipelineStage, type ApiUtterance } from "../../lib/api-client";
 import type { MeetingFixture, TranscriptUtterance } from "./model";
 
 export const api = createConfiguredApiClient();
@@ -32,6 +32,7 @@ export function toMeetingFixture(
   transcript: ApiUtterance[] = [],
   summary?: Record<string, unknown>,
   assets: ApiAsset[] = [],
+  pipelineStages: ApiPipelineStage[] = [],
 ): MeetingFixture {
   const output = (summary ?? emptyMeetingOutput(meeting)) as MeetingOutput;
   // The API returns assets in creation order. A meeting can be re-recorded,
@@ -47,6 +48,7 @@ export function toMeetingFixture(
     operationalMode: meeting.operationalMode,
     status: meeting.status as MeetingStatus,
     pipelineRevision: meeting.pipelineRevision,
+    pipelineStages,
     transcript: mapTranscript(transcript),
     output,
     mediaKind,
@@ -64,14 +66,16 @@ export function toMeetingFixture(
 
 export async function loadMeeting(meetingId: string): Promise<MeetingFixture> {
   const meeting = await api.getMeeting(meetingId);
-  const [transcriptResponse, assets] = await Promise.all([
+  const [transcriptResponse, assets, pipelineStages] = await Promise.all([
     api.getTranscript(meetingId).catch(() => ({ meetingId, utterances: [] })),
     api.listAssets(meetingId).catch(() => []),
+    api.listPipelineStages(meetingId).catch(() => []),
   ]);
   // Extraction and RAG are independent after transcript completion. Expose
   // summary data as soon as extraction persists it, even while RAG indexes.
-  const summary = ["EXTRACTING_LLM", "VERIFIED_READY", "EXPORTED"].includes(meeting.status)
+  const summary = ["EXTRACTING_LLM", "VERIFIED_READY", "EXPORTED"].includes(meeting.status) ||
+    pipelineStages.some((stage) => stage.stage === "INTELLIGENCE" && stage.status === "COMPLETED")
     ? await api.getSummary(meetingId).catch(() => undefined)
     : undefined;
-  return toMeetingFixture(meeting, transcriptResponse.utterances, summary, assets);
+  return toMeetingFixture(meeting, transcriptResponse.utterances, summary, assets, pipelineStages);
 }

@@ -6,11 +6,22 @@ import type { MeetingOutput } from "@ai-meeting/contracts";
 interface SummaryViewProps {
   output: MeetingOutput["executiveSummary8Groups"];
   onSeekTo: (sourceId: string) => void;
+  failed?: boolean;
 }
 
-export function SummaryView({ output, onSeekTo }: SummaryViewProps) {
+export function SummaryView({ output, onSeekTo, failed }: SummaryViewProps) {
   const agreedDecision = output.finalDecisions[0];
   const unresolvedIssue = output.unresolvedIssues[0];
+
+  if (failed) {
+    return <section className="tab-view" role="alert">
+      <div className="content-heading"><div>
+        <span className="eyebrow">Phân tích AI</span>
+        <h2>Không thể tạo tóm tắt</h2>
+        <p>Bản ghi đã được giữ lại. Bước AI gặp lỗi khi phân tích nội dung cuộc họp; việc cần làm và quyết định cũng đang chờ kết quả này.</p>
+      </div></div>
+    </section>;
+  }
 
   return (
     <section className="tab-view">

@@ -37,6 +37,12 @@ export interface ApiAsset {
   downloadUrl?: string | null;
 }
 
+export interface ApiPipelineStage {
+  stage: string;
+  status: "RUNNING" | "COMPLETED" | "FAILED";
+  error?: string | null;
+}
+
 export interface ApiChatResponse {
   answer: string;
   citations: Array<{
@@ -138,6 +144,7 @@ export function createApiClient(baseUrl: string) {
     request,
     listMeetings: () => request<{ items: ApiMeeting[] }>("/v1/meetings"),
     getMeeting: (meetingId: string) => request<ApiMeeting>(`/v1/meetings/${meetingId}`),
+    listPipelineStages: (meetingId: string) => request<ApiPipelineStage[]>(`/v1/meetings/${meetingId}/pipeline/stages`),
     deleteMeeting: (meetingId: string) =>
       request<void>(`/v1/meetings/${meetingId}`, { method: "DELETE" }),
     createMeeting: (payload: {

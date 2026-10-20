@@ -28,12 +28,12 @@ Repository hiện cung cấp local MVP slice deterministic xoay quanh meeting li
 
 Để chạy **toàn bộ ứng dụng bằng Docker trên Windows**, cần Git, Docker Desktop với Docker Compose và Ollama cài trên máy host. Docker phải có đủ dung lượng cho image, database, audio và model; CPU có thể chạy model local nhưng xử lý sẽ chậm hơn GPU. Cần kết nối mạng cho lần tải Docker image, Ollama model và Faster-Whisper model đầu tiên. Node.js 22+, pnpm 9+ và Python 3.12+ chỉ cần khi chạy/test service trực tiếp trên host hoặc dùng `scripts/setup-local.ps1`; Docker image tự cài dependency của từng service. FFmpeg đã nằm trong image worker; chạy worker native thì phải cài FFmpeg trên host.
 
-Bản clone từ Git **không có model weights, không cài Ollama và không tự `ollama pull`**. `.env` cũng bị ignore khỏi Git. `.env.example` hiện chọn Gemini; nếu giữ nguyên mà không có Gemini API key, bước trích xuất LLM của worker sẽ lỗi. Các thư mục `models/asr/` và `models/ollama/` không làm model xuất hiện tự động. Ollama mặc định lưu model trong kho riêng của nó; chỉ dùng `models/ollama/` nếu đã cấu hình `OLLAMA_MODELS` cho runtime Ollama trước khi tải model. ASR Faster-Whisper `small` sẽ tải vào `models/asr/` ở lần xử lý đầu, hoặc có thể tải trước theo bước 4.3.
+Bản clone từ Git **không có model weights, không cài Ollama và không tự `ollama pull`**. `.env` cũng bị ignore khỏi Git. `.env.example` hiện chọn Gemini; nếu giữ nguyên mà không có `LLM_API_KEY`, bước trích xuất LLM của worker sẽ lỗi. Các thư mục `models/asr/` và `models/ollama/` không làm model xuất hiện tự động. Ollama mặc định lưu model trong kho riêng của nó; chỉ dùng `models/ollama/` nếu đã cấu hình `OLLAMA_MODELS` cho runtime Ollama trước khi tải model. ASR Faster-Whisper `large-v3-turbo` sẽ tải vào `models/asr/` ở lần xử lý đầu, hoặc có thể tải trước theo bước 4.3.
 
 | Hoạt động | Kết nối bên ngoài | Có gửi dữ liệu cuộc họp không? |
 | --- | --- | --- |
 | `docker compose up -d --build` lần đầu | Docker registry cho image nền/service; PyPI và npm registry cho dependency | Không phải bước trích xuất cuộc họp. |
-| Tải Faster-Whisper `small` lần đầu | Hugging Face | Tải weights; audio không được gửi tới Hugging Face bởi adapter local. |
+| Tải Faster-Whisper `large-v3-turbo` lần đầu | Hugging Face | Tải weights; audio không được gửi tới Hugging Face bởi adapter local. |
 | `ollama pull qwen3:4b-instruct` | Ollama model registry | Tải weights; lệnh này không gửi transcript. |
 | Worker trích xuất với `LLM_PROVIDER=gemini` | Gemini API | **Có gửi nội dung transcript dùng cho trích xuất.** |
 | Worker trích xuất với `LLM_PROVIDER=openai_compatible` và URL Ollama local | Ollama trên máy host | Xử lý trong máy; cấu hình phát triển hiện chưa áp dụng chính sách chặn mọi kết nối ra ngoài. |
@@ -58,24 +58,19 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
-Lệnh trên giữ nguyên `.env` có sẵn. Trong `.env`, thay các dòng LLM bằng cấu hình sau; giữ ASR local và các provider còn lại như ví dụ:
+Lệnh trên giữ nguyên `.env` có sẵn. Trong `.env`, thay các dòng LLM bằng cấu hình sau; giữ ASR local như ví dụ:
+
+File mẫu còn có `JWT_SECRET`, `POSTGRES_PASSWORD`, URL web/API/S3 và thông tin LocalStack để chuẩn bị đổi theo môi trường triển khai. Khi chạy local có thể dùng giá trị mẫu; trước khi chuyển máy hoặc tên miền, thay chúng theo [hướng dẫn triển khai](07-operations/self-hosted-deployment.md). Đổi `POSTGRES_PASSWORD` sau khi volume đã khởi tạo cần đổi mật khẩu ngay trong PostgreSQL; đổi `NEXT_PUBLIC_API_BASE_URL` cần build lại web.
 
 ```dotenv
-ASR_PROVIDER=faster_whisper
-ASR_MODEL=small
-ASR_MODEL_DIR=models/asr
-DIARIZATION_PROVIDER=energy
-EMBEDDING_PROVIDER=hashing
-TRANSLATION_PROVIDER=identity
-
+ASR_MODEL=large-v3-turbo
 LLM_PROVIDER=openai_compatible
 LLM_BASE_URL=http://host.docker.internal:11434/v1
 LLM_API_KEY=ollama
-LLM_MODEL=qwen3:4b-instruct
 MEETING_LLM_MODEL=qwen3:4b-instruct
 ```
 
-`host.docker.internal` là địa chỉ từ container API/worker tới Ollama trên máy host. `LLM_API_KEY=ollama` là giá trị giả vì adapter hiện yêu cầu chuỗi không rỗng; nó không phải credential cloud. Cần đặt **cả** `LLM_MODEL` và `MEETING_LLM_MODEL`: Compose đưa `MEETING_LLM_MODEL` vào container dưới tên `LLM_MODEL`, còn worker chạy native đọc `LLM_MODEL` trực tiếp. Khi dùng `LLM_PROVIDER=openai_compatible`, `GEMINI_API_KEY` và `GROQ_API_KEY` không cần cho luồng batch local. `ASR_BASE_URL` có thể còn là URL Groq trong file mẫu nhưng không được dùng khi `ASR_PROVIDER=faster_whisper`.
+`host.docker.internal` là địa chỉ từ container API/worker tới Ollama trên máy host. `LLM_API_KEY=ollama` là giá trị giả vì adapter hiện yêu cầu chuỗi không rỗng; nó không phải credential cloud. Compose và worker native đều đọc `MEETING_LLM_MODEL`. ASR dùng Faster-Whisper local nên `.env` không cần key Groq hay URL ASR cloud.
 
 Nếu chạy worker native thay vì trong Docker, đổi `LLM_BASE_URL` thành `http://localhost:11434/v1`; trước khi quay lại Docker, đổi về `host.docker.internal`. `.env` chỉ là cấu hình local, không commit file này hoặc API key thật.
 
@@ -109,13 +104,13 @@ docker compose up -d --build
 docker compose ps
 Invoke-RestMethod http://localhost:8000/api/health/live
 Invoke-RestMethod http://localhost:8000/api/health/ready
-docker compose exec worker python -c "from faster_whisper.utils import download_model; print(download_model('small', cache_dir='/app/models/asr'))"
+docker compose exec worker python -c "from faster_whisper.utils import download_model; print(download_model('large-v3-turbo', cache_dir='/app/models/asr'))"
 docker compose exec worker python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://host.docker.internal:11434/api/tags',timeout=5)); print([m['name'] for m in d['models']])"
 ```
 
-Lệnh tải ASR đưa weights `small` vào volume bind `models/asr/` **trước** khi có audio; chạy lại sẽ dùng cache đã có. Nếu đổi `ASR_MODEL`, tải trước đúng model mới hoặc dùng đường dẫn model local tương ứng. Lệnh cuối phải liệt kê `qwen3:4b-instruct`: nó kiểm tra **từ worker container** tới Ollama, điều mà `ollama list` trên host không kiểm tra được. Health của API kiểm tra process, PostgreSQL và Redis; kiểm tra object storage hiện chỉ xác nhận adapter đã cấu hình, chưa thử thao tác S3. Health cũng chưa chứng minh ASR hay LLM đã tạo kết quả tốt trên audio. Compose khởi động `web`, `api`, `worker`, PostgreSQL/pgvector, Redis và LocalStack S3-compatible; **Ollama không nằm trong Compose**. API dùng PostgreSQL/S3 do Compose override các giá trị `memory` trong `.env.example`. Storage local có endpoint `http://localhost:4566`.
+Lệnh tải ASR đưa weights `large-v3-turbo` vào volume bind `models/asr/` **trước** khi có audio; chạy lại sẽ dùng cache đã có. Nếu đổi `ASR_MODEL`, tải trước đúng model mới hoặc dùng đường dẫn model local tương ứng. Lệnh cuối phải liệt kê `qwen3:4b-instruct`: nó kiểm tra **từ worker container** tới Ollama, điều mà `ollama list` trên host không kiểm tra được. Health của API kiểm tra process, PostgreSQL và Redis; kiểm tra object storage hiện chỉ xác nhận adapter đã cấu hình, chưa thử thao tác S3. Health cũng chưa chứng minh ASR hay LLM đã tạo kết quả tốt trên audio. Compose khởi động `web`, `api`, `worker`, PostgreSQL/pgvector, Redis và LocalStack S3-compatible; **Ollama không nằm trong Compose**. Compose cấp PostgreSQL/S3 cho các container. Storage local có endpoint `http://localhost:4566`.
 
-Mở `http://localhost:3000/meetings/new` để tạo cuộc họp, upload audio hoặc ghi âm trên trình duyệt, rồi bắt đầu xử lý batch trong UI. Xem `http://localhost:3000/meetings` để vào cuộc họp đã lưu, transcript và bản tóm tắt. API docs nằm tại `http://localhost:8000/docs`. UI hiện không dùng route WebSocket ASR trực tiếp; ghi âm/upload được xử lý sau khi gửi file. Nếu bỏ qua bước tải ASR trước, lần xử lý audio đầu sẽ tải Faster-Whisper `small` vào `models/asr/`. Có thể theo dõi worker bằng:
+Mở `http://localhost:3000/meetings/new` để tạo cuộc họp, upload audio hoặc ghi âm trên trình duyệt, rồi bắt đầu xử lý batch trong UI. Xem `http://localhost:3000/meetings` để vào cuộc họp đã lưu, transcript và bản tóm tắt. API docs nằm tại `http://localhost:8000/docs`. UI hiện không dùng route WebSocket ASR trực tiếp; ghi âm/upload được xử lý sau khi gửi file. Nếu bỏ qua bước tải ASR trước, lần xử lý audio đầu sẽ tải Faster-Whisper `large-v3-turbo` vào `models/asr/`. Có thể theo dõi worker bằng:
 
 ```powershell
 docker compose logs -f worker
@@ -135,7 +130,7 @@ Sau khi kiểm tra, nhấn `Ctrl+C` để ngừng xem log; worker vẫn chạy. 
 
 ### 4.5. Cách chạy khác cho phát triển
 
-Nếu muốn dùng Gemini thay cho Ollama, đặt `LLM_PROVIDER=gemini`, `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `MEETING_LLM_MODEL` và `LLM_MODEL` theo model được cấp, rồi cung cấp `GEMINI_API_KEY` trong `.env`. Đây là đường cloud: nội dung transcript dùng cho trích xuất được gửi tới provider. Nếu chỉ cần test logic offline, `LLM_PROVIDER=heuristic` dùng bộ trích xuất theo quy tắc, không phải model ngôn ngữ. Sau khi sửa `.env`, chạy `docker compose up -d --force-recreate api worker` để container nhận cấu hình mới.
+Nếu muốn dùng Gemini thay cho Ollama, đặt `LLM_PROVIDER=gemini`, `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `MEETING_LLM_MODEL` theo model được cấp, rồi cung cấp `LLM_API_KEY` trong `.env`. Đây là đường cloud: nội dung transcript dùng cho trích xuất được gửi tới provider. Nếu chỉ cần test logic offline, `LLM_PROVIDER=heuristic` dùng bộ trích xuất theo quy tắc, không phải model ngôn ngữ. Sau khi sửa `.env`, chạy `docker compose up -d --force-recreate api worker` để container nhận cấu hình mới.
 
 Để hot reload frontend, cài Node.js/pnpm trên host, chạy `pnpm install`, `docker compose stop web`, rồi `pnpm dev:web`. Để debug API/worker native, cài Node.js 22+, pnpm 9+, Python 3.12+ và FFmpeg (nếu xử lý media). Giữ PostgreSQL, Redis và LocalStack trong Docker; chạy `docker compose stop api` trước khi mở API native. Trong terminal API, từ repo root:
 
@@ -147,7 +142,7 @@ $env:OBJECT_STORAGE_BACKEND = 's3'
 python -m uvicorn main:app --app-dir services/api/src --reload --port 8000
 ```
 
-Các override trên chỉ áp dụng trong terminal API, để API và worker cùng dùng database/object storage. `.env.example` mặc định cho API native là `memory`; nếu giữ mặc định đó, pipeline worker không thể đọc meeting do API tạo trong bộ nhớ. `DATABASE_URL` cho API dùng `postgresql+asyncpg://...@localhost`, đúng với `.env.example`.
+Các override trên chỉ áp dụng trong terminal API, để API và worker cùng dùng database/object storage. API native mặc định là `memory`; nếu giữ mặc định đó, pipeline worker không thể đọc meeting do API tạo trong bộ nhớ. API mặc định kết nối PostgreSQL ở `localhost` bằng driver `asyncpg`.
 
 Khi debug worker native, chạy `docker compose stop worker`, rồi mở terminal khác từ repo root. Worker dùng `psycopg`, nên cần DSN `postgresql://` riêng và địa chỉ Ollama là `localhost`:
 
@@ -159,11 +154,11 @@ $env:LLM_BASE_URL = 'http://localhost:11434/v1'
 celery -A celery_app:celery_app worker --loglevel=INFO --queues=meeting-processing,media-processing,speech-processing,llm-extraction,rag-indexing,exports
 ```
 
-Script setup tạo `.venv`, cài dependency frontend/Python và tạo thư mục model; không tải Ollama model. Model weight vẫn ở ngoài `.venv`, nên có thể tạo lại môi trường Python mà không cần tải lại model đã lưu. Các địa chỉ PostgreSQL/Redis/LocalStack trong `.env.example` dùng `localhost` cho tiến trình native; Docker Compose override chúng bằng tên service nội bộ cho container.
+Script setup tạo `.venv`, cài dependency frontend/Python và tạo thư mục model; không tải Ollama model. Model weight vẫn ở ngoài `.venv`, nên có thể tạo lại môi trường Python mà không cần tải lại model đã lưu. API và worker có địa chỉ Redis/LocalStack mặc định ở `localhost`; Docker Compose cấp tên service nội bộ cho container. Khi chạy worker native, đặt `DATABASE_URL` như lệnh ở trên.
 
 ### 4.6. Ranh giới của cấu hình phát triển
 
-Các bước ở mục 4 giúp chạy MVP trên máy tin cậy bằng dữ liệu thử. Chúng **không** triển khai chế độ doanh nghiệp hay chế độ offline được kiểm soát. Compose hiện công bố cổng 3000, 8000, 5432, 6379 và 4566 ra host, dùng credential local cho PostgreSQL/LocalStack và JWT secret dự phòng; Ollama trên host là tiến trình riêng. Meeting, asset, export và WebSocket chưa có kiểm tra quyền đầy đủ. Không dùng cấu hình này nguyên trạng cho bản ghi họp mật hoặc máy có người dùng không tin cậy.
+Các bước ở mục 4 giúp chạy MVP trên máy tin cậy bằng dữ liệu thử. Chúng **không** triển khai chế độ doanh nghiệp hay chế độ offline được kiểm soát. Compose hiện công bố cổng 3000, 8000, 5432, 6379 và 4566 ra host; `.env.example` chứa credential local cho PostgreSQL/LocalStack và JWT secret thử nghiệm. Ollama trên host là tiến trình riêng. Meeting, asset, export và WebSocket chưa có kiểm tra quyền đầy đủ. Không dùng cấu hình này nguyên trạng cho bản ghi họp mật hoặc máy có người dùng không tin cậy.
 
 Mỗi doanh nghiệp có thể có một stack, database, storage, model cache và secret riêng, nhưng người dùng trong cùng doanh nghiệp vẫn cần phân quyền theo cuộc họp. Bản thiết kế, dòng dữ liệu, nguồn image/model và checklist nghiệm thu nằm trong [self-hosted-deployment.md](07-operations/self-hosted-deployment.md). Thêm Ollama vào Compose hoặc chuyển weights vào `models/ollama/` **không tự giải quyết** các yêu cầu này.
 
@@ -221,11 +216,11 @@ Candidate input có thể tái sử dụng là [`sprint14_process.json`](../serv
 | Browser feature | `apps/web/src/features/` |
 | Cross-language payload | `packages/contracts/` |
 | Thay đổi database | `infra/postgres/migrations/` cùng repository/integration test |
-| Quyết định kiến trúc | `adr/` |
+| Quyết định kiến trúc | `02-architecture/accepted-decisions.md` |
 
 ## 8. Đọc tiếp
 
-1. [`business-overview.md`](01-product/business-overview.md) nếu cần hiểu sản phẩm trước khi đọc kỹ thuật;
+1. [Trang giới thiệu](README.md) nếu cần hiểu sản phẩm trước khi đọc kỹ thuật;
 2. [`technology-stack.md`](02-architecture/technology-stack.md) để hiểu ownership và trạng thái triển khai;
 3. [`codebase-guide.md`](02-architecture/codebase-guide.md) để hiểu quy tắc dependency;
 4. [`system-architecture.md`](02-architecture/system-architecture.md) để hiểu hành vi runtime và pipeline;

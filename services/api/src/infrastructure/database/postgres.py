@@ -179,6 +179,20 @@ class PostgresMeetingRepository:
         records = [await self.get(str(meeting_id)) for meeting_id in rows]
         return [record for record in records if record is not None]
 
+    async def stage_runs(self, meeting_id: str, revision: int) -> List[dict[str, object]]:
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT stage, status, error FROM pipeline_stage_runs "
+                        "WHERE meeting_id = :meeting_id AND pipeline_revision = :revision "
+                        "ORDER BY started_at, stage"
+                    ),
+                    {"meeting_id": UUID(meeting_id), "revision": revision},
+                )
+            ).mappings().all()
+        return [dict(row) for row in rows]
+
     async def save(self, record: MeetingRecord) -> MeetingRecord:
         async with self.engine.begin() as connection:
             await connection.execute(

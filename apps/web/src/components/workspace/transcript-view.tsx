@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Search, Play, Check, Copy } from "lucide-react";
-import type { MeetingStatus } from "@ai-meeting/contracts";
 import type { TranscriptUtterance } from "../../features/meetings/model";
+import type { ApiPipelineStage } from "../../lib/api-client";
 
 interface TranscriptViewProps {
   transcript: TranscriptUtterance[];
   activeSource: string;
   onSeekTo: (sourceId: string) => void;
-  status?: MeetingStatus;
+  progress: "complete" | "processing" | "failed" | "pending";
+  pipelineStages?: ApiPipelineStage[];
 }
 
 function formatTime(seconds: number): string {
@@ -18,7 +19,7 @@ function formatTime(seconds: number): string {
   return `${minutes}:${remaining}`;
 }
 
-export function TranscriptView({ transcript, activeSource, onSeekTo, status }: TranscriptViewProps) {
+function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages }: TranscriptViewProps) {
   const [search, setSearch] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("Tất cả");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -34,7 +35,15 @@ export function TranscriptView({ transcript, activeSource, onSeekTo, status }: T
       return speakerMatches && searchMatches;
     });
   }, [activeSpeaker, transcript, search]);
-  const transcriptPending = transcript.length === 0 && status !== "VERIFIED_READY" && status !== "EXPORTED" && status !== "FAILED";
+  const transcriptPending = transcript.length === 0 && (progress === "pending" || progress === "processing");
+  const transcriptFailed = progress === "failed";
+  const stepStatus = (name: string) => {
+    const status = pipelineStages?.find((stage) => stage.stage === name)?.status;
+    if (status === "FAILED") return "Gặp lỗi";
+    if (status === "COMPLETED" || (!status && progress === "complete")) return "Đã xong";
+    if (status === "RUNNING") return "Đang xử lý";
+    return "Chờ xử lý";
+  };
 
   const handleCopy = (e: React.MouseEvent, id: string, text: string) => {
     e.stopPropagation();
@@ -49,11 +58,16 @@ export function TranscriptView({ transcript, activeSource, onSeekTo, status }: T
         <div>
           <span className="eyebrow">Nội dung chính</span>
           <h2>Bản ghi cuộc họp</h2>
-          <p>{transcriptPending ? "Audio đã được lưu; bản ghi sẽ xuất hiện sau khi xử lý âm thanh hoàn tất." : "Nhấn vào một câu để nghe lại đúng đoạn audio đó."}</p>
+          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : transcriptPending ? "Bản ghi sẽ xuất hiện sau khi ASR và xác định người nói hoàn tất." : "Nhấn vào một câu để nghe lại đúng đoạn audio đó."}</p>
         </div>
         <span className="ready-label">
-          <i /> {transcriptPending ? "Đang tạo bản ghi..." : `Đã ghi âm đầy đủ (${transcript.length} đoạn)`}
+          <i /> {transcriptFailed ? "Gặp lỗi khi tạo bản ghi" : transcriptPending ? "Đang tạo bản ghi..." : `Đã nhận dạng ${transcript.length} đoạn`}
         </span>
+      </div>
+
+      <div className="transcript-stage-list" aria-label="Các bước tạo bản ghi">
+        <div data-status={stepStatus("SPEECH_TO_TEXT")}><strong>ASR · Nhận dạng lời nói</strong><span>Chuyển âm thanh thành văn bản.</span><em>{stepStatus("SPEECH_TO_TEXT")}</em></div>
+        <div data-status={stepStatus("SPEAKER_DIARIZATION")}><strong>Xác định người nói</strong><span>Gắn nhãn người nói cho từng đoạn thoại.</span><em>{stepStatus("SPEAKER_DIARIZATION")}</em></div>
       </div>
 
       <div className="transcript-tools">
@@ -130,11 +144,21 @@ export function TranscriptView({ transcript, activeSource, onSeekTo, status }: T
         {filteredTranscript.length === 0 && (
           <div className="empty-state">
             {transcriptPending ? <Play size={28} color="var(--faint)" /> : <Search size={28} color="var(--faint)" />}
-            <strong>{transcriptPending ? "Worker đang tạo bản ghi" : "Không tìm thấy nội dung phù hợp"}</strong>
-            <span>{transcriptPending ? "Bạn vẫn có thể nghe audio ở tab Xử lý âm thanh." : "Thử tìm kiếm bằng từ khóa hoặc tên người nói khác."}</span>
+            <strong>{transcriptFailed ? "Không thể hoàn tất bản ghi" : transcriptPending ? "Worker đang tạo bản ghi" : "Không tìm thấy nội dung phù hợp"}</strong>
+            <span>{transcriptFailed ? "Hãy xem trạng thái lỗi ở phía trên và kiểm tra lại audio đầu vào." : transcriptPending ? "Bạn vẫn có thể nghe audio ở tab Xử lý âm thanh." : "Thử tìm kiếm bằng từ khóa hoặc tên người nói khác."}</span>
           </div>
         )}
       </div>
     </section>
   );
 }
+
+function transcriptViewPropsAreStable(previous: TranscriptViewProps, next: TranscriptViewProps): boolean {
+  return previous.transcript === next.transcript &&
+    previous.activeSource === next.activeSource &&
+    previous.onSeekTo === next.onSeekTo &&
+    previous.progress === next.progress &&
+    previous.pipelineStages === next.pipelineStages;
+}
+
+export const TranscriptView = memo(TranscriptViewComponent, transcriptViewPropsAreStable);

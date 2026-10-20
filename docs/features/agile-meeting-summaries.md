@@ -661,7 +661,7 @@ Khác biệt theo cuộc họp nằm ở **mục tiêu cần hiểu, loại thô
 3. [Scrum.org — Daily Scrum](https://www.scrum.org/resources/what-is-a-daily-scrum): mục đích, điều chỉnh kế hoạch và cấu trúc linh hoạt.
 4. [Scrum.org — Sprint Review](https://www.scrum.org/node/69420): kết quả, stakeholder feedback và điều chỉnh.
 5. [Scrum Alliance — Sprint Retrospective](https://resources.scrumalliance.org/Article/sprint-retrospective/): phản tư và cải tiến.
-6. [Evidence-grounded summary](evidence-grounded-summary.md), [human review/export](human-review-and-export.md), [domain model](../03-domain/domain-model.md): baseline dự án.
+6. [Tóm tắt có bằng chứng](core-features.md#bang-chung), [xem lại và xuất biên bản](core-features.md#xem-lai), [domain model](../03-domain/domain-model.md): baseline dự án.
 7. [Agile Manifesto](https://agilemanifesto.org/): bốn giá trị và cách hiểu về ưu tiên.
 8. [Principles behind the Agile Manifesto](https://agilemanifesto.org/principles.html): giao giá trị sớm, thích ứng và cải tiến.
 9. [Scrum.org — Scrum Glossary](https://www.scrum.org/resources/scrum-glossary): thuật ngữ cốt lõi.

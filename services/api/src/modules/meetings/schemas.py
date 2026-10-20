@@ -69,6 +69,12 @@ class MeetingResponse(ApiModel):
     pipeline_revision: int
 
 
+class PipelineStageResponse(ApiModel):
+    stage: str
+    status: str
+    error: str | None = None
+
+
 class ProcessMeetingResponse(ApiModel):
     meeting: MeetingResponse
     output: dict[str, object]

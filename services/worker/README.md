@@ -42,11 +42,11 @@ Các task được dispatch qua `meeting-processing`, `media-processing`,
 đưa một meeting vào chain bằng `POST /api/v1/meetings/{meetingId}/pipeline`.
 
 `.env.example` đã cấu hình local mode: `ASR_PROVIDER=faster_whisper` với model
-`small`, lượng tử hóa INT8 và thư mục weight `models/asr/`. Model được tải lười ở
+`large-v3-turbo`, lượng tử hóa INT8 và thư mục weight `models/asr/`. Model được tải lười ở
 lần chạy ASR đầu tiên. Để đổi model, chỉ cần đổi `ASR_MODEL` (ví dụ
 `medium`, `large-v3-turbo` hoặc đường dẫn model CTranslate2) và giữ nguyên pipeline.
-Nếu cần dùng cloud, đặt `ASR_PROVIDER=groq`, `ASR_MODEL=whisper-large-v3-turbo` và
-điền `GROQ_API_KEY`. `GEMINI_API_KEY` vẫn cần cho LLM khi dùng Gemini.
+Các key ASR cloud đã được bỏ khỏi `.env` vì pipeline hiện dùng model local.
+Khi dùng Gemini cho bước tóm tắt, điền `LLM_API_KEY`.
 `DIARIZATION_PROVIDER=energy`
 và `EMBEDDING_PROVIDER=hashing` là các bộ xử lý deterministic, không tải model AI
 local; có thể thay bằng provider cloud riêng khi cần speaker diarization hoặc

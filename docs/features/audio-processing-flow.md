@@ -184,7 +184,7 @@ Chưa có dataset họp kỹ thuật tiếng Việt và run record đủ để �
 
 - Tổng quan runtime: [`../02-architecture/system-architecture.md`](../02-architecture/system-architecture.md)
 - Ranh giới stage: [`../02-architecture/pipeline-boundaries.md`](../02-architecture/pipeline-boundaries.md)
-- Upload/lifecycle: [`meeting-lifecycle-and-upload.md`](meeting-lifecycle-and-upload.md)
-- Realtime transcript: [`realtime-audio-and-transcription.md`](realtime-audio-and-transcription.md)
+- Upload/lifecycle: [các tính năng chính — tải file](core-features.md#upload)
+- Ghi âm và bản ghi: [các tính năng chính — ghi âm](core-features.md#ghi-am)
 - WebSocket contract: [`../04-api/api-contract.md`](../04-api/api-contract.md)
 - UI audio artifact: [`../09-frontend/ui-design.md`](../09-frontend/ui-design.md)

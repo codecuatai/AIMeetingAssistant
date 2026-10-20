@@ -29,6 +29,7 @@ from modules.meetings.schemas import (
     ProcessMeetingRequest,
     ProcessMeetingResponse,
     PipelineDispatchResponse,
+    PipelineStageResponse,
     ReviewRequest,
     TranscriptResponse,
     UtteranceInput,
@@ -82,6 +83,12 @@ async def list_meetings(limit: int = 50, offset: int = 0) -> MeetingListResponse
 @router.get("/{meeting_id}", response_model=MeetingResponse)
 async def get_meeting(meeting_id: str) -> MeetingResponse:
     return to_response(await _record(meeting_id))
+
+
+@router.get("/{meeting_id}/pipeline/stages", response_model=list[PipelineStageResponse])
+async def list_pipeline_stages(meeting_id: str) -> list[PipelineStageResponse]:
+    await _record(meeting_id)
+    return [PipelineStageResponse(**row) for row in await meeting_service.stage_runs(meeting_id)]
 
 
 @router.delete("/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)

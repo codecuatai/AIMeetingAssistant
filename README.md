@@ -1,5 +1,7 @@
 # AI Meeting Assistant
 
+**Mới tìm hiểu dự án?** Đọc [bản giới thiệu ngắn, dễ hiểu](docs/README.md) trước; phần dưới dành cho người chạy hoặc phát triển hệ thống.
+
 > Baseline kỹ thuật và MVP chạy local cho trợ lý họp tiếng Việt dựa trên bằng chứng.
 
 **Trạng thái dự án:** backend MVP end-to-end đang phát triển. Web/API, PostgreSQL, Redis, Celery và LocalStack S3 chạy được bằng Compose; để pipeline batch hoàn tất phải cấu hình LLM hợp lệ (Ollama local, Gemini có key hoặc heuristic). Model và chất lượng production vẫn cần đánh giá riêng.
@@ -73,24 +75,17 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
-Trong `.env`, sửa hoặc xác nhận các dòng sau. Giữ các biến database, Redis và S3 của file mẫu; Compose sẽ đặt địa chỉ nội bộ cho container. File mẫu chọn Gemini, nên **cần đổi LLM trước khi xử lý audio** nếu muốn transcript chỉ đi qua model local:
+Trong `.env`, thay `JWT_SECRET` và `POSTGRES_PASSWORD` trước khi đưa stack lên máy khác. Mật khẩu PostgreSQL phải dùng ký tự an toàn trong URL (chẳng hạn chuỗi hex); với volume đã khởi tạo, sửa `.env` không tự đổi mật khẩu trong database. Khi đổi tên miền, cập nhật `WEB_ORIGINS`, `NEXT_PUBLIC_API_BASE_URL` và `S3_PUBLIC_ENDPOINT`; build lại `web` vì URL API được đóng vào frontend lúc build. Nếu dùng object storage khác LocalStack, cấu hình các biến `S3_*` trong file mẫu. File mẫu chọn Gemini, nên **cần đổi LLM trước khi xử lý audio** nếu muốn transcript chỉ đi qua model local:
 
 ```dotenv
-ASR_PROVIDER=faster_whisper
-ASR_MODEL=small
-ASR_MODEL_DIR=models/asr
-DIARIZATION_PROVIDER=energy
-EMBEDDING_PROVIDER=hashing
-TRANSLATION_PROVIDER=identity
-
+ASR_MODEL=large-v3-turbo
 LLM_PROVIDER=openai_compatible
 LLM_BASE_URL=http://host.docker.internal:11434/v1
 LLM_API_KEY=ollama
-LLM_MODEL=qwen3:4b-instruct
 MEETING_LLM_MODEL=qwen3:4b-instruct
 ```
 
-`host.docker.internal` cho phép worker container gọi Ollama trên host. `LLM_API_KEY=ollama` chỉ là chuỗi giả để đáp ứng adapter hiện tại, không phải khóa cloud. Đặt cả hai biến tên model vì Compose đọc `MEETING_LLM_MODEL`, còn worker chạy trực tiếp đọc `LLM_MODEL`. Đừng commit `.env` hoặc khóa thật.
+`host.docker.internal` cho phép worker container gọi Ollama trên host. `LLM_API_KEY=ollama` chỉ là chuỗi giả để đáp ứng adapter hiện tại, không phải khóa cloud. Cả Compose và worker chạy trực tiếp đều đọc một biến `MEETING_LLM_MODEL`. Đừng commit `.env` hoặc khóa thật.
 
 ### 3. Tải model vào máy chạy dự án
 
@@ -112,7 +107,7 @@ ollama list
 Invoke-RestMethod http://localhost:11434/api/tags
 ```
 
-`ollama list` phải có `qwen3:4b-instruct`. Nếu chưa chạy ứng dụng Ollama, có thể chạy `ollama serve` trong terminal riêng; không mở thêm server khi cổng `11434` đã được ứng dụng dùng. ASR `small` được tải tự động từ Hugging Face khi xử lý audio lần đầu; bước 4 cho phép tải trước vào `models/asr/`.
+`ollama list` phải có `qwen3:4b-instruct`. Nếu chưa chạy ứng dụng Ollama, có thể chạy `ollama serve` trong terminal riêng; không mở thêm server khi cổng `11434` đã được ứng dụng dùng. ASR `large-v3-turbo` được tải tự động từ Hugging Face khi xử lý audio lần đầu; bước 4 cho phép tải trước vào `models/asr/`.
 
 ### 4. Khởi động và kiểm tra từng phần
 
@@ -131,7 +126,7 @@ Invoke-RestMethod http://localhost:8000/api/health/ready
 Tải sẵn ASR model và xác nhận **worker** nhìn thấy Ollama:
 
 ```powershell
-docker compose exec worker python -c "from faster_whisper.utils import download_model; print(download_model('small', cache_dir='/app/models/asr'))"
+docker compose exec worker python -c "from faster_whisper.utils import download_model; print(download_model('large-v3-turbo', cache_dir='/app/models/asr'))"
 docker compose exec worker python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://host.docker.internal:11434/api/tags',timeout=5)); print([m['name'] for m in d['models']])"
 ```
 
@@ -206,7 +201,7 @@ Request fixture có thể tái sử dụng là [sprint14_process.json](services/
 
 ## Tài liệu
 
-Bắt đầu với [docs/00-getting-started.md](docs/00-getting-started.md) để chạy dự án; nếu đọc theo góc nhìn nghiệp vụ, bắt đầu với [docs/01-product/business-overview.md](docs/01-product/business-overview.md). Sau đó dùng [docs/README.md](docs/README.md) để chọn tài liệu phù hợp với vai trò. Chỉ mục tài liệu ánh xạ đủ 14 phần của Master PRD và có các file phân tích riêng trong [docs/features/](docs/features/) cho từng tính năng cụ thể.
+Bắt đầu với [trang giới thiệu dễ đọc](docs/README.md). Muốn chạy dự án, xem [hướng dẫn chạy thử](docs/00-getting-started.md). Tài liệu kỹ thuật chuyên sâu được liên kết ở cuối trang giới thiệu.
 
 ## Đóng góp và vệ sinh dự án
 

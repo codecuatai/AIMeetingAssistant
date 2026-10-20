@@ -4,21 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Mic, Monitor, Radio, Square } from "lucide-react";
 import { api } from "../../features/meetings/api";
 
-type RecordingPhase = "idle" | "recording" | "stopping" | "uploading" | "processing" | "complete";
+type RecordingPhase = "idle" | "requesting" | "recording" | "stopping" | "uploading" | "complete";
 type CaptureMode = "full" | "microphone";
 
 function formatRecordingTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
   const remaining = Math.floor(seconds % 60).toString().padStart(2, "0");
   return `${minutes}:${remaining}`;
-}
-
-function phaseFromMeetingStatus(status: string): RecordingPhase | null {
-  if (["UPLOADING", "PROCESSING_SPEECH", "ALIGNING_SPEAKERS", "EXTRACTING_LLM"].includes(status)) {
-    return "processing";
-  }
-  if (["VERIFIED_READY", "EXPORTED"].includes(status)) return "complete";
-  return null;
 }
 
 export function LiveRecordingPanel({
@@ -30,7 +22,7 @@ export function LiveRecordingPanel({
   meetingId: string;
   meetingStatus: string;
   onRefresh?: () => Promise<void>;
-  onAudioReady?: (file: File) => void;
+  onAudioReady?: (file: File, durationSeconds: number) => void;
 }) {
   const [phase, setPhase] = useState<RecordingPhase>("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -44,12 +36,6 @@ export function LiveRecordingPanel({
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingStartedAtRef = useRef<number | null>(null);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  useEffect(() => {
-    if (phase === "recording" || phase === "stopping") return;
-    const nextPhase = phaseFromMeetingStatus(meetingStatus);
-    if (nextPhase && nextPhase !== phase) setPhase(nextPhase);
-  }, [meetingStatus, phase]);
 
   useEffect(() => {
     return () => {
@@ -74,6 +60,10 @@ export function LiveRecordingPanel({
     let audioContext: AudioContext | undefined;
     try {
       setError("");
+      // Permission prompts can take an arbitrary amount of time. Show a
+      // visible intermediate state so the user does not click Start again or
+      // assume that the recording action was ignored.
+      setPhase("requesting");
       if (captureMode === "full") {
         if (!navigator.mediaDevices.getDisplayMedia) {
           throw new Error("Trình duyệt này chưa hỗ trợ chia sẻ âm thanh từ tab hoặc cửa sổ.");
@@ -133,10 +123,13 @@ export function LiveRecordingPanel({
           `meeting-recording-${Date.now()}.${extension}`,
           { type },
         );
+        const durationSeconds = recordingStartedAtRef.current
+          ? Math.max(0, (Date.now() - recordingStartedAtRef.current) / 1000)
+          : recordingSeconds;
         // Make the just-recorded file playable immediately. Uploading it to
         // object storage and running the worker pipeline can continue in the
         // background without blocking local playback.
-        onAudioReady?.(file);
+        onAudioReady?.(file, durationSeconds);
         microphoneStream?.getTracks().forEach((track) => track.stop());
         meetingAudioStream?.getTracks().forEach((track) => track.stop());
         mixedStream?.getTracks().forEach((track) => track.stop());
@@ -154,9 +147,11 @@ export function LiveRecordingPanel({
           try {
             setPhase("uploading");
             await api.uploadAsset(meetingId, file);
-            setPhase("processing");
             await api.dispatchPipeline(meetingId);
             await onRefresh?.();
+            // The recording tab ends when the source audio is saved and the
+            // pipeline is queued. Audio preprocessing and ASR belong to the
+            // separate processing tab and must not change this tab's state.
             setPhase("complete");
           } catch (reason) {
             setPhase("idle");
@@ -183,6 +178,7 @@ export function LiveRecordingPanel({
       meetingAudioStreamRef.current = null;
       mixedStreamRef.current = null;
       audioContextRef.current = null;
+      setPhase("idle");
       setError(reason instanceof Error ? reason.message : "Không thể bắt đầu ghi âm.");
     }
   }
@@ -192,14 +188,17 @@ export function LiveRecordingPanel({
   }
 
   const isRecording = phase === "recording";
-  const isBusy = phase === "stopping" || phase === "uploading" || phase === "processing";
+  const isBusy = phase === "requesting" || phase === "stopping" || phase === "uploading";
+  const serverRecording = meetingStatus === "RECORDING" && phase === "idle";
 
   const busyLabel =
-    phase === "stopping"
+    phase === "requesting"
+      ? "Đang xin quyền ghi âm..."
+      : phase === "stopping"
       ? "Đang hoàn thiện bản ghi..."
       : phase === "uploading"
-        ? "Đang tải bản ghi lên..."
-        : "Đã lưu · đang xử lý...";
+        ? "Đang lưu bản ghi..."
+        : "Đã lưu bản ghi";
 
   return (
     <section className={`live-recording-panel ${isRecording ? "is-recording" : ""}`}>
@@ -209,9 +208,21 @@ export function LiveRecordingPanel({
         </div>
         <div>
           <span className="eyebrow">Ghi âm trực tiếp</span>
-          <h3>{isRecording ? "Đang ghi âm cuộc họp" : "Sẵn sàng ghi âm"}</h3>
-          <p>
+          <h3>
             {isRecording
+              ? "Đang ghi âm cuộc họp"
+              : phase === "requesting"
+                ? "Đang chuẩn bị ghi âm"
+                : serverRecording
+                  ? "Phiên ghi âm đang hoạt động"
+                  : "Sẵn sàng ghi âm"}
+          </h3>
+          <p>
+            {phase === "requesting"
+              ? "Hãy cấp quyền microphone và âm thanh cuộc họp trong hộp thoại của trình duyệt."
+              : serverRecording
+                ? "Cuộc họp đang được ghi âm ở một phiên khác. Hãy quay lại phiên đó để dừng ghi âm trước khi bắt đầu lại."
+              : isRecording
               ? "Âm thanh được giữ trong trình duyệt. Sau khi dừng, bản ghi sẽ được tải lên để xử lý theo pipeline."
               : captureMode === "full"
                 ? "Thu cả microphone của bạn và âm thanh từ tab/cửa sổ cuộc họp đã chia sẻ."
@@ -225,9 +236,20 @@ export function LiveRecordingPanel({
               <Square size={14} /> Dừng ghi âm
             </button>
           ) : (
-            <button type="button" className="button button-primary" onClick={() => void startRecording()} disabled={isBusy || phase === "complete"}>
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => void startRecording()}
+              disabled={isBusy || phase === "complete" || serverRecording}
+            >
               {isBusy ? <Loader2 size={14} className="animate-spin" /> : phase === "complete" ? <CheckCircle2 size={14} /> : <Mic size={14} />}
-              {isBusy ? busyLabel : phase === "complete" ? "Đã lưu bản ghi" : "Bắt đầu ghi âm"}
+              {isBusy
+                ? busyLabel
+                : phase === "complete"
+                  ? "Đã lưu bản ghi"
+                  : serverRecording
+                    ? "Đang ghi âm ở phiên khác"
+                    : "Bắt đầu ghi âm"}
             </button>
           )}
         </div>
@@ -272,7 +294,7 @@ export function LiveRecordingPanel({
 
       {phase === "complete" && (
         <div className="live-recording-success">
-          <CheckCircle2 size={16} /> Bản ghi đã được lưu và worker đang xử lý transcript đầy đủ.
+          <CheckCircle2 size={16} /> Bản ghi đã được lưu. Bạn có thể nghe lại hoặc chuyển sang tab Xử lý âm thanh.
         </div>
       )}
 

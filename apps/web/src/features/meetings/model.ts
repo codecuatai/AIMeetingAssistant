@@ -1,4 +1,5 @@
 import type { MeetingOutput, MeetingStatus, OperationalMode } from "@ai-meeting/contracts";
+import type { ApiPipelineStage } from "../../lib/api-client";
 
 export interface TranscriptUtterance {
   sourceId: string;
@@ -18,6 +19,7 @@ export interface MeetingFixture {
   operationalMode: OperationalMode;
   status: MeetingStatus;
   pipelineRevision: number;
+  pipelineStages?: ApiPipelineStage[];
   transcript: TranscriptUtterance[];
   output: MeetingOutput;
   mediaKind?: "AUDIO" | "VIDEO";

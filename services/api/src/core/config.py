@@ -33,16 +33,10 @@ class Settings(BaseSettings):
     evidence_quote_threshold: float = 0.85
     transcript_echo_similarity_threshold: float = 0.60
     echo_rms_correlation_threshold: float = 0.60
-    # Keep provider names extensible so local `.env` values such as `gemini`
-    # do not make the API fail during startup; adapters decide how to handle it.
-    llm_provider: str = "heuristic"
-    llm_base_url: str = "https://api.openai.com/v1"
-    llm_api_key: str = Field(default="", repr=False)
-    llm_model: str = "gpt-4o-mini"
     asr_provider: str = "faster_whisper"
     asr_base_url: str = "https://api.groq.com/openai/v1"
     asr_api_key: str = Field(default="", repr=False)
-    asr_model: str = "small"
+    asr_model: str = "large-v3-turbo"
     asr_model_dir: str = "models/asr"
     asr_device: str = "auto"
     asr_compute_type: str = "int8"

@@ -18,13 +18,31 @@ Reverse proxy / ingress
         └── chỉ cổng truy cập được phê duyệt; dịch vụ dữ liệu nằm trong mạng riêng
 ```
 
-Sơ đồ là topology **cần xây dựng**. Compose hiện tại không có reverse proxy/TLS/Ollama, mở các cổng của web, API, PostgreSQL, Redis và LocalStack ra host, dùng credential thử nghiệm và JWT secret dự phòng. `docker compose up -d --build` trong README chỉ khởi động môi trường phát triển; một file override đơn giản thêm cấu hình bảo mật không tự loại bỏ mọi cổng `ports` của file gốc. Cần một manifest triển khai riêng được kiểm tra cấu hình cuối cùng trước khi dùng.
+Sơ đồ là topology **cần xây dựng**. Compose hiện tại không có reverse proxy/TLS/Ollama, mở các cổng của web, API, PostgreSQL, Redis và LocalStack ra host; `.env.example` chứa credential thử nghiệm. `docker compose up -d --build` trong README chỉ khởi động môi trường phát triển; một file override đơn giản thêm cấu hình bảo mật không tự loại bỏ mọi cổng `ports` của file gốc. Cần một manifest triển khai riêng được kiểm tra cấu hình cuối cùng trước khi dùng.
+
+### Biến cấu hình cần cấp cho mỗi bản cài
+
+`.env.example` là danh sách gọn để chuẩn bị cấu hình; `.env` thật không được commit. Các giá trị sau cần chọn lại theo môi trường đích:
+
+| Biến | Công dụng |
+| --- | --- |
+| `JWT_SECRET` | Khóa ký token riêng cho bản cài; Compose yêu cầu có giá trị. |
+| `POSTGRES_PASSWORD` | Mật khẩu PostgreSQL do Compose khởi tạo và dùng trong API/worker; Compose yêu cầu có giá trị. Dùng chuỗi URL-safe như hex vì Compose đặt nó vào database URL. |
+| `WEB_ORIGINS` | Origin HTTPS của web được API cho phép gọi. |
+| `NEXT_PUBLIC_API_BASE_URL` | URL API nhìn thấy từ trình duyệt, gồm `/api`; giá trị được đóng vào image lúc build web. |
+| `S3_PUBLIC_ENDPOINT` | URL object storage nhìn thấy từ trình duyệt để truy cập signed URL. |
+| `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION` | Kết nối và thông tin xác thực object storage bền thay cho LocalStack. |
+| `LLM_API_KEY` | Bắt buộc nếu chọn `LLM_PROVIDER=gemini`; với Ollama local, dùng giá trị giả mà adapter chấp nhận. |
+
+`ASR_MODEL`, `ASR_DEVICE`, `ASR_COMPUTE_TYPE`, `ASR_LANGUAGE`, `LLM_PROVIDER`, `LLM_BASE_URL` và `MEETING_LLM_MODEL` chỉ cần chỉnh khi đổi model, phần cứng hoặc LLM endpoint. Redis dùng địa chỉ service nội bộ mặc định; `REDIS_URL` là tùy chọn nếu topology khác. Compose hiện vẫn gắn service PostgreSQL và LocalStack cục bộ, nên việc điền URL/secret vào `.env` **chưa biến file Compose phát triển thành manifest production**. Khi dùng PostgreSQL bên ngoài hoặc object storage thực, tạo manifest riêng, cấp endpoint và secret tương ứng, đóng cổng dịch vụ dữ liệu và kiểm tra cấu hình cuối.
+
+Đổi `POSTGRES_PASSWORD` trong `.env` sau khi volume PostgreSQL đã khởi tạo không tự xoay mật khẩu trong database. Cần đổi credential tại database rồi cập nhật API/worker đồng bộ. Đổi `NEXT_PUBLIC_API_BASE_URL` phải build lại image `web`.
 
 ## 2. Dòng dữ liệu, model và registry
 
 | Thành phần | Hiện trạng trong repo | Quy tắc cho bản cài doanh nghiệp |
 | --- | --- | --- |
-| ASR | Worker dùng Faster-Whisper `small`; model tải từ Hugging Face lần đầu vào `models/asr/` nếu chưa cache | Chốt model/revision, checksum và license; cấp phát weights riêng cho mỗi bản cài, kiểm tra cache trước khi nhận audio. |
+| ASR | Worker dùng Faster-Whisper `large-v3-turbo`; model tải từ Hugging Face lần đầu vào `models/asr/` nếu chưa cache | Chốt model/revision, checksum và license; cấp phát weights riêng cho mỗi bản cài, kiểm tra cache trước khi nhận audio. |
 | LLM | `.env.example` chọn Gemini; worker hỗ trợ OpenAI-compatible endpoint, bao gồm Ollama trên host | Dùng endpoint local được phép nếu chính sách cấm gửi transcript ra ngoài. Cấu hình Gemini/Groq chỉ sau khi doanh nghiệp chấp thuận luồng dữ liệu và hợp đồng xử lý. |
 | Ollama weights | `ollama pull` tải vào kho Ollama trên máy chạy nó; có thể đặt `OLLAMA_MODELS` trỏ tới `models/ollama/` | Nếu chạy Ollama trong container, mount một volume hoặc thư mục weights bền cho **từng** bản cài và kiểm tra model hiện diện. Repo hiện chưa có service Ollama. |
 | Git/weights | `models/asr/` và `models/ollama/` bị Git ignore | Clone Git không chuyển weights. Dùng kho artifact nội bộ hoặc gói triển khai riêng có version/checksum; không đẩy weight lớn hay dữ liệu nhạy cảm vào Git chỉ để cài đặt. |
@@ -40,7 +58,7 @@ Sau khi image và model đã nằm tại máy/registry nội bộ, suy luận lo
 | --- | --- | --- |
 | Phân quyền | Auth register/login/me và JWT đã có, nhưng meeting route chưa bắt buộc actor/organization; export download và WebSocket thiếu guard đầy đủ. Xem [security baseline](../06-security/security-privacy.md). | Mọi request meeting, media, transcript, chat, export và WebSocket kiểm tra người dùng cùng quyền trên tài nguyên; test truy cập chéo giữa người dùng/cuộc họp và giữa organization nếu schema vẫn hỗ trợ. |
 | Mạng và mã hóa | [Compose phát triển](../../docker-compose.yml) publish nhiều cổng, chưa có TLS/proxy; PostgreSQL/LocalStack dùng credential thử nghiệm. | Chỉ mở HTTPS/VPN ingress; DB, Redis, storage, worker và Ollama ở mạng riêng; TLS, mã hóa lưu trữ, firewall và egress policy được kiểm tra từ bên ngoài host. |
-| Secret và cấu hình | `.env.example` có credential local và secret dự phòng; Compose đưa secret qua biến môi trường. | Secret riêng theo doanh nghiệp, cấp qua secret manager hoặc cơ chế tương đương, có rotation; không nằm trong image/Git/log; không còn giá trị mặc định trong cấu hình cuối. |
+| Secret và cấu hình | `.env.example` có credential local; Compose yêu cầu `JWT_SECRET` và `POSTGRES_PASSWORD` nhưng vẫn đưa secret qua biến môi trường. | Secret riêng theo doanh nghiệp, cấp qua secret manager hoặc cơ chế tương đương, có rotation; không nằm trong image/Git/log; không còn giá trị mặc định trong cấu hình cuối. |
 | Dữ liệu và lưu trữ | LocalStack là S3 giả lập cho phát triển; readiness chưa thử đọc ghi S3. | Dùng object storage bền được doanh nghiệp vận hành; policy bucket, signed URL, retention/xóa và quyền backup được test. Health/monitor phải kiểm tra dependency thực tế. |
 | Quan sát và khôi phục | Log redaction, audit đầy đủ, backup/restore và rollback doanh nghiệp chưa được xác nhận. | Có log không lộ transcript/token, audit truy cập và chỉnh sửa, cảnh báo, backup mã hóa, diễn tập restore và kế hoạch rollback có kết quả lưu lại. |
 | Chất lượng AI | ASR/diarization/LLM local là prototype/partial; chưa có benchmark trên dữ liệu mục tiêu. | Ghi model revision, phần cứng, dataset và kết quả WER/DER/evidence/latency theo [release gates](quality-and-release.md); xác nhận output phù hợp trước triển khai. |

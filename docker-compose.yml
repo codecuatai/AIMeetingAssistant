@@ -6,31 +6,25 @@ services:
     environment:
       APP_ENV: local
       LOG_LEVEL: INFO
-      WEB_ORIGINS: http://localhost:3000
+      WEB_ORIGINS: ${WEB_ORIGINS:-http://localhost:3000}
       PERSISTENCE_BACKEND: postgres
       OBJECT_STORAGE_BACKEND: s3
-      DATABASE_URL: postgresql+asyncpg://meeting:meeting@postgres:5432/meeting_assistant
-      REDIS_URL: redis://redis:6379/0
-      S3_ENDPOINT: http://storage:4566
-      S3_PUBLIC_ENDPOINT: http://localhost:4566
-      S3_ACCESS_KEY: test
-      S3_SECRET_KEY: test
-      S3_BUCKET: meeting-assets
-      JWT_SECRET: ${JWT_SECRET:-replace-me-before-production-32-chars-secret}
-      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
-      LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${MEETING_LLM_MODEL:-gemini-3.5-flash}
+      DATABASE_URL: postgresql+asyncpg://meeting:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/meeting_assistant
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:4566}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:4566}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-test}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-test}
+      S3_BUCKET: ${S3_BUCKET:-meeting-assets}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       ASR_PROVIDER: ${ASR_PROVIDER:-faster_whisper}
-      ASR_BASE_URL: ${ASR_BASE_URL:-https://api.groq.com/openai/v1}
-      ASR_API_KEY: ${ASR_API_KEY:-}
-      ASR_MODEL: ${ASR_MODEL:-small}
+      ASR_MODEL: ${ASR_MODEL:-large-v3-turbo}
       ASR_MODEL_DIR: ${ASR_MODEL_DIR:-/app/models/asr}
       ASR_DEVICE: ${ASR_DEVICE:-auto}
       ASR_COMPUTE_TYPE: ${ASR_COMPUTE_TYPE:-int8}
       ASR_BEAM_SIZE: ${ASR_BEAM_SIZE:-5}
       ASR_LANGUAGE: ${ASR_LANGUAGE:-vi}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
     volumes:
       - ./models/asr:/app/models/asr
     ports:
@@ -53,35 +47,29 @@ services:
       context: .
       dockerfile: infra/docker/worker.Dockerfile
     environment:
-      REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: postgresql://meeting:meeting@postgres:5432/meeting_assistant
-      S3_ENDPOINT: http://storage:4566
-      S3_ACCESS_KEY: test
-      S3_SECRET_KEY: test
-      S3_BUCKET: meeting-assets
-      S3_REGION: us-east-1
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: postgresql://meeting:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/meeting_assistant
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:4566}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-test}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-test}
+      S3_BUCKET: ${S3_BUCKET:-meeting-assets}
+      S3_REGION: ${S3_REGION:-us-east-1}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
       LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${MEETING_LLM_MODEL:-gemini-3.5-flash}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      LLM_MODEL: ${MEETING_LLM_MODEL:-gemini-3.5-flash-lite}
       ASR_PROVIDER: ${ASR_PROVIDER:-faster_whisper}
-      ASR_BASE_URL: ${ASR_BASE_URL:-https://api.groq.com/openai/v1}
-      ASR_API_KEY: ${ASR_API_KEY:-}
-      ASR_MODEL: ${ASR_MODEL:-small}
+      ASR_MODEL: ${ASR_MODEL:-large-v3-turbo}
       ASR_MODEL_DIR: ${ASR_MODEL_DIR:-/app/models/asr}
       ASR_DEVICE: ${ASR_DEVICE:-auto}
       ASR_COMPUTE_TYPE: ${ASR_COMPUTE_TYPE:-int8}
       ASR_BEAM_SIZE: ${ASR_BEAM_SIZE:-5}
       ASR_LANGUAGE: ${ASR_LANGUAGE:-vi}
-      ASR_MAX_FILE_BYTES: ${ASR_MAX_FILE_BYTES:-24000000}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      DIARIZATION_PROVIDER: ${DIARIZATION_PROVIDER:-energy}
-      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hashing}
-      TRANSLATION_PROVIDER: ${TRANSLATION_PROVIDER:-identity}
-      WORKER_STATE_BACKEND: ${WORKER_STATE_BACKEND:-postgres}
-      WORKER_OBJECT_STORAGE_BACKEND: ${WORKER_OBJECT_STORAGE_BACKEND:-s3}
-      WORKER_STAGE_DELAY_SECONDS: ${WORKER_STAGE_DELAY_SECONDS:-0.0}
+      DIARIZATION_PROVIDER: energy
+      EMBEDDING_PROVIDER: hashing
+      TRANSLATION_PROVIDER: identity
+      WORKER_STATE_BACKEND: postgres
+      WORKER_OBJECT_STORAGE_BACKEND: s3
     volumes:
       - ./models/asr:/app/models/asr
     depends_on:
@@ -97,7 +85,7 @@ services:
       context: .
       dockerfile: infra/docker/web.Dockerfile
       args:
-        NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api}
     environment:
       NODE_ENV: production
     ports:
@@ -111,7 +99,7 @@ services:
     environment:
       POSTGRES_DB: meeting_assistant
       POSTGRES_USER: meeting
-      POSTGRES_PASSWORD: meeting
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "5432:5432"
     volumes:
