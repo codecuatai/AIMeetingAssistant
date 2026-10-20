@@ -54,10 +54,10 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-test}
       S3_BUCKET: ${S3_BUCKET:-meeting-assets}
       S3_REGION: ${S3_REGION:-us-east-1}
-      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
-      LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${MEETING_LLM_MODEL:-gemini-3.5-flash-lite}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai_compatible}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-ollama}
+      LLM_MODEL: ${MEETING_LLM_MODEL:-qwen3:4b-instruct}
       ASR_PROVIDER: ${ASR_PROVIDER:-faster_whisper}
       ASR_MODEL: ${ASR_MODEL:-large-v3-turbo}
       ASR_MODEL_DIR: ${ASR_MODEL_DIR:-/app/models/asr}

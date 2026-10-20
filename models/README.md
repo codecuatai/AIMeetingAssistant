@@ -12,7 +12,7 @@ không tải model; nếu không đặt `OLLAMA_MODELS`, Ollama dùng kho mặc 
 Xem [hướng dẫn chạy toàn bộ dự án](../docs/00-getting-started.md) để cấu hình
 container worker gọi Ollama qua `host.docker.internal`.
 
-Mặc định hiện tại là `faster-whisper` model `small`, được tải tự động vào cache
+Mặc định hiện tại là `faster-whisper` model `large-v3-turbo`, được tải tự động vào cache
 Hugging Face bên dưới `asr/` ở lần chạy ASR đầu tiên. Có thể đổi model mà không
 đổi pipeline bằng các biến `ASR_PROVIDER`, `ASR_MODEL`, `ASR_MODEL_DIR`,
 `ASR_DEVICE` và `ASR_COMPUTE_TYPE` trong `.env`. Model khác runtime (ví dụ Qwen

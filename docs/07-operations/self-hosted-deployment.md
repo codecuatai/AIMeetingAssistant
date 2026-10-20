@@ -43,7 +43,7 @@ Sơ đồ là topology **cần xây dựng**. Compose hiện tại không có re
 | Thành phần | Hiện trạng trong repo | Quy tắc cho bản cài doanh nghiệp |
 | --- | --- | --- |
 | ASR | Worker dùng Faster-Whisper `large-v3-turbo`; model tải từ Hugging Face lần đầu vào `models/asr/` nếu chưa cache | Chốt model/revision, checksum và license; cấp phát weights riêng cho mỗi bản cài, kiểm tra cache trước khi nhận audio. |
-| LLM | `.env.example` chọn Gemini; worker hỗ trợ OpenAI-compatible endpoint, bao gồm Ollama trên host | Dùng endpoint local được phép nếu chính sách cấm gửi transcript ra ngoài. Cấu hình Gemini/Groq chỉ sau khi doanh nghiệp chấp thuận luồng dữ liệu và hợp đồng xử lý. |
+| LLM | `.env.example` chọn Ollama `qwen3:4b-instruct` trên host; worker vẫn hỗ trợ endpoint Gemini/OpenAI-compatible | Dùng endpoint local được phép nếu chính sách cấm gửi transcript ra ngoài. Cấu hình cloud chỉ sau khi doanh nghiệp chấp thuận luồng dữ liệu và hợp đồng xử lý. |
 | Ollama weights | `ollama pull` tải vào kho Ollama trên máy chạy nó; có thể đặt `OLLAMA_MODELS` trỏ tới `models/ollama/` | Nếu chạy Ollama trong container, mount một volume hoặc thư mục weights bền cho **từng** bản cài và kiểm tra model hiện diện. Repo hiện chưa có service Ollama. |
 | Git/weights | `models/asr/` và `models/ollama/` bị Git ignore | Clone Git không chuyển weights. Dùng kho artifact nội bộ hoặc gói triển khai riêng có version/checksum; không đẩy weight lớn hay dữ liệu nhạy cảm vào Git chỉ để cài đặt. |
 | Build/install | Docker image nền, npm/PyPI package, Ollama và ASR model có thể tải từ registry bên ngoài | Chuẩn bị image, package và model từ nguồn được duyệt; pin version/digest, scan và lưu inventory/SBOM trước khi phân phối. |

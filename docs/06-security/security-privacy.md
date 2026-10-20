@@ -38,7 +38,7 @@ Mô hình triển khai mục tiêu là **mỗi doanh nghiệp một stack, datab
 
 ### Phạm vi của lệnh khởi động local
 
-`docker compose up -d --build` trong [hướng dẫn bắt đầu](../00-getting-started.md) là lệnh **phát triển bằng dữ liệu thử**. `docker-compose.yml` công bố web, API, PostgreSQL, Redis và LocalStack ra các cổng host; các cổng không chỉ định địa chỉ bind cụ thể. PostgreSQL/LocalStack dùng credential thử nghiệm và JWT có secret dự phòng. Chọn ASR/Ollama local chỉ đổi nơi suy luận model, không bổ sung xác thực, mã hóa, phân quyền hay chính sách ngăn kết nối ra ngoài. `.env.example` hiện chọn Gemini, nên nếu dùng cấu hình đó, transcript được gửi tới Gemini trong bước trích xuất.
+`docker compose up -d --build` trong [hướng dẫn bắt đầu](../00-getting-started.md) là lệnh **phát triển bằng dữ liệu thử**. `docker-compose.yml` công bố web, API, PostgreSQL, Redis và LocalStack ra các cổng host; các cổng không chỉ định địa chỉ bind cụ thể. PostgreSQL/LocalStack dùng credential thử nghiệm và `.env.example` có JWT secret thử nghiệm. Chọn ASR/Ollama local chỉ đổi nơi suy luận model, không bổ sung xác thực, mã hóa, phân quyền hay chính sách ngăn kết nối ra ngoài. File mẫu chọn Ollama local; nếu đổi sang Gemini, transcript dùng để trích xuất được gửi tới Gemini.
 
 Mỗi doanh nghiệp tự host cần cấu hình triển khai riêng trước khi đưa dữ liệu họp thật vào hệ thống: giới hạn cổng và egress, cấp secret riêng, bật TLS, bảo vệ storage/backup, và hoàn thiện authorization trên meeting/asset/export/WebSocket. Chưa có profile triển khai doanh nghiệp đáp ứng đủ các điều kiện này trong repo; [runbook và gate mục tiêu](../07-operations/self-hosted-deployment.md) ghi rõ phần phải xây dựng.
 

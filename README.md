@@ -75,7 +75,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
-Trong `.env`, thay `JWT_SECRET` và `POSTGRES_PASSWORD` trước khi đưa stack lên máy khác. Mật khẩu PostgreSQL phải dùng ký tự an toàn trong URL (chẳng hạn chuỗi hex); với volume đã khởi tạo, sửa `.env` không tự đổi mật khẩu trong database. Khi đổi tên miền, cập nhật `WEB_ORIGINS`, `NEXT_PUBLIC_API_BASE_URL` và `S3_PUBLIC_ENDPOINT`; build lại `web` vì URL API được đóng vào frontend lúc build. Nếu dùng object storage khác LocalStack, cấu hình các biến `S3_*` trong file mẫu. File mẫu chọn Gemini, nên **cần đổi LLM trước khi xử lý audio** nếu muốn transcript chỉ đi qua model local:
+Trong `.env`, thay `JWT_SECRET` và `POSTGRES_PASSWORD` trước khi đưa stack lên máy khác. Mật khẩu PostgreSQL phải dùng ký tự an toàn trong URL (chẳng hạn chuỗi hex); với volume đã khởi tạo, sửa `.env` không tự đổi mật khẩu trong database. Khi đổi tên miền, cập nhật `WEB_ORIGINS`, `NEXT_PUBLIC_API_BASE_URL` và `S3_PUBLIC_ENDPOINT`; build lại `web` vì URL API được đóng vào frontend lúc build. Nếu dùng object storage khác LocalStack, cấu hình các biến `S3_*` trong file mẫu. File mẫu đã chọn Ollama local với `qwen3:4b-instruct`:
 
 ```dotenv
 ASR_MODEL=large-v3-turbo
