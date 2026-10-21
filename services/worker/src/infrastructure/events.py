@@ -1,3 +1,5 @@
+"""Kết nối trạng thái, sự kiện và dữ liệu của worker; phát sự kiện tiến trình."""
+
 from __future__ import annotations
 
 import json
@@ -5,6 +7,8 @@ from typing import Any, Protocol
 
 
 class ProgressPublisherPort(Protocol):
+    """Định nghĩa giao diện cho tiến trình publisher port để thay thế adapter mà không đổi nghiệp vụ."""
+    # Phát sự kiện tiến trình tới người theo dõi cuộc họp.
     def publish(self, meeting_id: str, event_type: str, payload: dict[str, Any]) -> None: ...
 
 
@@ -16,10 +20,12 @@ class ProgressPublisher:
     """
 
     def __init__(self, redis_url: str) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.redis_url = redis_url
         self._client = None
 
     def _redis(self):
+        """Tạo hoặc trả về kết nối Redis dùng để phát sự kiện."""
         if self._client is None:
             import redis
 
@@ -36,6 +42,7 @@ class ProgressPublisher:
         return self._client
 
     def publish(self, meeting_id: str, event_type: str, payload: dict[str, Any]) -> None:
+        """Phát sự kiện tiến trình tới người theo dõi cuộc họp."""
         try:
             self._redis().publish(
                 f"meeting:{meeting_id}:pipeline",

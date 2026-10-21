@@ -1,3 +1,5 @@
+"""Các tác vụ Celery của pipeline: cuộc họp tasks."""
+
 from .pipeline_tasks import (
     dispatch_pipeline,
     enqueue_pipeline,

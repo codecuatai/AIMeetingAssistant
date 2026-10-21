@@ -1,3 +1,4 @@
+/** Hiển thị trang giới thiệu và lối vào ứng dụng. */
 "use client";
 
 import React from "react";
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../features/auth/auth-context";
 
+/** Hiển thị nội dung giới thiệu sản phẩm. */
 export default function LandingPage() {
   const { user, isAuthenticated, logout } = useAuth();
 

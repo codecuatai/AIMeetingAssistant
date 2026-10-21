@@ -1,3 +1,4 @@
+# Khai báo gói API FastAPI, dependency runtime và công cụ kiểm thử/phân tích.
 [build-system]
 requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"

@@ -1,8 +1,10 @@
+/** Hiển thị biên bản, nguồn dẫn và trạng thái duyệt. */
 "use client";
 
 import { CheckCircle2, AlertTriangle, Play, Sparkles, RotateCcw, Loader2 } from "lucide-react";
 import type { MeetingOutput } from "@ai-meeting/contracts";
 
+/** Định nghĩa dữ liệu summary view props truyền giữa các thành phần. */
 interface SummaryViewProps {
   output: MeetingOutput["executiveSummary8Groups"];
   onSeekTo: (sourceId: string) => void;
@@ -13,6 +15,7 @@ interface SummaryViewProps {
   retryError?: string | null;
 }
 
+/** Trình bày biên bản và bằng chứng để người dùng rà soát. */
 export function SummaryView({ output, onSeekTo, failed, processing, onRetry, retrying, retryError }: SummaryViewProps) {
   const agreedDecision = output.finalDecisions[0];
   const unresolvedIssue = output.unresolvedIssues[0];

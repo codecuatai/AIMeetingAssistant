@@ -1,3 +1,5 @@
+"""Quản lý tài khoản và xác thực; triển khai nghiệp vụ qua các giao diện phụ thuộc."""
+
 from __future__ import annotations
 
 import inspect
@@ -15,16 +17,20 @@ from modules.identity.schemas import (
 
 
 async def _resolve(val: Any) -> Any:
+    """Tìm bản ghi người dùng theo định danh để xử lý xác thực."""
     if inspect.isawaitable(val):
         return await val
     return val
 
 
 class IdentityApplicationService:
+    """Triển khai danh tính application service và quản lý các thao tác liên quan."""
     def __init__(self, repository: Any) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.repository = repository
 
     async def register(self, request: RegisterRequest) -> AuthTokenResponse:
+        """Kiểm tra và tạo tài khoản người dùng mới."""
         existing = await _resolve(self.repository.get_by_email(str(request.email)))
         if existing is not None:
             raise HTTPException(
@@ -65,6 +71,7 @@ class IdentityApplicationService:
         )
 
     async def login(self, request: LoginRequest) -> AuthTokenResponse:
+        """Xác thực tài khoản và trả token cho phiên đăng nhập."""
         user = await _resolve(self.repository.get_by_email(str(request.email)))
         if user is None or not user.password_hash or not verify_password(request.password, user.password_hash):
             raise HTTPException(
@@ -95,6 +102,7 @@ class IdentityApplicationService:
         )
 
     async def get_user_profile(self, user_id: str) -> UserResponse:
+        """Trả về người dùng hồ sơ từ danh tính application service."""
         user = await _resolve(self.repository.get_by_id(user_id))
         if user is None:
             raise HTTPException(

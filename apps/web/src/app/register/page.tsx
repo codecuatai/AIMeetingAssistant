@@ -1,3 +1,4 @@
+/** Hiển thị biểu mẫu tạo tài khoản và xử lý lỗi đăng ký. */
 "use client";
 
 import React, { Suspense, useState, useEffect } from "react";
@@ -7,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Lock, Mail, User, Building, Eye, EyeOff, Sparkles, ArrowRight, AlertCircle, Home } from "lucide-react";
 import { useAuth } from "../../features/auth/auth-context";
 
+/** Thu thập thông tin và gửi yêu cầu đăng ký tài khoản. */
 function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -27,6 +29,7 @@ function RegisterForm() {
     }
   }, [isAuthenticated, redirectTarget, router]);
 
+  /** Kiểm tra biểu mẫu và gửi dữ liệu tới dịch vụ tương ứng. */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!displayName || !email || !password) return;
@@ -183,6 +186,7 @@ function RegisterForm() {
   );
 }
 
+/** Bọc biểu mẫu đăng ký trong trang Next.js. */
 export default function RegisterPage() {
   return (
     <div className="auth-page-container">

@@ -1,3 +1,4 @@
+/** Khai báo khung HTML và metadata gốc của ứng dụng Next.js. */
 import type { Metadata } from "next";
 import { AuthProvider } from "../features/auth/auth-context";
 import "../styles/tokens.css";
@@ -8,6 +9,7 @@ export const metadata: Metadata = {
   description: "Workspace họp kỹ thuật dựa trên bằng chứng cho các team phần mềm.",
 };
 
+/** Đặt phần tử HTML gốc và các provider dùng chung cho mọi trang. */
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="vi">

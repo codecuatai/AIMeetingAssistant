@@ -1,3 +1,4 @@
+# Build Next.js theo nhiều giai đoạn và chạy bản production trong image gọn hơn.
 FROM node:22-alpine AS build
 
 WORKDIR /app

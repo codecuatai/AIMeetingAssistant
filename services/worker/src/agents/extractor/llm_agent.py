@@ -1,3 +1,5 @@
+"""Trích xuất thông tin cuộc họp từ bản chép lời: mô hình ngôn ngữ agent."""
+
 from collections.abc import Mapping
 
 from pipelines.intelligence.aliasing import serialize_transcript_for_llm
@@ -26,7 +28,9 @@ Example shape:
 
 
 class LlmExtractor:
+    """Định nghĩa mô hình ngôn ngữ extractor cho thành phần này."""
     def extract(self, transcript: list[tuple[str, str, float, float]], *, schema_version: str) -> Mapping[str, object]:
+        """Tạo kết quả extract từ dữ liệu đầu vào của mô hình ngôn ngữ extractor."""
         serialized = serialize_transcript_for_llm(transcript)
         return build_llm_provider().generate(
             EXTRACTION_PROMPT,

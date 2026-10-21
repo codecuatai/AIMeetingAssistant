@@ -20,6 +20,7 @@ from modules.meetings.models import MeetingRecord
 
 
 class PostgresMeetingRepository:
+    """Triển khai postgres cuộc họp repository và quản lý các thao tác liên quan."""
     def __init__(
         self,
         database_url: str,
@@ -29,6 +30,7 @@ class PostgresMeetingRepository:
         user_email: str = "owner@local.invalid",
         user_name: str = "Local Owner",
     ) -> None:
+        """Lưu cấu hình kết nối và chuẩn bị repository cho các thao tác dữ liệu."""
         self.engine: AsyncEngine = create_async_engine(database_url, pool_pre_ping=True)
         self.organization_slug = organization_slug
         self.organization_name = organization_name
@@ -38,9 +40,11 @@ class PostgresMeetingRepository:
         self.user_id: UUID | None = None
 
     async def close(self) -> None:
+        """Đóng kết nối và giải phóng tài nguyên của adapter."""
         await self.engine.dispose()
 
     async def initialize(self) -> None:
+        """Chuẩn bị kho checkpoint trước khi chạy các giai đoạn pipeline."""
         async with self.engine.begin() as connection:
             # Ensure authentication schema exists even on existing pre-migration databases
             await connection.execute(
@@ -112,6 +116,7 @@ class PostgresMeetingRepository:
             self.user_id = user
 
     async def add(self, record: MeetingRecord) -> MeetingRecord:
+        """Thêm bản ghi vào repository để các bước sau truy xuất được tại PostgreSQL."""
         await self._ensure_defaults()
         async with self.engine.begin() as connection:
             await connection.execute(
@@ -135,6 +140,7 @@ class PostgresMeetingRepository:
         return record
 
     async def get(self, meeting_id: str) -> MeetingRecord | None:
+        """Đọc bản ghi theo định danh và trả None nếu không tìm thấy tại PostgreSQL."""
         async with self.engine.connect() as connection:
             row = (
                 await connection.execute(
@@ -167,6 +173,7 @@ class PostgresMeetingRepository:
             )
 
     async def list(self, *, limit: int = 50, offset: int = 0) -> List[MeetingRecord]:
+        """Liệt kê bản ghi theo bộ lọc và giới hạn phân trang tại PostgreSQL."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
@@ -180,6 +187,7 @@ class PostgresMeetingRepository:
         return [record for record in records if record is not None]
 
     async def stage_runs(self, meeting_id: str, revision: int) -> List[dict[str, object]]:
+        """Liệt kê trạng thái các giai đoạn pipeline của cuộc họp."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
@@ -194,6 +202,7 @@ class PostgresMeetingRepository:
         return [dict(row) for row in rows]
 
     async def save(self, record: MeetingRecord) -> MeetingRecord:
+        """Ghi trạng thái mới của bản ghi vào repository tại PostgreSQL."""
         async with self.engine.begin() as connection:
             await connection.execute(
                 text(
@@ -260,6 +269,7 @@ class PostgresMeetingRepository:
         return record
 
     async def delete(self, meeting_id: str) -> bool:
+        """Xóa bản ghi và dữ liệu phụ thuộc theo chính sách của repository tại PostgreSQL."""
         async with self.engine.begin() as connection:
             result = await connection.execute(
                 text("DELETE FROM meetings WHERE id = :id"),
@@ -268,6 +278,7 @@ class PostgresMeetingRepository:
         return result.rowcount > 0
 
     async def add_utterances(self, meeting_id: str, utterances: List[dict[str, object]]) -> None:
+        """Lưu utterances trong kho dữ liệu của thành phần."""
         async with self.engine.begin() as connection:
             await connection.execute(text("DELETE FROM utterances WHERE meeting_id = :id"), {"id": UUID(meeting_id)})
             for row in utterances:
@@ -280,6 +291,7 @@ class PostgresMeetingRepository:
                 )
 
     async def get_utterances(self, meeting_id: str) -> List[dict[str, object]]:
+        """Trả về utterances từ postgres cuộc họp repository."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
@@ -305,6 +317,7 @@ class PostgresMeetingRepository:
         ]
 
     async def assets(self, meeting_id: str) -> List[dict[str, object]]:
+        """Liệt kê metadata các tài sản gắn với cuộc họp."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
@@ -329,6 +342,7 @@ class PostgresMeetingRepository:
         ]
 
     async def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
+        """Lưu tài sản trong kho dữ liệu của thành phần."""
         async with self.engine.begin() as connection:
             await connection.execute(
                 text(
@@ -348,6 +362,7 @@ class PostgresMeetingRepository:
         return asset
 
     async def get_asset(self, meeting_id: str, asset_id: str) -> dict[str, object] | None:
+        """Trả về tài sản từ postgres cuộc họp repository."""
         async with self.engine.connect() as connection:
             row = (
                 await connection.execute(
@@ -371,6 +386,7 @@ class PostgresMeetingRepository:
         }
 
     async def update_asset_sha256(self, meeting_id: str, asset_id: str, sha256: str) -> dict[str, object] | None:
+        """Lưu tài sản sha256 trong kho dữ liệu của thành phần."""
         async with self.engine.begin() as connection:
             result = await connection.execute(
                 text("UPDATE meeting_assets SET sha256 = :sha256 WHERE meeting_id = :meeting_id AND id = :id"),
@@ -381,15 +397,19 @@ class PostgresMeetingRepository:
         return await self.get_asset(meeting_id, asset_id)
 
     async def _ensure_defaults(self) -> None:
+        """Bổ sung giá trị mặc định cho bản ghi cũ trong database."""
         if self.organization_id is None or self.user_id is None:
             await self.initialize()
 
 
 class PostgresIdentityRepository:
+    """Triển khai postgres danh tính repository và quản lý các thao tác liên quan."""
     def __init__(self, engine: AsyncEngine) -> None:
+        """Lưu cấu hình kết nối và chuẩn bị repository cho các thao tác dữ liệu."""
         self.engine = engine
 
     async def get_by_email(self, email: str):
+        """Trả về by email từ postgres danh tính repository."""
         from modules.identity.models import UserRecord
 
         async with self.engine.connect() as connection:
@@ -420,6 +440,7 @@ class PostgresIdentityRepository:
             )
 
     async def get_by_id(self, user_id: str):
+        """Trả về by id từ postgres danh tính repository."""
         from modules.identity.models import UserRecord
 
         async with self.engine.connect() as connection:
@@ -456,6 +477,7 @@ class PostgresIdentityRepository:
         display_name: str,
         organization_name: str | None = None,
     ):
+        """Tạo bản ghi mới sau khi kiểm tra dữ liệu đầu vào."""
         from uuid import uuid4
         from modules.identity.models import UserRecord
 

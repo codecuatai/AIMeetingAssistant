@@ -1,3 +1,5 @@
+"""Thành phần dự án; khởi tạo FastAPI, middleware và vòng đời ứng dụng."""
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,6 +13,7 @@ from dependencies import object_storage
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    """Khởi tạo và đóng tài nguyên dùng chung trong vòng đời FastAPI."""
     initialize = getattr(meeting_repository, "initialize", None)
     if initialize is not None:
         await initialize()

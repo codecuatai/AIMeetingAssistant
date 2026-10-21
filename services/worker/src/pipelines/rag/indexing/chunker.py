@@ -1,8 +1,11 @@
+"""Tạo đoạn và chỉ mục tìm kiếm cuộc họp: chunker."""
+
 from dataclasses import dataclass
 
 
 @dataclass(frozen=True, slots=True)
 class TranscriptChunk:
+    """Biểu diễn bản chép lời đoạn dữ liệu và các trường dữ liệu liên quan."""
     chunk_id: str
     meeting_id: str
     source_ids: tuple[str, ...]
@@ -10,6 +13,7 @@ class TranscriptChunk:
 
 
 def chunk_transcript(meeting_id: str, rows: list[tuple[str, str]], max_chars: int = 1200) -> list[TranscriptChunk]:
+    """Chia transcript thành các phần giới hạn độ dài và giữ source ID."""
     if max_chars <= 0:
         raise ValueError("max_chars must be positive")
     chunks: list[TranscriptChunk] = []

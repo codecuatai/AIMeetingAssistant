@@ -1,18 +1,23 @@
+/** Thu âm trình duyệt và gửi bản ghi để xử lý. */
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Mic, Monitor, Radio, Square } from "lucide-react";
 import { api } from "../../features/meetings/api";
 
+/** Định nghĩa dữ liệu recording phase truyền giữa các thành phần. */
 type RecordingPhase = "idle" | "requesting" | "recording" | "stopping" | "uploading" | "complete";
+/** Định nghĩa dữ liệu capture mode truyền giữa các thành phần. */
 type CaptureMode = "full" | "microphone";
 
+/** Định dạng thời lượng ghi âm đang chạy. */
 function formatRecordingTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
   const remaining = Math.floor(seconds % 60).toString().padStart(2, "0");
   return `${minutes}:${remaining}`;
 }
 
+/** Ghi âm microphone và âm thanh được chia sẻ trong trình duyệt. */
 export function LiveRecordingPanel({
   meetingId,
   meetingStatus,
@@ -47,6 +52,7 @@ export function LiveRecordingPanel({
     };
   }, []);
 
+  /** Xin quyền thiết bị, tạo MediaRecorder và bắt đầu thu âm. */
   async function startRecording() {
     if (phase !== "idle") return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -183,6 +189,7 @@ export function LiveRecordingPanel({
     }
   }
 
+  /** Dừng thu âm, tải bản ghi lên và khởi chạy xử lý. */
   function stopRecording() {
     if (phase === "recording") recorderRef.current?.stop();
   }

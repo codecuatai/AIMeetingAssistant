@@ -1,3 +1,4 @@
+-- Lưu checkpoint, sự kiện và dữ liệu pipeline để worker có thể chạy lại an toàn.
 CREATE TABLE IF NOT EXISTS pipeline_stage_runs (
     meeting_id UUID NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
     pipeline_revision INTEGER NOT NULL,

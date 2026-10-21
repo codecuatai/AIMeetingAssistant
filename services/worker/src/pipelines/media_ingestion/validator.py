@@ -1,3 +1,5 @@
+"""Kiểm tra và chuẩn hóa media đầu vào: validator."""
+
 from pathlib import Path
 
 from .models import InvalidMedia, MediaKind, MediaValidationResult
@@ -11,6 +13,7 @@ def detect_media_format(
     max_bytes: int = MAX_MEDIA_BYTES,
     content_type: str | None = None,
 ) -> MediaValidationResult:
+    """Phát hiện tệp media định dạng từ dữ liệu đầu vào."""
     if not data:
         raise InvalidMedia("media payload is empty")
     if len(data) > max_bytes:

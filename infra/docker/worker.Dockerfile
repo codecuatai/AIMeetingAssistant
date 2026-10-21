@@ -1,3 +1,4 @@
+# Đóng gói Celery worker cùng FFmpeg để xử lý media và pipeline AI.
 FROM python:3.12-slim
 
 RUN apt-get update \

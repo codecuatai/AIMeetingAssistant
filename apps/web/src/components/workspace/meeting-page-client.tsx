@@ -1,3 +1,4 @@
+/** Nạp cuộc họp và theo dõi pipeline trên trang chi tiết. */
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -7,6 +8,7 @@ import type { MeetingFixture } from "../../features/meetings/model";
 import { MeetingWorkspace } from "./meeting-workspace";
 import { AppShell } from "../layout/app-shell";
 
+/** Theo dõi trạng thái pipeline và cập nhật chi tiết cuộc họp. */
 export function MeetingPageClient({ meetingId }: { meetingId: string }) {
   const router = useRouter();
   const [meeting, setMeeting] = useState<MeetingFixture | null>(null);
@@ -31,6 +33,7 @@ export function MeetingPageClient({ meetingId }: { meetingId: string }) {
     // Each audio stage persists its asset before the next one starts. Poll
     // assets during processing, but only update the fixture when a stage has
     // appeared so existing audio players keep their current source.
+    /** Tải lại trạng thái cuộc họp khi pipeline còn hoạt động. */
     const pollStatus = async () => {
       if (inFlight) return;
       inFlight = true;

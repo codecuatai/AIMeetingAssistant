@@ -1,9 +1,12 @@
+"""Kiểm thử hành vi API và miền: xác thực API."""
+
 from fastapi.testclient import TestClient
 
 from main import app
 
 
 def test_login_success() -> None:
+    """Kiểm tra đăng nhập success theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         response = client.post(
             "/api/v1/auth/login",
@@ -22,6 +25,7 @@ def test_login_success() -> None:
 
 
 def test_login_invalid_password() -> None:
+    """Kiểm tra đăng nhập invalid mật khẩu theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         response = client.post(
             "/api/v1/auth/login",
@@ -35,6 +39,7 @@ def test_login_invalid_password() -> None:
 
 
 def test_login_nonexistent_email() -> None:
+    """Kiểm tra đăng nhập nonexistent email theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         response = client.post(
             "/api/v1/auth/login",
@@ -48,6 +53,7 @@ def test_login_nonexistent_email() -> None:
 
 
 def test_register_and_authenticate_flow() -> None:
+    """Kiểm tra đăng ký and authenticate flow theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         # Register new user
         reg_response = client.post(
@@ -89,6 +95,7 @@ def test_register_and_authenticate_flow() -> None:
 
 
 def test_register_duplicate_email() -> None:
+    """Kiểm tra đăng ký duplicate email theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         response = client.post(
             "/api/v1/auth/register",
@@ -103,6 +110,7 @@ def test_register_duplicate_email() -> None:
 
 
 def test_get_me_unauthorized() -> None:
+    """Kiểm tra get me unauthorized theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         response = client.get("/api/v1/auth/me")
         assert response.status_code == 401
@@ -110,6 +118,7 @@ def test_get_me_unauthorized() -> None:
 
 
 def test_get_me_invalid_token() -> None:
+    """Kiểm tra get me invalid token theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         response = client.get(
             "/api/v1/auth/me",

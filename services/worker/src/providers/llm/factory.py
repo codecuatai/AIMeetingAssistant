@@ -1,3 +1,5 @@
+"""Adapter mô hình ngôn ngữ; chọn adapter theo cấu hình runtime."""
+
 from .config import LlmSettings
 from .heuristic import HeuristicStructuredLlm
 from .openai_compatible import OpenAICompatibleStructuredLlm
@@ -5,6 +7,7 @@ from .ports import StructuredLlmProvider
 
 
 def build_llm_provider(settings: LlmSettings | None = None) -> StructuredLlmProvider:
+    """Tạo mô hình ngôn ngữ nhà cung cấp từ dữ liệu đầu vào."""
     config = settings or LlmSettings()
     if config.provider in {"openai_compatible", "gemini"}:
         base_url = config.base_url

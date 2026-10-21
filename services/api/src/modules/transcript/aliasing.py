@@ -1,3 +1,5 @@
+"""Định danh nguồn trong bản chép lời; tạo định danh nguồn ổn định cho bản chép lời."""
+
 from collections.abc import Iterable
 
 

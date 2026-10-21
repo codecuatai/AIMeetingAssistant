@@ -1,9 +1,11 @@
+/** Quản lý phiên đăng nhập và cấp trạng thái xác thực cho giao diện. */
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import type { User, LoginRequest, RegisterRequest } from "@ai-meeting/contracts";
 import { createConfiguredApiClient, setAuthToken, ApiError } from "../../lib/api-client";
 
+/** Định nghĩa dữ liệu auth context type truyền giữa các thành phần. */
 interface AuthContextType {
   user: User | null;
   token: string | null;
@@ -21,6 +23,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const TOKEN_KEY = "ai_meeting_auth_token";
 const USER_KEY = "ai_meeting_auth_user";
 
+/** Lưu phiên người dùng và cung cấp thao tác đăng nhập, đăng ký. */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -75,6 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
   }, [token, logout]);
 
+  /** Gửi thông tin đăng nhập và lưu phiên người dùng. */
   const login = async (credentials: LoginRequest) => {
     setError(null);
     setIsLoading(true);
@@ -95,6 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  /** Tạo tài khoản và lưu phiên người dùng. */
   const register = async (payload: RegisterRequest) => {
     setError(null);
     setIsLoading(true);
@@ -134,6 +139,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Trả về auth context và báo lỗi khi dùng ngoài AuthProvider. */
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {

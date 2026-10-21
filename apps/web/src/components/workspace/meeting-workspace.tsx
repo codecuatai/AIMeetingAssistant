@@ -1,3 +1,4 @@
+/** Điều phối các tab, dữ liệu và thao tác của workspace cuộc họp. */
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -45,10 +46,13 @@ const tabItems: Array<{ key: MeetingTab; label: string; description: string; ico
 
 const validTabs = new Set<MeetingTab>(tabItems.map((item) => item.key));
 
+/** Định nghĩa dữ liệu tab progress truyền giữa các thành phần. */
 type TabProgress = "complete" | "processing" | "failed" | "pending";
 
+/** Suy ra tiến trình từng tab từ trạng thái các giai đoạn pipeline. */
 function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress> {
   const status = fixture.status;
+  /** Tìm trạng thái của một giai đoạn pipeline. */
   const stage = (name: string) => fixture.pipelineStages?.find((item) => item.stage === name)?.status;
   const hasOriginal = fixture.assets?.some((asset) => asset.kind === "ORIGINAL_MEDIA") ?? false;
   const audioRun = stage("AUDIO_PREPROCESSING_ARTIFACTS") ?? stage("AUDIO_PREPROCESSING");
@@ -83,7 +87,9 @@ const progressLabels: Record<TabProgress, string> = {
   complete: "Đã xong", processing: "Đang xử lý", failed: "Gặp lỗi", pending: "Chờ xử lý",
 };
 
+/** Tìm thông tin chi tiết của giai đoạn pipeline. */
 function stageDetail(tab: MeetingTab, fixture: MeetingFixture): string | null {
+  /** Xác định giai đoạn pipeline đã gặp lỗi hay chưa. */
   const failed = (stage: string) => fixture.pipelineStages?.some((item) => item.stage === stage && item.status === "FAILED");
   if (tab === "recording" && fixture.status === "FAILED" && !fixture.assets?.some((asset) => asset.kind === "ORIGINAL_MEDIA")) return "Chưa lưu được tệp nguồn để bắt đầu xử lý.";
   if (tab === "audio" && failed("MEDIA_INGESTION")) return "Đã lưu tệp gốc nhưng không đọc được định dạng âm thanh để xử lý.";
@@ -96,18 +102,21 @@ function stageDetail(tab: MeetingTab, fixture: MeetingFixture): string | null {
   return null;
 }
 
+/** Đọc tab đang mở từ URL hash. */
 function tabFromHash(defaultTab: MeetingTab): MeetingTab {
   if (typeof window === "undefined") return defaultTab;
   const value = window.location.hash.replace(/^#/, "") as MeetingTab;
   return validTabs.has(value) ? value : defaultTab;
 }
 
+/** Định dạng kích thước media theo đơn vị dễ đọc. */
 function formatMediaSize(bytes?: number): string | null {
   if (bytes === undefined || !Number.isFinite(bytes)) return null;
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Định dạng thời lượng media để hiển thị. */
 function formatMediaDuration(seconds: number): string | null {
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
   const minutes = Math.floor(seconds / 60);
@@ -115,8 +124,10 @@ function formatMediaDuration(seconds: number): string | null {
   return `${minutes}:${remaining}`;
 }
 
+/** Giữ URL tài sản cũ khi lần tải mới chưa có URL thay thế. */
 function keepStableAssetUrls(previous: MeetingFixture, next: MeetingFixture): MeetingFixture {
   if (previous.id !== next.id) return next;
+  /** Trả nguyên giá trị khi không cần chuyển đổi dữ liệu. */
   const identity = (asset: NonNullable<MeetingFixture["assets"]>[number]) =>
     `${asset.kind}:${asset.objectKey ?? asset.assetId ?? "unknown"}`;
   const previousAssets = new Map((previous.assets ?? []).map((asset) => [identity(asset), asset.downloadUrl]));
@@ -137,6 +148,7 @@ function keepStableAssetUrls(previous: MeetingFixture, next: MeetingFixture): Me
   };
 }
 
+/** Kết nối các tab cuộc họp với dữ liệu và API hành động. */
 export function MeetingWorkspace({
   fixture,
   onRefresh,
@@ -192,6 +204,7 @@ export function MeetingWorkspace({
   const activeTabDetail = stageDetail(activeTab, currentFixture);
 
   useEffect(() => {
+    /** Đồng bộ tab đang mở với URL hash. */
     const handleHashChange = () => setActiveTab(tabFromHash("recording"));
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
@@ -208,16 +221,19 @@ export function MeetingWorkspace({
     }
   }, [activeTab, audioUrl, transcript]);
 
+  /** Chuyển tab và cập nhật URL hash. */
   function changeTab(tab: MeetingTab) {
     setActiveTab(tab);
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${tab}`);
   }
 
+  /** Gửi yêu cầu xác nhận biên bản và tải lại dữ liệu. */
   async function approveMeeting() {
     await api.review(currentFixture.id, "CONFIRM");
     await onRefresh?.();
   }
 
+  /** Yêu cầu chạy lại pipeline tạo biên bản. */
   async function retrySummary() {
     if (isRetryingSummary) return;
     setIsRetryingSummary(true);
@@ -233,6 +249,7 @@ export function MeetingWorkspace({
     }
   }
 
+  /** Tạo và tải xuống bản xuất cuộc họp. */
   async function exportMeeting() {
     const response = await api.exportMeeting(currentFixture.id, "markdown");
     const blobUrl = URL.createObjectURL(await api.downloadExport(currentFixture.id, response.asset.assetId));
@@ -246,6 +263,7 @@ export function MeetingWorkspace({
     await onRefresh?.();
   }
 
+  /** Gửi cập nhật việc cần làm và làm mới cuộc họp. */
   async function updateAction(taskId: string, update: { status?: (typeof output.actionItems)[number]["status"]; assignee?: string }) {
     await api.updateAction(currentFixture.id, taskId, update);
     setCurrentFixture((previous) => {
@@ -267,6 +285,7 @@ export function MeetingWorkspace({
     });
   }
 
+  /** Tạo việc cần làm mới và làm mới cuộc họp. */
   async function createAction(payload: {
     taskDescription: string;
     assignee?: string | null;

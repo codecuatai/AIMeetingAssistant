@@ -1,3 +1,5 @@
+"""Nhận dạng giọng nói theo thời gian thực: asr."""
+
 from __future__ import annotations
 
 import asyncio
@@ -16,6 +18,7 @@ class RealtimeAsrError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class RealtimeTranscript:
+    """Định nghĩa realtime bản chép lời cho thành phần này."""
     text: str
     segments: list[dict[str, object]]
     duration_seconds: float
@@ -25,14 +28,17 @@ class RealtimeAsr:
     """Transcribe short accumulated WebM buffers without exposing provider keys."""
 
     def __init__(self) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self._local_provider: LocalFasterWhisperRealtime | None = None
 
     async def transcribe(self, payload: bytes, *, duration_seconds: float) -> RealtimeTranscript:
+        """Chuyển audio thành các đoạn văn bản có mốc thời gian."""
         if not payload:
             return RealtimeTranscript("", [], duration_seconds)
         return await asyncio.to_thread(self._transcribe_sync, payload, duration_seconds)
 
     def _transcribe_sync(self, payload: bytes, duration_seconds: float) -> RealtimeTranscript:
+        """Gửi audio tới ASR đồng bộ rồi chuẩn hóa các đoạn trả về."""
         if settings.asr_provider in {"faster_whisper", "local_faster_whisper", "whisper_local"}:
             if self._local_provider is None:
                 self._local_provider = LocalFasterWhisperRealtime(settings)

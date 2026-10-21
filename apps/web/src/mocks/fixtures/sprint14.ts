@@ -1,3 +1,4 @@
+/** Cung cấp dữ liệu cuộc họp Sprint 14 cố định cho demo và test. */
 import type { MeetingFixture } from "../../features/meetings/model";
 
 export const sprint14Fixture: MeetingFixture = {

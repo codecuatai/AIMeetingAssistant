@@ -1,3 +1,5 @@
+"""Kiểm tra và chuẩn hóa media đầu vào: normalizer."""
+
 from __future__ import annotations
 
 import hashlib
@@ -13,9 +15,11 @@ class FfmpegNormalizer:
     """Normalize arbitrary supported media to mono 16 kHz PCM WAV."""
 
     def __init__(self, *, max_bytes: int = 209_715_200) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.max_bytes = max_bytes
 
     def normalize(self, payload: bytes, filename: str) -> tuple[bytes, str]:
+        """Tạo kết quả chuẩn hóa từ dữ liệu đầu vào của ffmpeg normalizer."""
         return self._run_ffmpeg(payload, filename, sample_rate=16_000)
 
     def process_stage(self, payload: bytes, filename: str, stage: str) -> tuple[bytes, str]:
@@ -48,6 +52,7 @@ class FfmpegNormalizer:
         sample_rate: int,
         audio_filter: str | None = None,
     ) -> tuple[bytes, str]:
+        """Chạy FFmpeg và báo lỗi khi chuẩn hóa audio thất bại."""
         if not payload:
             raise InvalidMedia("media payload is empty")
         if len(payload) > self.max_bytes:
@@ -78,5 +83,6 @@ class FfmpegNormalizer:
 
 
 def wav_duration(payload: bytes) -> float:
+    """Đọc header WAV để tính thời lượng audio đầu vào."""
     with wave.open(__import__("io").BytesIO(payload), "rb") as reader:
         return reader.getnframes() / max(reader.getframerate(), 1)

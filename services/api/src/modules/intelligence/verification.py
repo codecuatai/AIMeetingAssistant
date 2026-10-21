@@ -1,3 +1,5 @@
+"""Kiểm tra và tạo nội dung có bằng chứng: verification."""
+
 from domain.models import ActionItem, DecisionItem, UtteranceEvidence
 from modules.intelligence.evidence import ValidationResult, validate_summary_with
 

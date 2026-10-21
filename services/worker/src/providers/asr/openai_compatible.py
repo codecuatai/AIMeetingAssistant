@@ -1,3 +1,5 @@
+"""Adapter nhận dạng giọng nói; gọi API tương thích OpenAI."""
+
 from __future__ import annotations
 
 import io
@@ -12,6 +14,7 @@ from pipelines.speech_to_text.models import TranscriptSegment
 
 
 class OpenAICompatibleAsrProvider:
+    """Triển khai open aicompatible asr nhà cung cấp và quản lý các thao tác liên quan."""
     chunk_overlap_seconds = 1.5
 
     def __init__(
@@ -24,6 +27,7 @@ class OpenAICompatibleAsrProvider:
         max_file_bytes: int = 24_000_000,
         store,
     ) -> None:
+        """Lưu cấu hình provider và kho media dùng cho các lần xử lý sau."""
         if not api_key or not base_url:
             raise ValueError("ASR_BASE_URL and ASR_API_KEY are required")
         self.base_url = base_url.rstrip("/")
@@ -34,6 +38,7 @@ class OpenAICompatibleAsrProvider:
         self.store = store
 
     def transcribe(self, audio_object_key: str, glossary: Sequence[str]) -> list[TranscriptSegment]:
+        """Chuyển audio thành các đoạn văn bản có mốc thời gian."""
         media = self.store.get(audio_object_key)
         chunks = self._chunks(media)
         output: list[TranscriptSegment] = []
@@ -49,6 +54,7 @@ class OpenAICompatibleAsrProvider:
         offset: float,
         duration: float,
     ) -> list[TranscriptSegment]:
+        """Gửi một phần audio tới dịch vụ ASR và chuẩn hóa kết quả."""
         boundary = f"----meeting-{uuid.uuid4().hex}"
         chunks = [
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{self.model}\r\n",
@@ -103,6 +109,7 @@ class OpenAICompatibleAsrProvider:
         ]
 
     def _chunks(self, media: bytes) -> list[tuple[float, bytes, float]]:
+        """Chia audio thành các phần phù hợp giới hạn kích thước provider."""
         if len(media) <= self.max_file_bytes:
             return [(0.0, media, self._wav_duration(media))]
         try:
@@ -138,6 +145,7 @@ class OpenAICompatibleAsrProvider:
 
     @staticmethod
     def _wav_duration(media: bytes) -> float:
+        """Tính thời lượng của tệp WAV từ metadata âm thanh."""
         try:
             with wave.open(io.BytesIO(media), "rb") as source:
                 return source.getnframes() / source.getframerate()

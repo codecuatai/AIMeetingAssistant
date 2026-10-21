@@ -1,3 +1,5 @@
+"""Điều phối các giai đoạn xử lý cuộc họp; chạy và checkpoint từng giai đoạn pipeline."""
+
 from __future__ import annotations
 
 import hashlib
@@ -40,6 +42,7 @@ class PipelineRunner:
         meetings: MeetingStore | None = None,
         events: ProgressPublisherPort | None = None,
     ) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.settings = settings
         self.objects = store or build_object_store(settings)
         self.state = state or build_state_store(settings)
@@ -54,9 +57,11 @@ class PipelineRunner:
         self.normalizer = FfmpegNormalizer(max_bytes=settings.media_max_bytes)
 
     def initialize(self) -> None:
+        """Chuẩn bị kho checkpoint trước khi chạy các giai đoạn pipeline."""
         self.state.initialize()
 
     def run(self, meeting_id: str, revision: int = 1, *, export_format: str | None = None) -> dict[str, Any]:
+        """Chạy các giai đoạn media, ASR, trích xuất và chỉ mục; đánh dấu cuộc họp sẵn sàng khi hoàn tất."""
         self.initialize()
         meeting = self.meetings.meeting(meeting_id)
         revision = int(revision or meeting["revision"] or 1)
@@ -80,6 +85,7 @@ class PipelineRunner:
         }
 
     def run_media(self, meeting_id: str, revision: int = 1) -> dict[str, Any]:
+        """Tiếp nhận media, tiền xử lý audio và lưu kết quả từng giai đoạn."""
         self.initialize()
         original = self._original_asset(meeting_id)
         media = self._stage(meeting_id, revision, "MEDIA_INGESTION", lambda: self._ingest(original))
@@ -100,6 +106,7 @@ class PipelineRunner:
         return {"media": media, "normalized": normalized}
 
     def run_speech(self, meeting_id: str, revision: int = 1, *, normalized: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Tạo transcript và gán speaker cho các đoạn đã nhận dạng."""
         self.initialize()
         if normalized is None:
             normalized = self._normalized_output(meeting_id, revision)
@@ -125,6 +132,7 @@ class PipelineRunner:
         return {"transcript": transcript, "aligned": aligned}
 
     def _normalized_output(self, meeting_id: str, revision: int) -> dict[str, Any] | None:
+        """Đọc đầu ra audio chuẩn hóa từ checkpoint trước đó."""
         for stage in ("AUDIO_PREPROCESSING_ARTIFACTS", "AUDIO_PREPROCESSING"):
             state = self.state.get(meeting_id, revision, stage)
             if state and state.status == "COMPLETED":
@@ -132,6 +140,7 @@ class PipelineRunner:
         return None
 
     def run_intelligence(self, meeting_id: str, revision: int = 1) -> dict[str, Any]:
+        """Trích xuất, xác minh và lưu biên bản có bằng chứng."""
         self.initialize()
         meeting = self.meetings.meeting(meeting_id)
         aligned_state = self.state.get(meeting_id, revision, "SPEAKER_DIARIZATION")
@@ -147,6 +156,7 @@ class PipelineRunner:
         )
 
     def run_rag(self, meeting_id: str, revision: int = 1) -> dict[str, Any]:
+        """Tạo chỉ mục tra cứu từ transcript đã căn chỉnh."""
         self.initialize()
         aligned_state = self.state.get(meeting_id, revision, "SPEAKER_DIARIZATION")
         if aligned_state is None or aligned_state.status != "COMPLETED":
@@ -168,6 +178,7 @@ class PipelineRunner:
         meeting: dict[str, Any] | None = None,
         summary: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Dựng và lưu bản xuất cuộc họp theo định dạng chỉ định."""
         from pipelines.exports.service import ExportService
 
         meeting = meeting or self.meetings.meeting(meeting_id)
@@ -198,6 +209,7 @@ class PipelineRunner:
         *,
         status: str | None = None,
     ) -> dict[str, Any]:
+        """Chạy một giai đoạn có lưu checkpoint, kết quả và lỗi để hỗ trợ retry."""
         existing = self.state.get(meeting_id, revision, stage)
         if existing and existing.status == "COMPLETED":
             return existing.output
@@ -225,12 +237,14 @@ class PipelineRunner:
             raise
 
     def _original_asset(self, meeting_id: str) -> dict[str, Any]:
+        """Lấy media gốc của cuộc họp làm đầu vào pipeline."""
         assets = self.meetings.assets(meeting_id, "ORIGINAL_MEDIA")
         if not assets:
             raise FileNotFoundError(f"meeting has no ORIGINAL_MEDIA asset: {meeting_id}")
         return assets[-1]
 
     def _ingest(self, asset: dict[str, Any]) -> dict[str, Any]:
+        """Đọc media gốc và tạo đầu vào cho pipeline xử lý âm thanh."""
         payload = self.objects.get(asset["objectKey"])
         filename = str(asset["objectKey"]).rsplit("/", 1)[-1]
         detected = detect_media_format(
@@ -247,6 +261,7 @@ class PipelineRunner:
         }
 
     def _preprocess(self, meeting_id: str, revision: int, original: dict[str, Any], media: dict[str, Any]) -> dict[str, Any]:
+        """Tạo các phiên bản audio trung gian và audio chuẩn hóa cho ASR."""
         payload = self.objects.get(original["objectKey"])
         filename = str(original["objectKey"]).rsplit("/", 1)[-1]
         original_sha256 = str(original.get("sha256") or hashlib.sha256(payload).hexdigest())
@@ -359,6 +374,7 @@ class PipelineRunner:
         }
 
     def _transcribe(self, meeting_id: str, normalized: dict[str, Any]) -> dict[str, Any]:
+        """Nhận dạng audio thành các đoạn văn bản có mốc thời gian và lưu vào cuộc họp."""
         segments = apply_filters(self.asr.transcribe(normalized["objectKey"], []))
         rows = [
             {"sourceId": segment.source_id, "startTime": segment.start_time, "endTime": segment.end_time, "text": segment.text, "confidence": segment.confidence, "isRetracted": segment.is_retracted}
@@ -368,6 +384,7 @@ class PipelineRunner:
         return {"segments": rows, "count": len(rows)}
 
     def _diarize(self, meeting_id: str, normalized: dict[str, Any], transcript: dict[str, Any]) -> dict[str, Any]:
+        """Gắn nhãn người nói cho đoạn ASR bằng thời gian chồng lấp với lượt nói."""
         segments = [AlignedSegment(row["sourceId"], row["startTime"], row["endTime"], None) for row in transcript["segments"]]
         turns = self.diarizer.diarize(normalized["objectKey"])
         aligned = majority_overlap_alignment(segments, turns)
@@ -379,6 +396,7 @@ class PipelineRunner:
         return {"segments": rows, "speakerCount": len({row["speakerLabel"] for row in rows if row.get("speakerLabel")})}
 
     def _extract_and_verify(self, meeting: dict[str, Any], aligned: dict[str, Any]) -> dict[str, Any]:
+        """Trích xuất nội dung và kiểm tra nguồn dẫn trước khi lưu biên bản."""
         rows = aligned["segments"]
         transcript = [(row["sourceId"], row["text"], row["startTime"], row["endTime"]) for row in rows]
         proposal = dict(self.extractor.extract(transcript, schema_version="1.0.0"))
@@ -388,6 +406,7 @@ class PipelineRunner:
         return {"summary": summary, "rejectedItems": rejected}
 
     def _index_rag(self, meeting_id: str, aligned: dict[str, Any]) -> dict[str, Any]:
+        """Lập chỉ mục các đoạn transcript đã căn chỉnh để phục vụ hỏi đáp."""
         rows = [(row["sourceId"], row["text"]) for row in aligned["segments"]]
         chunks, embeddings = RagIndexer(self.embedder).build(meeting_id, rows)
         serialized = [{"chunkId": chunk.chunk_id, "sourceIds": list(chunk.source_ids), "text": chunk.text} for chunk in chunks]

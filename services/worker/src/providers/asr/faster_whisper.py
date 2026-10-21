@@ -1,3 +1,5 @@
+"""Adapter nhận dạng giọng nói; chạy mô hình Faster-Whisper cục bộ và trả đoạn có timestamp."""
+
 from __future__ import annotations
 
 import tempfile
@@ -28,6 +30,7 @@ class FasterWhisperAsrProvider:
         beam_size: int = 5,
         store: ObjectStore,
     ) -> None:
+        """Lưu cấu hình provider và kho media dùng cho các lần xử lý sau."""
         self.model = model
         self.model_dir = _resolve_model_dir(model_dir)
         self.language = language or None
@@ -38,6 +41,7 @@ class FasterWhisperAsrProvider:
         self._model: Any | None = None
 
     def transcribe(self, audio_object_key: str, glossary: Sequence[str]) -> list[TranscriptSegment]:
+        """Chạy Faster-Whisper trên audio và trả từng đoạn văn bản kèm mốc thời gian."""
         media = self.store.get(audio_object_key)
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as audio_file:
             audio_path = Path(audio_file.name)
@@ -67,6 +71,7 @@ class FasterWhisperAsrProvider:
             audio_path.unlink(missing_ok=True)
 
     def _get_model(self) -> Any:
+        """Tải mô hình khi cần và tái sử dụng cho các yêu cầu tiếp theo."""
         if self._model is None:
             try:
                 from faster_whisper import WhisperModel
@@ -85,6 +90,7 @@ class FasterWhisperAsrProvider:
 
 
 def _resolve_model_dir(value: str) -> Path:
+    """Chuyển thư mục model thành đường dẫn tuyệt đối trong repo."""
     path = Path(value).expanduser()
     if path.is_absolute():
         return path
@@ -93,6 +99,7 @@ def _resolve_model_dir(value: str) -> Path:
 
 
 def _confidence(segment: Any) -> float | None:
+    """Ước lượng độ tin cậy giới hạn từ log probability của đoạn ASR."""
     avg_logprob = getattr(segment, "avg_logprob", None)
     if avg_logprob is None:
         return None

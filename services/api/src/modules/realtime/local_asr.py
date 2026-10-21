@@ -1,3 +1,5 @@
+"""Nhận dạng giọng nói theo thời gian thực: cục bộ asr."""
+
 from __future__ import annotations
 
 import tempfile
@@ -11,10 +13,12 @@ class LocalFasterWhisperRealtime:
     """Lazy local ASR adapter for realtime WebM chunks."""
 
     def __init__(self, settings: Settings) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.settings = settings
         self._model: Any | None = None
 
     def transcribe(self, payload: bytes) -> tuple[str, list[dict[str, object]]]:
+        """Chuyển audio thành các đoạn văn bản có mốc thời gian."""
         with tempfile.NamedTemporaryFile(suffix=".webm", delete=False) as audio_file:
             audio_path = Path(audio_file.name)
             audio_file.write(payload)
@@ -46,6 +50,7 @@ class LocalFasterWhisperRealtime:
             audio_path.unlink(missing_ok=True)
 
     def _get_model(self) -> Any:
+        """Tải mô hình khi cần và tái sử dụng cho các yêu cầu tiếp theo."""
         if self._model is None:
             try:
                 from faster_whisper import WhisperModel
@@ -65,6 +70,7 @@ class LocalFasterWhisperRealtime:
 
 
 def _resolve_model_dir(value: str) -> Path:
+    """Chuyển thư mục model thành đường dẫn tuyệt đối trong repo."""
     path = Path(value).expanduser()
     if path.is_absolute():
         return path

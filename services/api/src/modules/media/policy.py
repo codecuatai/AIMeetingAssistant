@@ -1,9 +1,12 @@
+"""Chính sách tiếp nhận media; áp dụng các ràng buộc nghiệp vụ."""
+
 from dataclasses import dataclass
 from pathlib import Path
 
 
 @dataclass(frozen=True, slots=True)
 class UploadPolicy:
+    """Định nghĩa tệp tải lên chính sách cho thành phần này."""
     max_bytes: int = 209_715_200
     allowed_extensions: frozenset[str] = frozenset({".wav", ".mp3", ".mp4", ".m4a", ".webm", ".ogg"})
 
@@ -13,11 +16,13 @@ class InvalidUpload(ValueError):
 
 
 def validate_upload_size(byte_size: int, policy: UploadPolicy = UploadPolicy()) -> None:
+    """Kiểm tra ràng buộc tệp tải lên kích thước và báo lỗi khi không hợp lệ."""
     if byte_size <= 0 or byte_size > policy.max_bytes:
         raise InvalidUpload(f"upload size must be between 1 and {policy.max_bytes} bytes")
 
 
 def validate_upload_filename(filename: str, policy: UploadPolicy = UploadPolicy()) -> None:
+    """Kiểm tra ràng buộc tệp tải lên tên tệp và báo lỗi khi không hợp lệ."""
     extension = Path(filename).suffix.casefold()
     if extension not in policy.allowed_extensions:
         allowed = ", ".join(sorted(policy.allowed_extensions))

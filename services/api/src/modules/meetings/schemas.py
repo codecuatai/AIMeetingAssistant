@@ -1,3 +1,5 @@
+"""Nghiệp vụ và hợp đồng cuộc họp; định nghĩa dữ liệu yêu cầu và phản hồi."""
+
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -6,21 +8,25 @@ from domain.models import ActionItemStatus, DecisionStatus, OperationalMode, Sou
 
 
 def to_camel(value: str) -> str:
+    """Đổi tên trường snake_case thành camelCase cho hợp đồng JSON."""
     head, *tail = value.split("_")
     return head + "".join(part.capitalize() for part in tail)
 
 
 class ApiModel(BaseModel):
+    """Định nghĩa API mô hình cho thành phần này."""
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
 
 class CreateMeetingRequest(ApiModel):
+    """Biểu diễn create cuộc họp yêu cầu và các trường dữ liệu liên quan."""
     title: str = Field(min_length=1, max_length=200)
     anchor_datetime: datetime
     operational_mode: OperationalMode = OperationalMode.HYBRID_AUDIT
 
 
 class UtteranceInput(ApiModel):
+    """Biểu diễn phát ngôn input và các trường dữ liệu liên quan."""
     source_id: SourceId
     start_time: float = Field(ge=0)
     end_time: float = Field(gt=0)
@@ -29,6 +35,7 @@ class UtteranceInput(ApiModel):
 
 
 class CandidateDecision(ApiModel):
+    """Định nghĩa đề xuất quyết định cho thành phần này."""
     decision_id: str = Field(min_length=1)
     status: DecisionStatus
     statement: str = Field(min_length=1)
@@ -38,6 +45,7 @@ class CandidateDecision(ApiModel):
 
 
 class CandidateActionItem(ApiModel):
+    """Biểu diễn đề xuất action mục và các trường dữ liệu liên quan."""
     task_id: str = Field(min_length=1)
     task_description: str = Field(min_length=1)
     assignee: str | None = None
@@ -50,6 +58,7 @@ class CandidateActionItem(ApiModel):
 
 
 class ProcessMeetingRequest(ApiModel):
+    """Biểu diễn process cuộc họp yêu cầu và các trường dữ liệu liên quan."""
     utterances: list[UtteranceInput] = Field(min_length=1)
     overview: str = ""
     technical_topics: list[str] = Field(default_factory=list)
@@ -61,6 +70,7 @@ class ProcessMeetingRequest(ApiModel):
 
 
 class MeetingResponse(ApiModel):
+    """Biểu diễn cuộc họp phản hồi và các trường dữ liệu liên quan."""
     meeting_id: str
     title: str
     anchor_datetime: datetime
@@ -70,18 +80,21 @@ class MeetingResponse(ApiModel):
 
 
 class PipelineStageResponse(ApiModel):
+    """Biểu diễn pipeline giai đoạn phản hồi và các trường dữ liệu liên quan."""
     stage: str
     status: str
     error: str | None = None
 
 
 class ProcessMeetingResponse(ApiModel):
+    """Biểu diễn process cuộc họp phản hồi và các trường dữ liệu liên quan."""
     meeting: MeetingResponse
     output: dict[str, object]
     rejected_items: list[dict[str, str]]
 
 
 class PipelineDispatchResponse(ApiModel):
+    """Biểu diễn pipeline dispatch phản hồi và các trường dữ liệu liên quan."""
     meeting_id: str
     revision: int
     status: str
@@ -89,17 +102,20 @@ class PipelineDispatchResponse(ApiModel):
 
 
 class MeetingListResponse(ApiModel):
+    """Biểu diễn cuộc họp list phản hồi và các trường dữ liệu liên quan."""
     items: list[MeetingResponse]
     limit: int
     offset: int
 
 
 class TranscriptResponse(ApiModel):
+    """Biểu diễn bản chép lời phản hồi và các trường dữ liệu liên quan."""
     meeting_id: str
     utterances: list[UtteranceInput]
 
 
 class AssetResponse(ApiModel):
+    """Biểu diễn tài sản phản hồi và các trường dữ liệu liên quan."""
     asset_id: str
     meeting_id: str
     kind: str
@@ -111,12 +127,14 @@ class AssetResponse(ApiModel):
 
 
 class UploadSessionRequest(ApiModel):
+    """Biểu diễn tệp tải lên session yêu cầu và các trường dữ liệu liên quan."""
     filename: str = Field(min_length=1, max_length=255)
     content_type: str = "application/octet-stream"
     byte_size: int = Field(gt=0)
 
 
 class UploadSessionResponse(ApiModel):
+    """Biểu diễn tệp tải lên session phản hồi và các trường dữ liệu liên quan."""
     asset_id: str
     object_key: str
     upload_url: str
@@ -124,20 +142,24 @@ class UploadSessionResponse(ApiModel):
 
 
 class UploadCompleteRequest(ApiModel):
+    """Biểu diễn tệp tải lên hoàn tất yêu cầu và các trường dữ liệu liên quan."""
     asset_id: str
     sha256: str = Field(min_length=64, max_length=64)
 
 
 class ReviewRequest(ApiModel):
+    """Biểu diễn duyệt nội dung yêu cầu và các trường dữ liệu liên quan."""
     decision: str = Field(pattern=r"^(CONFIRM|REJECT)$")
 
 
 class ActionUpdateRequest(ApiModel):
+    """Biểu diễn action update yêu cầu và các trường dữ liệu liên quan."""
     status: ActionItemStatus | None = None
     assignee: str | None = None
 
 
 class ActionCreateRequest(ApiModel):
+    """Biểu diễn action create yêu cầu và các trường dữ liệu liên quan."""
     task_description: str = Field(min_length=1, max_length=500)
     assignee: str | None = Field(default=None, max_length=200)
     priority: str = Field(default="MEDIUM", pattern=r"^(HIGH|MEDIUM|LOW)$")
@@ -146,11 +168,13 @@ class ActionCreateRequest(ApiModel):
 
 
 class ChatRequest(ApiModel):
+    """Biểu diễn hỏi đáp yêu cầu và các trường dữ liệu liên quan."""
     question: str = Field(min_length=1, max_length=2000)
     limit: int = Field(default=6, ge=1, le=20)
 
 
 class CitationResponse(ApiModel):
+    """Biểu diễn trích dẫn nguồn phản hồi và các trường dữ liệu liên quan."""
     source_ids: list[SourceId]
     quote: str
     start_time: float
@@ -159,13 +183,16 @@ class CitationResponse(ApiModel):
 
 
 class ChatResponse(ApiModel):
+    """Biểu diễn hỏi đáp phản hồi và các trường dữ liệu liên quan."""
     answer: str
     citations: list[CitationResponse]
 
 
 class ExportRequest(ApiModel):
+    """Biểu diễn bản xuất yêu cầu và các trường dữ liệu liên quan."""
     format: str = Field(default="markdown", pattern=r"^(markdown|json)$")
 
 
 class ExportResponse(ApiModel):
+    """Biểu diễn bản xuất phản hồi và các trường dữ liệu liên quan."""
     asset: AssetResponse

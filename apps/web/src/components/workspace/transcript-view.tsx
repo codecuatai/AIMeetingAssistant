@@ -1,3 +1,4 @@
+/** Hiển thị, lọc, sao chép và phát lại từng đoạn transcript. */
 "use client";
 
 import { memo, useMemo, useState } from "react";
@@ -5,6 +6,7 @@ import { Search, Play, Check, Copy } from "lucide-react";
 import type { TranscriptUtterance } from "../../features/meetings/model";
 import type { ApiPipelineStage } from "../../lib/api-client";
 
+/** Định nghĩa dữ liệu transcript view props truyền giữa các thành phần. */
 interface TranscriptViewProps {
   transcript: TranscriptUtterance[];
   activeSource: string;
@@ -13,12 +15,14 @@ interface TranscriptViewProps {
   pipelineStages?: ApiPipelineStage[];
 }
 
+/** Định dạng số giây thành mốc thời gian dễ đọc. */
 function formatTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
   const remaining = Math.floor(seconds % 60).toString().padStart(2, "0");
   return `${minutes}:${remaining}`;
 }
 
+/** Hiển thị các phát ngôn, lọc theo speaker và tìm kiếm văn bản. */
 function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages }: TranscriptViewProps) {
   const [search, setSearch] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("Tất cả");
@@ -37,6 +41,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
   }, [activeSpeaker, transcript, search]);
   const transcriptPending = transcript.length === 0 && (progress === "pending" || progress === "processing");
   const transcriptFailed = progress === "failed";
+  /** Đổi trạng thái pipeline thành nhãn hiển thị. */
   const stepStatus = (name: string) => {
     const status = pipelineStages?.find((stage) => stage.stage === name)?.status;
     if (status === "FAILED") return "Gặp lỗi";
@@ -45,6 +50,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
     return "Chờ xử lý";
   };
 
+  /** Sao chép nội dung phát ngôn mà không kích hoạt tua audio. */
   const handleCopy = (e: React.MouseEvent, id: string, text: string) => {
     e.stopPropagation();
     navigator.clipboard.writeText(text);
@@ -153,6 +159,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
   );
 }
 
+/** Tránh render lại danh sách transcript khi các prop liên quan không đổi. */
 function transcriptViewPropsAreStable(previous: TranscriptViewProps, next: TranscriptViewProps): boolean {
   return previous.transcript === next.transcript &&
     previous.activeSource === next.activeSource &&

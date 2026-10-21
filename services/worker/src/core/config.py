@@ -1,3 +1,5 @@
+"""Cấu hình thực thi worker; đọc và chuẩn hóa biến môi trường."""
+
 from __future__ import annotations
 
 import os
@@ -10,11 +12,13 @@ load_dotenv()
 
 
 def _env(name: str, default: str) -> str:
+    """Đọc biến môi trường và dùng giá trị mặc định khi biến rỗng."""
     return os.getenv(name, default)
 
 
 @dataclass(frozen=True, slots=True)
 class WorkerSettings:
+    """Định nghĩa worker settings cho thành phần này."""
     redis_url: str = _env("REDIS_URL", "redis://localhost:6379/0")
     database_url: str = _env("DATABASE_URL", "")
     s3_endpoint: str = _env("S3_ENDPOINT", "http://localhost:4566")

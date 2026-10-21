@@ -1,3 +1,5 @@
+"""Gán nhãn người nói theo thời gian; gán người nói cho đoạn ASR theo thời gian chồng lấp."""
+
 from collections.abc import Iterable
 
 from .models import AlignedSegment, SpeakerTurn, overlap_seconds
@@ -6,6 +8,7 @@ from .models import AlignedSegment, SpeakerTurn, overlap_seconds
 def majority_overlap_alignment(
     segments: Iterable[AlignedSegment], turns: Iterable[SpeakerTurn]
 ) -> list[AlignedSegment]:
+    """Chọn nhãn speaker có thời gian chồng lấp lớn nhất với mỗi đoạn ASR."""
     turn_rows = list(turns)
     aligned: list[AlignedSegment] = []
     for segment in segments:

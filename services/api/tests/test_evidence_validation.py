@@ -1,8 +1,11 @@
+"""Kiểm thử hành vi API và miền: bằng chứng validation."""
+
 from domain.models import ActionItem, UtteranceEvidence
 from services.evidence_validation import validate_summary_with
 
 
 def evidence_rows() -> list[UtteranceEvidence]:
+    """Tạo phát ngôn mẫu có source ID và timestamp cho kiểm thử bằng chứng."""
     return [
         UtteranceEvidence(source_id="s2", start_time=16, end_time=42, speaker_label="Duy", text="Hải nhận task refactor API refresh token trước 17h."),
         UtteranceEvidence(source_id="s3", start_time=43, end_time=58, speaker_label="Hải", text="Em cam kết hoàn thành trước 17h."),
@@ -10,6 +13,7 @@ def evidence_rows() -> list[UtteranceEvidence]:
 
 
 def test_validator_hydrates_timestamps_from_evidence() -> None:
+    """Kiểm tra validator hydrates timestamps từ bằng chứng theo hợp đồng của hệ thống."""
     item = ActionItem(
         task_id="ACT-01",
         task_description="Refactor refresh token API",
@@ -31,6 +35,7 @@ def test_validator_hydrates_timestamps_from_evidence() -> None:
 
 
 def test_unknown_source_is_rejected() -> None:
+    """Kiểm tra unknown nguồn is rejected theo hợp đồng của hệ thống."""
     item = ActionItem(
         task_id="ACT-02",
         task_description="Write k6 script",

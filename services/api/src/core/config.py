@@ -1,3 +1,5 @@
+"""Cấu hình và bảo mật cốt lõi của API; đọc và chuẩn hóa biến môi trường."""
+
 from functools import lru_cache
 
 from typing import Literal
@@ -7,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Định nghĩa settings cho thành phần này."""
     app_env: str = "local"
     app_name: str = "ai-meeting-assistant-api"
     log_level: str = "INFO"
@@ -53,11 +56,13 @@ class Settings(BaseSettings):
 
     @property
     def web_origins(self) -> list[str]:
+        """Tách danh sách origin được phép gọi API từ cấu hình CORS."""
         return [origin.strip() for origin in self.web_origin.split(",") if origin.strip()]
 
 
 @lru_cache
 def get_settings() -> Settings:
+    """Trả về settings từ nguồn dữ liệu hiện hành."""
     return Settings()
 
 

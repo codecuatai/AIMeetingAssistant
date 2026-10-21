@@ -1,3 +1,5 @@
+/** Định nghĩa hợp đồng events dùng chung giữa frontend và backend. */
+/** Định nghĩa dữ liệu pipeline stage truyền giữa các thành phần. */
 export type PipelineStage =
   | "MEDIA_INGESTION"
   | "AUDIO_PREPROCESSING"
@@ -7,6 +9,7 @@ export type PipelineStage =
   | "RAG_INDEXING"
   | "EXPORT";
 
+/** Định nghĩa dữ liệu event envelope truyền giữa các thành phần. */
 export interface EventEnvelope<TType extends string, TPayload> {
   eventId: string;
   eventType: TType;
@@ -18,6 +21,7 @@ export interface EventEnvelope<TType extends string, TPayload> {
   payload: TPayload;
 }
 
+/** Định nghĩa dữ liệu pipeline progress event truyền giữa các thành phần. */
 export type PipelineProgressEvent = EventEnvelope<
   "pipeline.progress.updated",
   {
@@ -27,6 +31,7 @@ export type PipelineProgressEvent = EventEnvelope<
   }
 >;
 
+/** Định nghĩa dữ liệu transcript finalized event truyền giữa các thành phần. */
 export type TranscriptFinalizedEvent = EventEnvelope<
   "transcript.segment.finalized",
   {

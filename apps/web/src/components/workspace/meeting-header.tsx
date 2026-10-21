@@ -1,3 +1,4 @@
+/** Hiển thị thông tin và thao tác chính của cuộc họp. */
 "use client";
 
 import Link from "next/link";
@@ -6,6 +7,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Sparkles, Check, Bookmark, CheckCircle2, Trash2 } from "lucide-react";
 import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 
+/** Định nghĩa dữ liệu meeting header props truyền giữa các thành phần. */
 interface MeetingHeaderProps {
   fixture: MeetingFixture;
   speakerCount: number;
@@ -16,6 +18,7 @@ interface MeetingHeaderProps {
   isSaving: boolean;
 }
 
+/** Hiển thị metadata và nút duyệt, xuất, xóa cuộc họp. */
 export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, onExport, onDelete, isSaving }: MeetingHeaderProps) {
   const [isApproved, setIsApproved] = useState(fixture.status === "EXPORTED");
   const [isBusy, setIsBusy] = useState(false);
@@ -34,11 +37,13 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
     timeStyle: "short",
   }).format(new Date(fixture.anchorDatetime));
 
+  /** Hiển thị thông báo ngắn về kết quả thao tác. */
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  /** Yêu cầu xác nhận biên bản sau khi người dùng duyệt. */
   const handleApprove = async () => {
     setIsBusy(true);
     try {
@@ -52,6 +57,7 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
     }
   };
 
+  /** Lưu bản nháp chỉnh sửa biên bản. */
   const handleSaveDraft = async () => {
     setIsBusy(true);
     try {
@@ -64,6 +70,7 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
     }
   };
 
+  /** Xóa cuộc họp sau thao tác người dùng. */
   const handleDelete = async () => {
     if (!window.confirm(`Bạn có chắc muốn xóa cuộc họp “${fixture.title}”? Dữ liệu audio, bản ghi và tóm tắt cũng sẽ bị xóa.`)) {
       return;

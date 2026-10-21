@@ -1,3 +1,4 @@
+/** Hiển thị thanh điều hướng, giao diện sáng tối và phiên người dùng. */
 "use client";
 
 import Link from "next/link";
@@ -9,6 +10,7 @@ import type { MeetingFixture } from "../../features/meetings/model";
 import { api, toMeetingFixture } from "../../features/meetings/api";
 import { useAuth } from "../../features/auth/auth-context";
 
+/** Hiển thị sidebar, điều hướng và thiết lập giao diện. */
 export function AppShell({ children, meetings: suppliedMeetings }: { children: React.ReactNode; meetings?: MeetingFixture[] }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
@@ -41,6 +43,7 @@ export function AppShell({ children, meetings: suppliedMeetings }: { children: R
     }
   }, []);
 
+  /** Đổi giữa giao diện sáng và tối. */
   const toggleTheme = () => {
     const nextTheme = theme === "light" ? "dark" : "light";
     setTheme(nextTheme);
@@ -48,6 +51,7 @@ export function AppShell({ children, meetings: suppliedMeetings }: { children: R
     localStorage.setItem("ai_meeting_theme", nextTheme);
   };
 
+  /** Xác định mục điều hướng có khớp đường dẫn hiện tại hay không. */
   const isActive = (href: string) => {
     if (href === "/meetings") return pathname === "/" || pathname === "/meetings";
     return pathname === href;
@@ -57,6 +61,7 @@ export function AppShell({ children, meetings: suppliedMeetings }: { children: R
     meeting.title.toLowerCase().includes(searchQuery.toLowerCase().trim())
   );
 
+  /** Định dạng ngày cuộc họp trong thanh điều hướng. */
   const formatMeetingDate = (value: string) => new Intl.DateTimeFormat("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
     day: "2-digit",

@@ -1,8 +1,10 @@
+/** Điều khiển phát audio và điều hướng theo thời gian. */
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import { Play, Pause, Volume2, RotateCcw } from "lucide-react";
 
+/** Định nghĩa dữ liệu audio player bar props truyền giữa các thành phần. */
 interface AudioPlayerBarProps {
   isPlaying: boolean;
   onTogglePlay: () => void;
@@ -14,12 +16,14 @@ interface AudioPlayerBarProps {
   disabled?: boolean;
 }
 
+/** Định dạng số giây thành mốc thời gian dễ đọc. */
 function formatTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
   const remaining = Math.floor(seconds % 60).toString().padStart(2, "0");
   return `${minutes}:${remaining}`;
 }
 
+/** Điều khiển audio, tốc độ phát và vị trí nghe. */
 export function AudioPlayerBar({
   isPlaying,
   onTogglePlay,
@@ -54,12 +58,14 @@ export function AudioPlayerBar({
     }
   }, [audioUrl, currentTime, disabled]);
 
+  /** Chuyển lần lượt qua các tốc độ phát audio. */
   const cycleRate = () => {
     if (playbackRate === 1) setPlaybackRate(1.25);
     else if (playbackRate === 1.25) setPlaybackRate(1.5);
     else setPlaybackRate(1);
   };
 
+  /** Phát hoặc tạm dừng audio hiện tại. */
   const togglePlayback = () => {
     if (disabled) return;
     if (audioUrl && audioRef.current) {
@@ -69,6 +75,7 @@ export function AudioPlayerBar({
     onTogglePlay();
   };
 
+  /** Tua audio đến vị trí được chọn trên dạng sóng. */
   const handleWaveformClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (disabled || duration <= 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
@@ -76,6 +83,7 @@ export function AudioPlayerBar({
     onSeek(Math.floor(ratio * duration));
   };
 
+  /** Tua lùi audio 10 giây. */
   const rewind10 = () => {
     if (disabled) return;
     onSeek(Math.max(0, currentTime - 10));

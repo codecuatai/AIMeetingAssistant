@@ -1,3 +1,5 @@
+"""Các endpoint HTTP của API; định nghĩa API cho vòng đời cuộc họp, transcript, tài sản và hỏi đáp."""
+
 from __future__ import annotations
 
 import hashlib
@@ -44,6 +46,7 @@ router = APIRouter()
 
 
 def to_response(record) -> MeetingResponse:
+    """Chuyển bản ghi cuộc họp nội bộ sang schema phản hồi công khai."""
     return MeetingResponse(
         meeting_id=record.meeting_id,
         title=record.title,
@@ -55,10 +58,12 @@ def to_response(record) -> MeetingResponse:
 
 
 def to_asset_response(asset: dict[str, object]) -> AssetResponse:
+    """Chuyển metadata tài sản lưu trữ sang schema phản hồi API."""
     return AssetResponse(**asset)
 
 
 async def _record(meeting_id: str):
+    """Tải cuộc họp hoặc trả lỗi HTTP 404 nếu không tìm thấy."""
     try:
         return await meeting_service.get(meeting_id)
     except (MeetingNotFound, ValueError):
@@ -67,6 +72,7 @@ async def _record(meeting_id: str):
 
 @router.post("", response_model=MeetingResponse, status_code=status.HTTP_201_CREATED)
 async def create_meeting(request: CreateMeetingRequest) -> MeetingResponse:
+    """Tạo cuộc họp từ dữ liệu đầu vào."""
     record = await meeting_service.create(request)
     await event_hub.publish(record.meeting_id, "meeting.created", {"title": record.title})
     return to_response(record)
@@ -74,6 +80,7 @@ async def create_meeting(request: CreateMeetingRequest) -> MeetingResponse:
 
 @router.get("", response_model=MeetingListResponse)
 async def list_meetings(limit: int = 50, offset: int = 0) -> MeetingListResponse:
+    """Kiểm tra tham số phân trang rồi trả danh sách cuộc họp."""
     if limit < 1 or limit > 100 or offset < 0:
         raise HTTPException(status_code=422, detail="limit must be 1..100 and offset must be non-negative")
     records = await meeting_service.list(limit=limit, offset=offset)
@@ -82,17 +89,20 @@ async def list_meetings(limit: int = 50, offset: int = 0) -> MeetingListResponse
 
 @router.get("/{meeting_id}", response_model=MeetingResponse)
 async def get_meeting(meeting_id: str) -> MeetingResponse:
+    """Trả về cuộc họp từ nguồn dữ liệu hiện hành."""
     return to_response(await _record(meeting_id))
 
 
 @router.get("/{meeting_id}/pipeline/stages", response_model=list[PipelineStageResponse])
 async def list_pipeline_stages(meeting_id: str) -> list[PipelineStageResponse]:
+    """Trả tiến trình từng giai đoạn pipeline của cuộc họp."""
     await _record(meeting_id)
     return [PipelineStageResponse(**row) for row in await meeting_service.stage_runs(meeting_id)]
 
 
 @router.delete("/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_meeting(meeting_id: str) -> None:
+    """Xóa tài sản lưu trữ và dữ liệu cuộc họp, sau đó phát sự kiện xóa."""
     await _record(meeting_id)
     assets = await meeting_service.assets(meeting_id)
     for asset in assets:
@@ -103,6 +113,7 @@ async def delete_meeting(meeting_id: str) -> None:
 
 @router.post("/{meeting_id}/recording/start", response_model=MeetingResponse)
 async def start_recording(meeting_id: str) -> MeetingResponse:
+    """Chuyển cuộc họp sang trạng thái ghi âm và công bố thay đổi."""
     record = await _record(meeting_id)
     try:
         record.status = transition(record.status, MeetingStatus.RECORDING)
@@ -115,11 +126,13 @@ async def start_recording(meeting_id: str) -> MeetingResponse:
 
 @router.post("/{meeting_id}/recording/stop", response_model=ProcessMeetingResponse)
 async def stop_recording(meeting_id: str, request: ProcessMeetingRequest) -> ProcessMeetingResponse:
+    """Dừng ghi âm và xử lý nội dung đã ghi theo yêu cầu."""
     return await process_meeting(meeting_id, request)
 
 
 @router.post("/{meeting_id}/process", response_model=ProcessMeetingResponse)
 async def process_meeting(meeting_id: str, request: ProcessMeetingRequest) -> ProcessMeetingResponse:
+    """Kiểm tra và lưu đầu ra cuộc họp từ dữ liệu đầu vào có bằng chứng."""
     try:
         record = await meeting_service.process(meeting_id, request)
     except MeetingNotFound as exc:
@@ -133,6 +146,7 @@ async def process_meeting(meeting_id: str, request: ProcessMeetingRequest) -> Pr
 
 @router.post("/{meeting_id}/pipeline", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
 async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
+    """Đưa cuộc họp vào hàng đợi xử lý batch và trả trạng thái dispatch."""
     record = await _record(meeting_id)
     try:
         from celery import Celery
@@ -151,6 +165,7 @@ async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
 
 @router.post("/{meeting_id}/summary/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
 async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
+    """Khởi chạy lại pipeline tạo biên bản sau lỗi có thể thử lại."""
     record = await _record(meeting_id)
     stages = {row["stage"]: row["status"] for row in await meeting_service.stage_runs(meeting_id)}
     if (
@@ -185,6 +200,7 @@ async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
 
 @router.get("/{meeting_id}/summary")
 async def get_summary(meeting_id: str) -> dict[str, object]:
+    """Trả biên bản hiện tại của cuộc họp nếu đã được tạo."""
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -193,6 +209,7 @@ async def get_summary(meeting_id: str) -> dict[str, object]:
 
 @router.get("/{meeting_id}/transcript", response_model=TranscriptResponse)
 async def get_transcript(meeting_id: str) -> TranscriptResponse:
+    """Trả các phát ngôn đã nhận dạng cùng mốc thời gian và speaker."""
     await _record(meeting_id)
     rows = await meeting_service.utterances(meeting_id)
     return TranscriptResponse(
@@ -212,6 +229,7 @@ async def get_transcript(meeting_id: str) -> TranscriptResponse:
 
 @router.get("/{meeting_id}/assets", response_model=list[AssetResponse])
 async def list_assets(meeting_id: str) -> list[AssetResponse]:
+    """Liệt kê các tệp âm thanh và bản xuất của cuộc họp."""
     await _record(meeting_id)
     assets = await meeting_service.assets(meeting_id)
     responses: list[AssetResponse] = []
@@ -225,6 +243,7 @@ async def list_assets(meeting_id: str) -> list[AssetResponse]:
 
 @router.post("/{meeting_id}/assets", response_model=AssetResponse, status_code=status.HTTP_201_CREATED)
 async def upload_asset(meeting_id: str, request: Request) -> AssetResponse:
+    """Nhận media tải lên, kiểm tra chính sách và lưu tệp gốc."""
     await _record(meeting_id)
     filename = request.headers.get("x-filename", "meeting.wav")
     content_type = request.headers.get("content-type", "application/octet-stream").split(";", 1)[0]
@@ -255,6 +274,7 @@ async def upload_asset(meeting_id: str, request: Request) -> AssetResponse:
 
 @router.post("/{meeting_id}/upload-session", response_model=UploadSessionResponse)
 async def create_upload_session(meeting_id: str, request: UploadSessionRequest) -> UploadSessionResponse:
+    """Tạo phiên tải lên và URL ký trước cho media của cuộc họp."""
     await _record(meeting_id)
     try:
         validate_upload_filename(request.filename)
@@ -285,6 +305,7 @@ async def create_upload_session(meeting_id: str, request: UploadSessionRequest) 
 
 @router.post("/{meeting_id}/upload-complete", response_model=AssetResponse)
 async def complete_upload(meeting_id: str, request: UploadCompleteRequest) -> AssetResponse:
+    """Xác nhận tệp đã tải lên và gắn metadata vào cuộc họp."""
     await _record(meeting_id)
     asset = await meeting_service.get_asset(meeting_id, request.asset_id)
     if asset is None:
@@ -298,6 +319,7 @@ async def complete_upload(meeting_id: str, request: UploadCompleteRequest) -> As
 
 @router.post("/{meeting_id}/review", response_model=MeetingResponse)
 async def review_summary(meeting_id: str, request: ReviewRequest) -> MeetingResponse:
+    """Ghi nhận chỉnh sửa của người duyệt đối với biên bản."""
     record = await _record(meeting_id)
     if record.summary is None or record.status not in {MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED}:
         raise HTTPException(status_code=409, detail="verified summary is required before review")
@@ -314,12 +336,14 @@ async def review_summary(meeting_id: str, request: ReviewRequest) -> MeetingResp
 
 @router.post("/{meeting_id}/confirm", response_model=MeetingResponse)
 async def confirm_summary(meeting_id: str) -> MeetingResponse:
+    """Chốt biên bản khi các điều kiện xác nhận được đáp ứng."""
     return await review_summary(meeting_id, ReviewRequest(decision="CONFIRM"))
 
 
 @router.patch("/{meeting_id}/actions/{task_id}")
 @router.patch("/{meeting_id}/action-items/{task_id}")
 async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequest) -> dict[str, object]:
+    """Cập nhật một việc cần làm của cuộc họp theo yêu cầu người dùng."""
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -347,6 +371,7 @@ async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequ
 @router.post("/{meeting_id}/actions")
 @router.post("/{meeting_id}/action-items")
 async def create_action(meeting_id: str, request: ActionCreateRequest) -> dict[str, object]:
+    """Tạo việc cần làm thủ công trong biên bản cuộc họp."""
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -378,6 +403,7 @@ async def create_action(meeting_id: str, request: ActionCreateRequest) -> dict[s
 
 
 def _rank_citations(question: str, rows: list[dict[str, object]], limit: int) -> list[dict[str, object]]:
+    """Xếp hạng đoạn bằng chứng phù hợp nhất với câu hỏi."""
     terms = {term.casefold() for term in question.split() if len(term) > 2}
     ranked: list[tuple[int, dict[str, object]]] = []
     for row in rows:
@@ -390,6 +416,7 @@ def _rank_citations(question: str, rows: list[dict[str, object]], limit: int) ->
 
 
 def _answer_from_citations(question: str, citations: list[dict[str, object]]) -> str:
+    """Tạo câu trả lời chỉ dựa trên các trích dẫn đã chọn."""
     if not citations:
         return "Mình chưa tìm thấy thông tin có bằng chứng phù hợp trong bản ghi cuộc họp."
     snippets = " ".join(f"[{row['sourceId']}] {row['text']}" for row in citations)
@@ -398,6 +425,7 @@ def _answer_from_citations(question: str, citations: list[dict[str, object]]) ->
 
 @router.post("/{meeting_id}/chat", response_model=ChatResponse)
 async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
+    """Trả lời câu hỏi từ các đoạn transcript được xếp hạng làm bằng chứng."""
     await _record(meeting_id)
     rows = await meeting_service.utterances(meeting_id)
     citations = _rank_citations(request.question, rows, request.limit)
@@ -409,12 +437,14 @@ async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
 
 @router.get("/{meeting_id}/chat/stream")
 async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> StreamingResponse:
+    """Trả lời câu hỏi theo luồng sự kiện SSE có trích dẫn."""
     await _record(meeting_id)
     rows = await meeting_service.utterances(meeting_id)
     citations = _rank_citations(question, rows, limit)
     answer = _answer_from_citations(question, citations)
 
     async def events():
+        """Trả các sự kiện tiến trình đã lưu để client phát lại."""
         yield f"event: message.start\ndata: {json.dumps({'meetingId': meeting_id})}\n\n"
         for word in answer.split(" "):
             yield f"event: message.delta\ndata: {json.dumps({'text': word + ' '}, ensure_ascii=False)}\n\n"
@@ -428,6 +458,7 @@ async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> Streami
 @router.post("/{meeting_id}/export", response_model=ExportResponse)
 @router.post("/{meeting_id}/exports", response_model=ExportResponse)
 async def export_meeting(meeting_id: str, request: ExportRequest) -> ExportResponse:
+    """Tạo bản xuất cuộc họp theo định dạng được yêu cầu."""
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -464,6 +495,7 @@ async def export_meeting(meeting_id: str, request: ExportRequest) -> ExportRespo
 
 @router.get("/{meeting_id}/exports/{export_id}", response_model=AssetResponse)
 async def get_export(meeting_id: str, export_id: str) -> AssetResponse:
+    """Trả metadata của bản xuất đã tạo."""
     await _record(meeting_id)
     asset = await meeting_service.get_asset(meeting_id, export_id)
     if asset is None or asset.get("kind") != "EXPORT":
@@ -474,6 +506,7 @@ async def get_export(meeting_id: str, export_id: str) -> AssetResponse:
 
 @router.get("/{meeting_id}/exports/{export_id}/download")
 async def download_export(meeting_id: str, export_id: str) -> Response:
+    """Tải nội dung bản xuất của cuộc họp."""
     record = await _record(meeting_id)
     asset = await meeting_service.get_asset(meeting_id, export_id)
     if asset is None or asset.get("kind") != "EXPORT":
@@ -490,12 +523,14 @@ async def download_export(meeting_id: str, export_id: str) -> Response:
 
 @router.get("/{meeting_id}/events")
 async def replay_events(meeting_id: str, after_event_id: str | None = None) -> dict[str, object]:
+    """Phát lại sự kiện sau một ID để client đồng bộ tiến trình."""
     await _record(meeting_id)
     return {"items": event_hub.replay(meeting_id, after_event_id=after_event_id)}
 
 
 @router.websocket("/{meeting_id}/stream")
 async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
+    """Duy trì WebSocket để gửi sự kiện cuộc họp theo thời gian thực."""
     try:
         await meeting_service.get(meeting_id)
     except MeetingNotFound:
@@ -509,6 +544,7 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
     latest_duration_seconds = 0.0
 
     async def publish_live_transcript(*, final: bool) -> None:
+        """Phát sự kiện tiến trình tới người theo dõi cuộc họp."""
         if not audio_buffer:
             return
         try:
@@ -532,6 +568,7 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
         await websocket.send_json(event)
 
     async def forward_events() -> None:
+        """Chuyển sự kiện tiến trình từ hub tới WebSocket đang mở."""
         async for event in subscription:
             await websocket.send_json(event)
 

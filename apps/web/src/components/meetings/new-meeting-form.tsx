@@ -1,3 +1,4 @@
+/** Thu thập metadata và media khi tạo cuộc họp. */
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -16,20 +17,24 @@ import {
 } from "lucide-react";
 import { api } from "../../features/meetings/api";
 
+/** Định nghĩa dữ liệu meeting source truyền giữa các thành phần. */
 type MeetingSource = "upload" | "record";
 
 const MAX_FILE_SIZE = 200 * 1024 * 1024;
 
+/** Đổi kích thước byte sang chuỗi hiển thị. */
 function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Chuyển thời gian địa phương ở Việt Nam sang chuỗi ISO. */
 function toVietnamIso(value: string): string {
   const withSeconds = value.length === 16 ? `${value}:00` : value;
   return new Date(`${withSeconds}+07:00`).toISOString();
 }
 
+/** Tạo giá trị thời gian mặc định cho cuộc họp mới. */
 function defaultVietnamDateTime(): string {
   const now = new Date();
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -47,6 +52,7 @@ function defaultVietnamDateTime(): string {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
+/** Tạo cuộc họp và tải media đã chọn lên backend. */
 export function NewMeetingForm() {
   const router = useRouter();
   const [title, setTitle] = useState("Sprint 14 Review & Auth Hotfix");
@@ -57,6 +63,7 @@ export function NewMeetingForm() {
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  /** Kiểm tra tệp được chọn trước khi dùng làm media cuộc họp. */
   function acceptFile(file: File | undefined) {
     if (!file) return;
     if (!file.type.startsWith("audio/") && !file.type.startsWith("video/")) {
@@ -71,12 +78,14 @@ export function NewMeetingForm() {
     setSelectedFile(file);
   }
 
+  /** Nhận tệp kéo thả và áp dụng kiểm tra đầu vào. */
   function handleDrop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setDragActive(false);
     acceptFile(event.dataTransfer.files[0]);
   }
 
+  /** Tạo cuộc họp rồi chuyển đến trang ghi âm trực tiếp. */
   async function openRealtimeMeeting() {
     if (isSubmitting) return;
     if (!title.trim()) {
@@ -99,6 +108,7 @@ export function NewMeetingForm() {
     }
   }
 
+  /** Tạo cuộc họp và gửi tệp media nếu đã chọn. */
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!title.trim()) {

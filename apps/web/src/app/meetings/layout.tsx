@@ -1,3 +1,4 @@
+/** Đặt khung điều hướng và trạng thái xác thực cho các trang cuộc họp. */
 "use client";
 
 import React, { useEffect } from "react";
@@ -6,6 +7,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useAuth } from "../../features/auth/auth-context";
 import { Sparkles } from "lucide-react";
 
+/** Bao các trang cuộc họp bằng khung ứng dụng và kiểm tra phiên. */
 export default function MeetingsLayout({
   children,
 }: {

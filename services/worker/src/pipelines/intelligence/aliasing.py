@@ -1,3 +1,5 @@
+"""Hợp đồng dữ liệu cho bước trích xuất thông minh; tạo định danh nguồn ổn định cho bản chép lời."""
+
 from collections.abc import Iterable
 
 

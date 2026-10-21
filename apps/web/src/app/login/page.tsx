@@ -1,3 +1,4 @@
+/** Hiển thị biểu mẫu đăng nhập và xử lý chuyển trang sau xác thực. */
 "use client";
 
 import React, { Suspense, useState, useEffect } from "react";
@@ -7,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Lock, Mail, Eye, EyeOff, Sparkles, ArrowRight, ShieldCheck, AlertCircle, Home } from "lucide-react";
 import { useAuth } from "../../features/auth/auth-context";
 
+/** Thu thập tài khoản và đăng nhập qua auth context. */
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -25,6 +27,7 @@ function LoginForm() {
     }
   }, [isAuthenticated, redirectTarget, router]);
 
+  /** Kiểm tra biểu mẫu và gửi dữ liệu tới dịch vụ tương ứng. */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) return;
@@ -39,6 +42,7 @@ function LoginForm() {
     }
   };
 
+  /** Điền thông tin mẫu để thử giao diện đăng nhập. */
   const handleFillDemo = () => {
     clearError();
     setEmail("duy.lead@local.dev");
@@ -163,6 +167,7 @@ function LoginForm() {
   );
 }
 
+/** Bọc biểu mẫu đăng nhập trong trang Next.js. */
 export default function LoginPage() {
   return (
     <div className="auth-page-container">

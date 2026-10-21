@@ -1,3 +1,5 @@
+"""Tiền xử lý tín hiệu âm thanh; đọc PCM WAV và xác định khoảng có tiếng nói."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,11 +10,13 @@ import wave
 
 @dataclass(frozen=True, slots=True)
 class VoiceSpan:
+    """Biểu diễn giọng nói span và các trường dữ liệu liên quan."""
     start_time: float
     end_time: float
 
 
 def pcm16_samples(wav_payload: bytes) -> tuple[list[float], int]:
+    """Giải mã WAV PCM 16-bit thành mẫu âm thanh và sample rate."""
     with wave.open(io.BytesIO(wav_payload), "rb") as reader:
         if reader.getsampwidth() != 2:
             raise ValueError("VAD expects 16-bit PCM WAV")
@@ -33,6 +37,7 @@ def detect_voice_spans(
     min_speech_ms: int = 180,
     min_silence_ms: int = 350,
 ) -> list[VoiceSpan]:
+    """Phát hiện giọng nói spans từ dữ liệu đầu vào."""
     samples, rate = pcm16_samples(wav_payload)
     frame_size = max(1, rate * frame_ms // 1000)
     active: list[bool] = []

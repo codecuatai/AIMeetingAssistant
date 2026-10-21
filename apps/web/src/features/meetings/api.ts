@@ -1,9 +1,11 @@
+/** Ghép dữ liệu API thành mô hình cuộc họp dùng trong giao diện. */
 import type { MeetingOutput, MeetingStatus } from "@ai-meeting/contracts";
 import { createConfiguredApiClient, type ApiAsset, type ApiMeeting, type ApiPipelineStage, type ApiUtterance } from "../../lib/api-client";
 import type { MeetingFixture, TranscriptUtterance } from "./model";
 
 export const api = createConfiguredApiClient();
 
+/** Tạo đầu ra rỗng khi biên bản chưa sẵn sàng. */
 export function emptyMeetingOutput(meeting: ApiMeeting): MeetingOutput {
   return {
     schemaVersion: "1.0.0",
@@ -23,10 +25,12 @@ export function emptyMeetingOutput(meeting: ApiMeeting): MeetingOutput {
   };
 }
 
+/** Chuyển phát ngôn API sang kiểu dữ liệu giao diện. */
 function mapTranscript(rows: ApiUtterance[]): TranscriptUtterance[] {
   return rows.map((row) => ({ ...row, isRetracted: false }));
 }
 
+/** Ghép meeting, transcript, tài sản và biên bản thành một mô hình hiển thị. */
 export function toMeetingFixture(
   meeting: ApiMeeting,
   transcript: ApiUtterance[] = [],
@@ -64,6 +68,7 @@ export function toMeetingFixture(
   };
 }
 
+/** Tải song song các phần dữ liệu cần cho trang chi tiết cuộc họp. */
 export async function loadMeeting(meetingId: string): Promise<MeetingFixture> {
   const meeting = await api.getMeeting(meetingId);
   const [transcriptResponse, assets, pipelineStages] = await Promise.all([

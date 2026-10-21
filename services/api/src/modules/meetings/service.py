@@ -1,3 +1,5 @@
+"""Nghiệp vụ và hợp đồng cuộc họp; triển khai nghiệp vụ qua các giao diện phụ thuộc."""
+
 from __future__ import annotations
 
 import inspect
@@ -20,14 +22,18 @@ from modules.meetings.schemas import (
 
 
 class MeetingNotFound(KeyError):
+    """Báo lỗi cuộc họp not found để tầng gọi xử lý rõ ràng."""
     pass
 
 
 class MeetingApplicationService:
+    """Triển khai cuộc họp application service và quản lý các thao tác liên quan."""
     def __init__(self, repository: MeetingRepository) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.repository = repository
 
     async def create(self, request: CreateMeetingRequest) -> MeetingRecord:
+        """Tạo bản ghi mới sau khi kiểm tra dữ liệu đầu vào."""
         return await self._call(
             self.repository.add,
             MeetingRecord(
@@ -39,15 +45,18 @@ class MeetingApplicationService:
         )
 
     async def get(self, meeting_id: str) -> MeetingRecord:
+        """Đọc bản ghi theo định danh và trả None nếu không tìm thấy."""
         record = await self._call(self.repository.get, meeting_id)
         if record is None:
             raise MeetingNotFound(meeting_id)
         return record
 
     async def list(self, *, limit: int = 50, offset: int = 0) -> List[MeetingRecord]:
+        """Liệt kê bản ghi theo bộ lọc và giới hạn phân trang."""
         return await self._call(self.repository.list, limit=limit, offset=offset)
 
     async def process(self, meeting_id: str, request: ProcessMeetingRequest) -> MeetingRecord:
+        """Kiểm tra đầu vào và cập nhật nội dung đã xử lý của cuộc họp."""
         record = await self.get(meeting_id)
         request = enrich_request_with_local_proposals(request)
         if record.status == MeetingStatus.CREATED:
@@ -103,33 +112,41 @@ class MeetingApplicationService:
         return record
 
     async def utterances(self, meeting_id: str) -> List[dict[str, object]]:
+        """Đọc các phát ngôn của cuộc họp theo thứ tự thời gian."""
         await self.get(meeting_id)
         return await self._call(self.repository.get_utterances, meeting_id)
 
     async def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
+        """Lưu tài sản trong kho dữ liệu của thành phần."""
         await self.get(meeting_id)
         return await self._call(self.repository.add_asset, meeting_id, asset)
 
     async def get_asset(self, meeting_id: str, asset_id: str) -> dict[str, object] | None:
+        """Trả về tài sản từ cuộc họp application service."""
         await self.get(meeting_id)
         return await self._call(self.repository.get_asset, meeting_id, asset_id)
 
     async def assets(self, meeting_id: str) -> List[dict[str, object]]:
+        """Liệt kê metadata các tài sản gắn với cuộc họp."""
         await self.get(meeting_id)
         return await self._call(self.repository.assets, meeting_id)
 
     async def stage_runs(self, meeting_id: str) -> List[dict[str, object]]:
+        """Liệt kê trạng thái các giai đoạn pipeline của cuộc họp."""
         record = await self.get(meeting_id)
         return await self._call(self.repository.stage_runs, meeting_id, record.pipeline_revision)
 
     async def update_asset_sha256(self, meeting_id: str, asset_id: str, sha256: str) -> dict[str, object] | None:
+        """Lưu tài sản sha256 trong kho dữ liệu của thành phần."""
         await self.get(meeting_id)
         return await self._call(self.repository.update_asset_sha256, meeting_id, asset_id, sha256)
 
     async def save(self, record: MeetingRecord) -> MeetingRecord:
+        """Ghi trạng thái mới của bản ghi vào repository."""
         return await self._call(self.repository.save, record)
 
     async def delete(self, meeting_id: str) -> MeetingRecord:
+        """Xóa bản ghi và dữ liệu phụ thuộc theo chính sách của repository."""
         record = await self.get(meeting_id)
         deleted = await self._call(self.repository.delete, meeting_id)
         if deleted is False or deleted is None:
@@ -138,6 +155,7 @@ class MeetingApplicationService:
 
     @staticmethod
     async def _call(method: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """Chạy nghiệp vụ thông qua giao diện callable của service."""
         result = method(*args, **kwargs)
         if inspect.isawaitable(result):
             return await result
@@ -145,16 +163,19 @@ class MeetingApplicationService:
 
     @staticmethod
     def _all_decisions(request: ProcessMeetingRequest) -> List[CandidateDecision]:
+        """Thu thập toàn bộ quyết định đã lưu của cuộc họp."""
         return [*request.final_decisions, *request.tentative_decisions, *request.unresolved_issues]
 
     @staticmethod
     def _source_range(source_ids: List[str], evidence_by_id: dict[str, UtteranceEvidence]) -> tuple[float, float]:
+        """Tính khoảng thời gian nguồn bao phủ các phát ngôn liên quan."""
         rows = [evidence_by_id[source_id] for source_id in source_ids if source_id in evidence_by_id]
         if not rows:
             return 0.0, 1.0
         return min(row.start_time for row in rows), max(row.end_time for row in rows)
 
     def _decision(self, candidate: CandidateDecision, evidence_by_id: dict[str, UtteranceEvidence]) -> DecisionItem:
+        """Tìm quyết định theo ID để cập nhật hoặc xác nhận."""
         start_time, end_time = self._source_range(candidate.source_ids, evidence_by_id)
         return DecisionItem(
             decision_id=candidate.decision_id,
@@ -169,6 +190,7 @@ class MeetingApplicationService:
         )
 
     def _action(self, candidate: CandidateActionItem, evidence_by_id: dict[str, UtteranceEvidence]) -> ActionItem:
+        """Tìm việc cần làm theo ID để cập nhật."""
         start_time, end_time = self._source_range(candidate.source_ids, evidence_by_id)
         return ActionItem(
             task_id=candidate.task_id,

@@ -1,6 +1,8 @@
+/** Định nghĩa các kiểu dữ liệu cuộc họp phía giao diện. */
 import type { MeetingOutput, MeetingStatus, OperationalMode } from "@ai-meeting/contracts";
 import type { ApiPipelineStage } from "../../lib/api-client";
 
+/** Định nghĩa dữ liệu transcript utterance truyền giữa các thành phần. */
 export interface TranscriptUtterance {
   sourceId: string;
   startTime: number;
@@ -12,6 +14,7 @@ export interface TranscriptUtterance {
   isFinal?: boolean;
 }
 
+/** Định nghĩa dữ liệu meeting fixture truyền giữa các thành phần. */
 export interface MeetingFixture {
   id: string;
   title: string;
@@ -34,4 +37,5 @@ export interface MeetingFixture {
   }>;
 }
 
+/** Định nghĩa dữ liệu meeting tab truyền giữa các thành phần. */
 export type MeetingTab = "recording" | "audio" | "transcript" | "summary" | "actions" | "decisions" | "chat";

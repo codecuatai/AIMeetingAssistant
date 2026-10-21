@@ -1,3 +1,5 @@
+"""Adapter nhận dạng giọng nói; đọc bản chép lời JSON đặt cạnh media."""
+
 from __future__ import annotations
 
 import json
@@ -16,9 +18,11 @@ class SidecarAsrProvider:
     """
 
     def __init__(self, store: ObjectStore) -> None:
+        """Lưu cấu hình provider và kho media dùng cho các lần xử lý sau."""
         self.store = store
 
     def transcribe(self, audio_object_key: str, glossary: Sequence[str]) -> list[TranscriptSegment]:
+        """Chuyển audio thành các đoạn văn bản có mốc thời gian."""
         candidates = [f"{audio_object_key}.transcript.json"]
         if "." in audio_object_key:
             candidates.append(audio_object_key.rsplit(".", 1)[0] + ".transcript.json")

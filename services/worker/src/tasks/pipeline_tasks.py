@@ -1,3 +1,5 @@
+"""Các tác vụ Celery của pipeline; đưa từng giai đoạn pipeline vào hàng đợi Celery."""
+
 from celery import Task, chain, chord
 
 from celery_app import celery_app
@@ -6,6 +8,7 @@ from agents.extractor.llm_agent import LlmExtractor
 
 
 class MeetingPipelineTask(Task):
+    """Định nghĩa cuộc họp pipeline tác vụ cho thành phần này."""
     autoretry_for = (Exception,)
     retry_backoff = True
     max_retries = 2
@@ -18,6 +21,7 @@ class MeetingPipelineTask(Task):
     queue="meeting-processing",
 )
 def process_meeting(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    """Kiểm tra và lưu đầu ra cuộc họp từ dữ liệu đầu vào có bằng chứng."""
     return PipelineRunner().run(meeting_id, revision)
 
 
@@ -28,16 +32,19 @@ def process_meeting(self: MeetingPipelineTask, meeting_id: str, revision: int = 
     queue="meeting-processing",
 )
 def run_full_pipeline(self: MeetingPipelineTask, meeting_id: str, revision: int = 1, export_format: str | None = None) -> dict[str, object]:
+    """Chạy toàn bộ các giai đoạn pipeline theo thứ tự cho một cuộc họp."""
     return PipelineRunner().run(meeting_id, revision, export_format=export_format)
 
 
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.process_media", queue="media-processing")
 def process_media(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    """Chạy giai đoạn tiếp nhận và chuẩn hóa media trong worker."""
     return PipelineRunner().run_media(meeting_id, revision)
 
 
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.process_speech", queue="speech-processing")
 def process_speech(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    """Chạy ASR và gán nhãn speaker sau khi media đã sẵn sàng."""
     return PipelineRunner().run_speech(meeting_id, revision)
 
 
@@ -53,6 +60,7 @@ def generate_summary(
     revision: int = 1,
     transcript: list[tuple[str, str, float, float]] | None = None,
 ) -> dict[str, object]:
+    """Tạo biên bản từ dữ liệu đầu vào."""
     if not transcript:
         return {"meeting_id": meeting_id, "revision": revision, "status": "awaiting-transcript"}
     proposal = LlmExtractor().extract(transcript, schema_version="1.0.0")
@@ -61,11 +69,13 @@ def generate_summary(
 
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.extract_meeting", queue="llm-extraction")
 def extract_meeting(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    """Tạo biên bản có nguồn dẫn từ transcript đã được gán speaker."""
     return PipelineRunner().run_intelligence(meeting_id, revision)
 
 
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.index_rag", queue="rag-indexing")
 def index_rag(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    """Lập chỉ mục transcript để phục vụ hỏi đáp có trích dẫn."""
     runner = PipelineRunner()
     result = runner.run_rag(meeting_id, revision)
     return {"meeting_id": meeting_id, "revision": revision, "status": "indexed", **result}
@@ -91,6 +101,7 @@ def finalize_pipeline(
 
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.render_export", queue="exports")
 def render_export(self: MeetingPipelineTask, meeting_id: str, format_name: str = "markdown", revision: int = 1) -> dict[str, object]:
+    """Dựng và lưu bản xuất cuộc họp theo định dạng chỉ định."""
     runner = PipelineRunner()
     intelligence = runner.state.get(meeting_id, revision, "INTELLIGENCE")
     if intelligence is None or intelligence.status != "COMPLETED":
@@ -117,5 +128,6 @@ def enqueue_pipeline(meeting_id: str, revision: int = 1):
 
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.dispatch_pipeline", queue="meeting-processing")
 def dispatch_pipeline(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
+    """Đưa cuộc họp vào hàng đợi xử lý batch và trả trạng thái dispatch."""
     result = enqueue_pipeline(meeting_id, revision)
     return {"meeting_id": meeting_id, "revision": revision, "status": "queued", "chain_id": result.id}

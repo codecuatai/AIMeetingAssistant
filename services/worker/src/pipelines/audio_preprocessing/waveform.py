@@ -1,3 +1,5 @@
+"""Tiền xử lý tín hiệu âm thanh: dạng sóng."""
+
 from collections.abc import Sequence
 
 

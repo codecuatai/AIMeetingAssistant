@@ -1,3 +1,4 @@
+-- Tạo extension và bảng nền tảng cho dữ liệu cuộc họp, transcript và đầu ra.
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS vector;
 

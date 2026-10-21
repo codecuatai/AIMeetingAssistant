@@ -1,3 +1,4 @@
+# Kiểm tra chất lượng mã nguồn và test khi push hoặc mở pull request.
 name: CI
 
 on:

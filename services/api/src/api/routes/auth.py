@@ -1,3 +1,5 @@
+"""Các endpoint HTTP của API; định nghĩa API đăng ký, đăng nhập và nhận diện người dùng."""
+
 from typing import Any
 from fastapi import APIRouter, Depends, status
 
@@ -19,6 +21,7 @@ router = APIRouter()
     summary="Đăng ký tài khoản mới",
 )
 async def register(request: RegisterRequest) -> AuthTokenResponse:
+    """Kiểm tra và tạo tài khoản người dùng mới."""
     return await identity_service.register(request)
 
 
@@ -28,6 +31,7 @@ async def register(request: RegisterRequest) -> AuthTokenResponse:
     summary="Đăng nhập tài khoản",
 )
 async def login(request: LoginRequest) -> AuthTokenResponse:
+    """Xác thực tài khoản và trả token cho phiên đăng nhập."""
     return await identity_service.login(request)
 
 
@@ -37,4 +41,5 @@ async def login(request: LoginRequest) -> AuthTokenResponse:
     summary="Lấy thông tin tài khoản đang đăng nhập",
 )
 async def get_me(current_user: dict[str, Any] = Depends(get_current_user)) -> UserResponse:
+    """Trả về me từ nguồn dữ liệu hiện hành."""
     return await identity_service.get_user_profile(str(current_user["sub"]))

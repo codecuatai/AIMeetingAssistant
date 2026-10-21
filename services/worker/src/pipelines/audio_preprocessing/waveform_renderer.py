@@ -1,3 +1,5 @@
+"""Tiền xử lý tín hiệu âm thanh: dạng sóng renderer."""
+
 from __future__ import annotations
 
 import io
@@ -8,6 +10,7 @@ from .waveform import build_peaks
 
 
 def build_wav_peaks(wav_payload: bytes, *, bucket_count: int = 2048) -> bytes:
+    """Tạo WAV peaks từ dữ liệu đầu vào."""
     with wave.open(io.BytesIO(wav_payload), "rb") as reader:
         raw = reader.readframes(reader.getnframes())
         width = reader.getsampwidth()

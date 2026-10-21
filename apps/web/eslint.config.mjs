@@ -1,3 +1,4 @@
+/** Cấu hình ESLint cho Next.js, TypeScript và quy tắc chất lượng frontend. */
 import { FlatCompat } from "@eslint/eslintrc";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -1,3 +1,5 @@
+"""Các endpoint HTTP của API; định nghĩa API kiểm tra liveness và readiness."""
+
 from datetime import UTC, datetime
 
 from fastapi import APIRouter
@@ -10,6 +12,7 @@ router = APIRouter()
 
 
 class HealthResponse(BaseModel):
+    """Biểu diễn trạng thái dịch vụ phản hồi và các trường dữ liệu liên quan."""
     status: str
     service: str
     timestamp: datetime
@@ -18,11 +21,13 @@ class HealthResponse(BaseModel):
 
 @router.get("/live", response_model=HealthResponse)
 async def live() -> HealthResponse:
+    """Trả liveness khi tiến trình API vẫn phản hồi."""
     return HealthResponse(status="ok", service="api", timestamp=datetime.now(UTC), checks={"process": "ok"})
 
 
 @router.get("/ready", response_model=HealthResponse)
 async def ready() -> HealthResponse:
+    """Kiểm tra khả năng kết nối các dependency bắt buộc trước khi báo sẵn sàng."""
     checks: dict[str, str] = {"database": "memory", "redis": "unknown", "object_storage": "configured"}
     if settings.persistence_backend == "postgres":
         try:

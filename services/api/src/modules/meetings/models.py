@@ -11,6 +11,7 @@ from modules.meetings.lifecycle import MeetingStatus
 
 @dataclass(slots=True)
 class MeetingRecord:
+    """Biểu diễn cuộc họp record và các trường dữ liệu liên quan."""
     meeting_id: str
     title: str
     anchor_datetime: datetime

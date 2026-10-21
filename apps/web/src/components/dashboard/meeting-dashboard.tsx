@@ -1,3 +1,4 @@
+/** Hiển thị thẻ cuộc họp và trạng thái trên dashboard. */
 "use client";
 
 import Link from "next/link";
@@ -22,6 +23,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+/** Đổi trạng thái nội bộ thành nhãn dễ hiểu trên giao diện. */
 function statusLabel(status: MeetingFixture["status"]): string {
   const labels: Record<MeetingFixture["status"], string> = {
     CREATED: "Mới tạo",
@@ -37,6 +39,7 @@ function statusLabel(status: MeetingFixture["status"]): string {
   return labels[status];
 }
 
+/** Định dạng ngày của cuộc họp theo giao diện. */
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -48,6 +51,7 @@ function formatDate(value: string): string {
   }).format(new Date(value));
 }
 
+/** Hiển thị thống kê và danh sách cuộc họp trên dashboard. */
 export function MeetingDashboard({
   meetings,
   loading = false,

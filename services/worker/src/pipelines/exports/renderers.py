@@ -1,3 +1,5 @@
+"""Tạo các định dạng xuất cuộc họp: renderers."""
+
 from __future__ import annotations
 
 import json
@@ -5,6 +7,7 @@ from typing import Any
 
 
 def render_markdown(meeting: dict[str, Any], summary: dict[str, Any]) -> bytes:
+    """Tạo markdown từ dữ liệu đầu vào."""
     groups = summary.get("executiveSummary8Groups", {})
     lines = [f"# {meeting.get('title', 'Meeting')}", "", str(groups.get("overview", "")), "", "## Technical topics", ""]
     lines.extend(f"- {topic}" for topic in groups.get("technicalTopics", []))
@@ -19,10 +22,12 @@ def render_markdown(meeting: dict[str, Any], summary: dict[str, Any]) -> bytes:
 
 
 def render_json(summary: dict[str, Any]) -> bytes:
+    """Tạo json từ dữ liệu đầu vào."""
     return json.dumps(summary, ensure_ascii=False, indent=2).encode("utf-8")
 
 
 def _pdf_escape(value: str) -> str:
+    """Thoát ký tự đặc biệt trước khi ghi văn bản vào PDF."""
     return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 

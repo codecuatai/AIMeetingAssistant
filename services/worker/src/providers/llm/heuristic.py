@@ -1,3 +1,5 @@
+"""Adapter mô hình ngôn ngữ; tạo kết quả theo quy tắc xác định."""
+
 from collections.abc import Mapping, Sequence
 
 
@@ -5,6 +7,7 @@ class HeuristicStructuredLlm:
     """Deterministic offline provider for local development and tests."""
 
     def generate(self, prompt: str, *, schema_name: str, context: Sequence[str]) -> Mapping[str, object]:
+        """Tạo đề xuất có cấu trúc bằng quy tắc cục bộ, không gọi LLM bên ngoài."""
         decisions: list[dict[str, object]] = []
         actions: list[dict[str, object]] = []
         for index, row in enumerate(context, start=1):

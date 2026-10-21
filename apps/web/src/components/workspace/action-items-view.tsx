@@ -1,9 +1,11 @@
+/** Hiển thị và cập nhật danh sách việc cần làm. */
 "use client";
 
 import { useState } from "react";
 import { Plus, User, Clock, AlertTriangle, Play, CheckCircle2 } from "lucide-react";
 import type { ActionItem } from "@ai-meeting/contracts";
 
+/** Định nghĩa dữ liệu action items view props truyền giữa các thành phần. */
 interface ActionItemsViewProps {
   actionItems: ActionItem[];
   onSeekTo: (sourceId: string) => void;
@@ -17,10 +19,12 @@ interface ActionItemsViewProps {
   }) => Promise<void>;
 }
 
+/** Đổi mức ưu tiên thành nhãn tiếng Việt. */
 function priorityLabel(priority: ActionItem["priority"]): string {
   return priority === "HIGH" ? "Ưu tiên cao" : priority === "MEDIUM" ? "Bình thường" : "Có thể làm sau";
 }
 
+/** Hiển thị việc cần làm và nhận thao tác cập nhật. */
 export function ActionItemsView({ actionItems, onSeekTo, onUpdate, onCreate }: ActionItemsViewProps) {
   const [completedIds, setCompletedIds] = useState<Record<string, boolean>>({});
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -32,6 +36,7 @@ export function ActionItemsView({ actionItems, onSeekTo, onUpdate, onCreate }: A
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState("");
 
+  /** Đảo trạng thái hoàn tất của một việc cần làm. */
   const toggleComplete = async (taskId: string, checked: boolean) => {
     setCompletedIds((prev) => ({ ...prev, [taskId]: checked }));
     await onUpdate(taskId, { status: checked ? "DONE" : "IN_PROGRESS" });

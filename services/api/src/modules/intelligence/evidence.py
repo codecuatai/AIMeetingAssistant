@@ -1,3 +1,5 @@
+"""Kiểm tra và tạo nội dung có bằng chứng: bằng chứng."""
+
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -6,25 +8,30 @@ from domain.models import ActionItem, DecisionItem, EvidenceRef, UtteranceEviden
 
 @dataclass(frozen=True, slots=True)
 class RejectedEvidence:
+    """Định nghĩa rejected bằng chứng cho thành phần này."""
     item_id: str
     reason: str
 
 
 @dataclass(frozen=True, slots=True)
 class ValidationResult:
+    """Biểu diễn validation kết quả và các trường dữ liệu liên quan."""
     accepted: list[EvidenceRef]
     rejected: list[RejectedEvidence]
 
 
 def _normalize(value: str) -> str:
+    """Chuẩn hóa văn bản để so sánh nhất quán."""
     return " ".join(value.casefold().split())
 
 
 def _quote_score(quote: str, evidence_text: str) -> float:
+    """Đo mức khớp giữa trích dẫn và phát ngôn nguồn."""
     return SequenceMatcher(None, _normalize(quote), _normalize(evidence_text)).ratio()
 
 
 def _validate_item(item: EvidenceRef, evidence_by_id: dict[str, UtteranceEvidence], threshold: float) -> str | None:
+    """Kiểm tra nguồn, trích dẫn và thời gian của một mục được trích xuất."""
     missing = [source_id for source_id in item.source_ids if source_id not in evidence_by_id]
     if missing:
         return f"unknown source ids: {', '.join(missing)}"

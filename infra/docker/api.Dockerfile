@@ -1,3 +1,4 @@
+# Đóng gói API FastAPI với dependency Python và tài khoản chạy không có quyền root.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

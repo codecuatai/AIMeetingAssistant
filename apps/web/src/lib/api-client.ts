@@ -1,4 +1,7 @@
+/** Gọi API backend, xử lý lỗi và đính kèm token xác thực. */
+/** Mang trạng thái HTTP và nội dung lỗi từ backend. */
 export class ApiError extends Error {
+  /** Giữ mã HTTP và mã lỗi ứng dụng để giao diện xử lý theo ngữ cảnh. */
   constructor(
     message: string,
     readonly status: number,
@@ -9,6 +12,7 @@ export class ApiError extends Error {
   }
 }
 
+/** Định nghĩa dữ liệu api meeting truyền giữa các thành phần. */
 export interface ApiMeeting {
   meetingId: string;
   title: string;
@@ -18,6 +22,7 @@ export interface ApiMeeting {
   pipelineRevision: number;
 }
 
+/** Định nghĩa dữ liệu api utterance truyền giữa các thành phần. */
 export interface ApiUtterance {
   sourceId: string;
   startTime: number;
@@ -26,6 +31,7 @@ export interface ApiUtterance {
   text: string;
 }
 
+/** Định nghĩa dữ liệu api asset truyền giữa các thành phần. */
 export interface ApiAsset {
   assetId: string;
   meetingId: string;
@@ -37,12 +43,14 @@ export interface ApiAsset {
   downloadUrl?: string | null;
 }
 
+/** Định nghĩa dữ liệu api pipeline stage truyền giữa các thành phần. */
 export interface ApiPipelineStage {
   stage: string;
   status: "RUNNING" | "COMPLETED" | "FAILED";
   error?: string | null;
 }
 
+/** Định nghĩa dữ liệu api chat response truyền giữa các thành phần. */
 export interface ApiChatResponse {
   answer: string;
   citations: Array<{
@@ -58,10 +66,12 @@ import type { AuthTokenResponse, LoginRequest, RegisterRequest, User } from "@ai
 
 let currentAuthToken: string | null = null;
 
+/** Lưu token để các yêu cầu API tiếp theo dùng xác thực. */
 export function setAuthToken(token: string | null) {
   currentAuthToken = token;
 }
 
+/** Đọc token xác thực đang lưu ở client. */
 export function getAuthToken(): string | null {
   if (currentAuthToken) return currentAuthToken;
   if (typeof window !== "undefined") {
@@ -74,7 +84,9 @@ export function getAuthToken(): string | null {
   return null;
 }
 
+/** Tạo nhóm phương thức gọi backend với URL gốc và token. */
 export function createApiClient(baseUrl: string) {
+  /** Gửi HTTP request, xử lý JSON và chuyển lỗi HTTP thành ApiError. */
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const token = getAuthToken();
     const headers: Record<string, string> = {
@@ -117,6 +129,7 @@ export function createApiClient(baseUrl: string) {
     return response.json() as Promise<T>;
   }
 
+  /** Tải media cuộc họp lên backend. */
   async function uploadAsset(meetingId: string, file: File): Promise<ApiAsset> {
     return request<ApiAsset>(`/v1/meetings/${meetingId}/assets`, {
       method: "POST",
@@ -128,6 +141,7 @@ export function createApiClient(baseUrl: string) {
     });
   }
 
+  /** Tải tệp biên bản đã xuất về trình duyệt. */
   async function downloadExport(meetingId: string, exportId: string): Promise<Blob> {
     const token = getAuthToken();
     const response = await fetch(`${baseUrl}/v1/meetings/${meetingId}/exports/${exportId}/download`, {
@@ -214,6 +228,7 @@ export function createApiClient(baseUrl: string) {
   };
 }
 
+/** Tạo API client theo cấu hình môi trường của frontend. */
 export function createConfiguredApiClient() {
   return createApiClient(process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api");
 }

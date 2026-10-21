@@ -11,6 +11,7 @@ from modules.meetings.schemas import CandidateActionItem, CandidateDecision, Pro
 
 
 def enrich_request_with_local_proposals(request: ProcessMeetingRequest) -> ProcessMeetingRequest:
+    """Bổ sung đề xuất theo quy tắc cục bộ khi request chưa có candidate AI."""
     has_candidates = bool(request.final_decisions or request.tentative_decisions or request.unresolved_issues or request.action_items)
     if has_candidates:
         if not request.overview:

@@ -1,3 +1,5 @@
+"""Kiểm thử hành vi API và miền: backend routes."""
+
 from fastapi.testclient import TestClient
 
 from main import app
@@ -5,6 +7,7 @@ from modules.realtime.asr import RealtimeTranscript, realtime_asr
 
 
 def create_meeting(client: TestClient) -> str:
+    """Tạo cuộc họp từ dữ liệu đầu vào."""
     response = client.post(
         "/api/v1/meetings",
         json={"title": "Backend test", "anchorDatetime": "2026-10-09T10:00:00+07:00"},
@@ -14,6 +17,7 @@ def create_meeting(client: TestClient) -> str:
 
 
 def process_payload() -> dict[str, object]:
+    """Xử lý process dữ liệu yêu cầu và cập nhật trạng thái cho bước tiếp theo."""
     return {
         "utterances": [
             {"sourceId": "s1", "startTime": 0, "endTime": 3, "speakerLabel": "Lan", "text": "Lan sẽ cập nhật API trước thứ Sáu."},
@@ -23,6 +27,7 @@ def process_payload() -> dict[str, object]:
 
 
 def test_backend_exposes_transcript_chat_review_and_export() -> None:
+    """Kiểm tra backend exposes bản chép lời hỏi đáp duyệt nội dung and bản xuất theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         meeting_id = create_meeting(client)
         processed = client.post(f"/api/v1/meetings/{meeting_id}/process", json=process_payload())
@@ -65,6 +70,7 @@ def test_backend_exposes_transcript_chat_review_and_export() -> None:
 
 
 def test_backend_validates_and_stores_audio_upload() -> None:
+    """Kiểm tra backend validates and stores âm thanh tệp tải lên theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         meeting_id = create_meeting(client)
         data = b"RIFF" + b"\x00" * 4 + b"WAVE" + b"\x00" * 20
@@ -78,6 +84,7 @@ def test_backend_validates_and_stores_audio_upload() -> None:
 
 
 def test_backend_accepts_browser_recording_webm() -> None:
+    """Kiểm tra backend accepts browser bản ghi âm webm theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         meeting_id = create_meeting(client)
         response = client.post(
@@ -90,6 +97,7 @@ def test_backend_accepts_browser_recording_webm() -> None:
 
 
 def test_backend_deletes_meeting_and_its_assets() -> None:
+    """Kiểm tra backend deletes cuộc họp and its assets theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         meeting_id = create_meeting(client)
         uploaded = client.post(
@@ -106,6 +114,7 @@ def test_backend_deletes_meeting_and_its_assets() -> None:
 
 
 def test_backend_returns_not_found_for_missing_meeting_subresources() -> None:
+    """Kiểm tra backend returns not found for missing cuộc họp subresources theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
         assert client.post("/api/v1/meetings/missing/chat", json={"question": "API"}).status_code == 404
         assert client.post(
@@ -116,7 +125,9 @@ def test_backend_returns_not_found_for_missing_meeting_subresources() -> None:
 
 
 def test_realtime_stream_emits_partial_and_final_transcript(monkeypatch) -> None:
+    """Kiểm tra realtime stream emits partial and final bản chép lời theo hợp đồng của hệ thống."""
     async def fake_transcribe(payload: bytes, *, duration_seconds: float) -> RealtimeTranscript:
+        """Trả transcript giả lập để kiểm thử luồng realtime."""
         assert payload
         return RealtimeTranscript(
             text="Xin chào cuộc họp",

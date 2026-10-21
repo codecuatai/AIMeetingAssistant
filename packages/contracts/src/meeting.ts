@@ -1,4 +1,7 @@
+/** Định nghĩa hợp đồng meeting dùng chung giữa frontend và backend. */
+/** Định nghĩa dữ liệu operational mode truyền giữa các thành phần. */
 export type OperationalMode = "REALTIME_STREAMING" | "HYBRID_AUDIT";
+/** Định nghĩa dữ liệu meeting status truyền giữa các thành phần. */
 export type MeetingStatus =
   | "CREATED"
   | "RECORDING"
@@ -9,7 +12,9 @@ export type MeetingStatus =
   | "VERIFIED_READY"
   | "EXPORTED"
   | "FAILED";
+/** Định nghĩa dữ liệu decision status truyền giữa các thành phần. */
 export type DecisionStatus = "FINAL" | "TENTATIVE" | "UNRESOLVED";
+/** Định nghĩa dữ liệu action item status truyền giữa các thành phần. */
 export type ActionItemStatus =
   | "PROPOSED_BY_AI"
   | "UNASSIGNED_ALERT"
@@ -18,6 +23,7 @@ export type ActionItemStatus =
   | "DONE"
   | "REJECTED";
 
+/** Định nghĩa dữ liệu evidence ref truyền giữa các thành phần. */
 export interface EvidenceRef {
   sourceIds: string[];
   exactQuote: string;
@@ -26,6 +32,7 @@ export interface EvidenceRef {
   verificationScore: number;
 }
 
+/** Định nghĩa dữ liệu action item truyền giữa các thành phần. */
 export interface ActionItem extends EvidenceRef {
   taskId: string;
   taskDescription: string;
@@ -38,6 +45,7 @@ export interface ActionItem extends EvidenceRef {
   status: ActionItemStatus;
 }
 
+/** Định nghĩa dữ liệu decision item truyền giữa các thành phần. */
 export interface DecisionItem extends EvidenceRef {
   decisionId: string;
   status: DecisionStatus;
@@ -45,6 +53,7 @@ export interface DecisionItem extends EvidenceRef {
   rationale?: string;
 }
 
+/** Định nghĩa dữ liệu meeting output truyền giữa các thành phần. */
 export interface MeetingOutput {
   schemaVersion: "1.0.0";
   meetingId: string;

@@ -1,3 +1,5 @@
+"""Xác minh dữ kiện và nguồn dẫn: grounding."""
+
 from __future__ import annotations
 
 from difflib import SequenceMatcher
@@ -5,7 +7,9 @@ from typing import Any
 
 
 def _score(left: str, right: str) -> float:
+    """Tính mức khớp của nội dung ứng viên với bằng chứng nguồn."""
     def normalize(value: str) -> str:
+        """Tạo kết quả chuẩn hóa từ dữ liệu đầu vào của mô-đun."""
         return " ".join(value.casefold().split())
 
     return SequenceMatcher(None, normalize(left), normalize(right)).ratio()
@@ -15,6 +19,7 @@ class GroundingVerifier:
     """Reject proposal claims that cannot be anchored to transcript evidence."""
 
     def __init__(self, quote_threshold: float = 0.85) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.quote_threshold = quote_threshold
 
     def verify(
@@ -22,6 +27,7 @@ class GroundingVerifier:
         proposal: dict[str, Any],
         utterances: list[dict[str, Any]],
     ) -> tuple[dict[str, Any], list[dict[str, str]]]:
+        """Đối chiếu nội dung đề xuất với bằng chứng trước khi sử dụng."""
         evidence = {str(row["sourceId"]): row for row in utterances}
         accepted: dict[str, Any] = {key: value for key, value in proposal.items() if key not in {"decisions", "actionItems"}}
         accepted["decisions"] = []

@@ -1,13 +1,16 @@
+/** Hiển thị các quyết định và trạng thái xác nhận. */
 "use client";
 
 import { Play, CheckCircle2, AlertCircle, HelpCircle } from "lucide-react";
 import type { DecisionItem } from "@ai-meeting/contracts";
 
+/** Định nghĩa dữ liệu decisions view props truyền giữa các thành phần. */
 interface DecisionsViewProps {
   decisions: DecisionItem[];
   onSeekTo: (sourceId: string) => void;
 }
 
+/** Chọn nhãn trạng thái cho quyết định. */
 function decisionBadge(status: DecisionItem["status"]) {
   if (status === "FINAL") {
     return (
@@ -30,6 +33,7 @@ function decisionBadge(status: DecisionItem["status"]) {
   );
 }
 
+/** Liệt kê quyết định cùng mức độ đã chốt. */
 export function DecisionsView({ decisions, onSeekTo }: DecisionsViewProps) {
   return (
     <section className="tab-view">

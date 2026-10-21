@@ -1,3 +1,5 @@
+"""Truy xuất nội dung cuộc họp: lexical."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -9,12 +11,15 @@ class LexicalRetriever:
     """Portable fallback retrieval used when a vector database is unavailable."""
 
     def __init__(self, rows: dict[str, list[RetrievedChunk]] | None = None) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.rows = rows or {}
 
     def replace(self, meeting_id: str, chunks: Iterable[RetrievedChunk]) -> None:
+        """Thay toàn bộ tập đoạn đang dùng cho truy xuất theo từ khóa."""
         self.rows[meeting_id] = list(chunks)
 
     async def retrieve(self, meeting_id: str, question: str, limit: int = 8) -> Sequence[RetrievedChunk]:
+        """Trả về retrieve từ lexical bộ truy xuất."""
         terms = {term.casefold() for term in question.split() if len(term) > 2}
         ranked = []
         for row in self.rows.get(meeting_id, []):

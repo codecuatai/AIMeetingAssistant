@@ -1,7 +1,10 @@
+"""Nghiệp vụ và hợp đồng cuộc họp; kiểm soát chuyển trạng thái cuộc họp."""
+
 from enum import StrEnum
 
 
 class MeetingStatus(StrEnum):
+    """Định nghĩa cuộc họp trạng thái cho thành phần này."""
     CREATED = "CREATED"
     RECORDING = "RECORDING"
     UPLOADING = "UPLOADING"
@@ -31,6 +34,7 @@ class InvalidMeetingTransition(ValueError):
 
 
 def transition(current: MeetingStatus, target: MeetingStatus) -> MeetingStatus:
+    """Kiểm tra chuyển trạng thái cuộc họp và trả trạng thái mới."""
     if target not in ALLOWED_TRANSITIONS[current]:
         raise InvalidMeetingTransition(f"cannot transition meeting from {current} to {target}")
     return target

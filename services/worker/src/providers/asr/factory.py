@@ -1,3 +1,5 @@
+"""Adapter nhận dạng giọng nói; chọn adapter theo cấu hình runtime."""
+
 from __future__ import annotations
 
 from core.config import WorkerSettings
@@ -9,6 +11,7 @@ from .faster_whisper import FasterWhisperAsrProvider
 
 
 def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
+    """Tạo asr nhà cung cấp từ dữ liệu đầu vào."""
     if settings.asr_provider in {"groq", "openai_compatible"}:
         base_url = settings.asr_base_url
         api_key = settings.asr_api_key

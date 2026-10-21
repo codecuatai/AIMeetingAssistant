@@ -1,8 +1,10 @@
+/** Hiển thị hỏi đáp dựa trên transcript cùng nguồn dẫn. */
 "use client";
 
 import { useState, type FormEvent } from "react";
 import { Sparkles, Send, Play } from "lucide-react";
 
+/** Định nghĩa dữ liệu chat message truyền giữa các thành phần. */
 interface ChatMessage {
   id: string;
   sender: "assistant" | "user";
@@ -10,6 +12,7 @@ interface ChatMessage {
   citations?: string[];
 }
 
+/** Định nghĩa dữ liệu chat view props truyền giữa các thành phần. */
 interface ChatViewProps {
   onSeekTo: (sourceId: string) => void;
   meetingId: string;
@@ -30,11 +33,13 @@ const quickQuestions = [
   "Ai phụ trách các việc cần làm?",
 ];
 
+/** Gửi câu hỏi và hiển thị câu trả lời có nguồn dẫn. */
 export function ChatView({ onSeekTo, meetingId }: ChatViewProps) {
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [inputQuestion, setInputQuestion] = useState("");
   const [isTyping, setIsTyping] = useState(false);
 
+  /** Gửi câu hỏi và thêm kết quả vào hội thoại. */
   const handleSend = async (textToSend?: string) => {
     const q = (textToSend || inputQuestion).trim();
     if (!q) return;
@@ -64,6 +69,7 @@ export function ChatView({ onSeekTo, meetingId }: ChatViewProps) {
     }
   };
 
+  /** Chặn submit mặc định và gọi thao tác gửi câu hỏi. */
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     handleSend();

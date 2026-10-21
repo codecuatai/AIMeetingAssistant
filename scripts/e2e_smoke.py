@@ -27,6 +27,7 @@ def request(
     body: bytes | None = None,
     headers: dict[str, str] | None = None,
 ) -> tuple[int, object]:
+    """Xử lý yêu cầu cho mô-đun này."""
     request_headers = {"Accept": "application/json", **(headers or {})}
     request_body = body
     if payload is not None:
@@ -54,11 +55,13 @@ def request(
 
 
 def assert_status(status: int, expected: int, path: str) -> None:
+    """Kiểm tra ràng buộc trạng thái và báo lỗi khi không hợp lệ."""
     if status != expected:
         raise AssertionError(f"{path}: expected {expected}, got {status}")
 
 
 def run_rest_flow() -> dict[str, str]:
+    """Chạy smoke test các endpoint REST theo vòng đời cuộc họp."""
     status, live = request("GET", "/api/health/live")
     assert_status(status, 200, "/api/health/live")
     assert isinstance(live, dict) and live["status"] == "ok"
@@ -261,6 +264,7 @@ def run_rest_flow() -> dict[str, str]:
 
 
 async def run_websocket_flow(meeting_id: str) -> None:
+    """Kiểm tra bắt tay WebSocket và nhận sự kiện cuộc họp."""
     import websockets
 
     ws_url = BASE_URL.replace("http://", "ws://").replace("https://", "wss://")

@@ -1,3 +1,4 @@
+/** Hiển thị tiến trình và tài sản âm thanh từng giai đoạn. */
 import type { MeetingFixture } from "../../features/meetings/model";
 import { AlertTriangle, Check, Clock, FileAudio, Users, CheckCircle2, Loader2, Play, Volume2 } from "lucide-react";
 
@@ -41,6 +42,7 @@ const videoExtractionStep = {
   assetKind: "DECODED_AUDIO",
 };
 
+/** Cho xem từng bước xử lý và các phiên bản audio. */
 export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFixture; duration: number }) {
   const minutes = Math.floor(duration / 60);
   const seconds = Math.floor(duration % 60).toString().padStart(2, "0");

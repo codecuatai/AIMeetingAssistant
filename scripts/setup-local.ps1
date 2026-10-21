@@ -1,9 +1,11 @@
+# Thiết lập môi trường phát triển trên Windows: tạo venv, cài dependency và chuẩn bị thư mục model.
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
 
 function Invoke-Checked {
+    # Chạy một lệnh ngoài PowerShell và dừng setup ngay khi lệnh trả mã lỗi.
     param(
         [string]$FilePath,
         [string[]]$Arguments
@@ -16,6 +18,7 @@ function Invoke-Checked {
 }
 
 function Get-PyprojectDependencies {
+    # Đọc dependency thường và dependency dev từ pyproject bằng tomllib của Python.
     param(
         [string]$PythonPath,
         [string]$PyprojectRelativePath

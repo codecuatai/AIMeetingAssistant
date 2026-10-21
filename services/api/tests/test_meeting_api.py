@@ -1,3 +1,5 @@
+"""Kiểm thử hành vi API và miền: cuộc họp API."""
+
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +18,7 @@ CONTRACT_SCHEMA = Path(__file__).parents[3] / "packages" / "contracts" / "json" 
 
 
 def create_meeting(client: TestClient) -> str:
+    """Tạo cuộc họp từ dữ liệu đầu vào."""
     response = client.post(
         "/api/v1/meetings",
         json={
@@ -29,6 +32,7 @@ def create_meeting(client: TestClient) -> str:
 
 
 def test_meeting_vertical_slice_produces_evidence_grounded_output() -> None:
+    """Kiểm tra cuộc họp vertical slice produces bằng chứng grounded đầu ra theo hợp đồng của hệ thống."""
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
     with TestClient(app) as client:
@@ -57,6 +61,7 @@ def test_meeting_vertical_slice_produces_evidence_grounded_output() -> None:
 
 
 def test_meeting_vertical_slice_rejects_unverifiable_candidate() -> None:
+    """Kiểm tra cuộc họp vertical slice rejects unverifiable đề xuất theo hợp đồng của hệ thống."""
     payload = {
         "utterances": [
             {
@@ -92,6 +97,7 @@ def test_meeting_vertical_slice_rejects_unverifiable_candidate() -> None:
 
 
 def test_processing_a_ready_meeting_returns_state_conflict() -> None:
+    """Kiểm tra processing a sẵn sàng cuộc họp returns trạng thái conflict theo hợp đồng của hệ thống."""
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
     with TestClient(app) as client:
@@ -104,6 +110,7 @@ def test_processing_a_ready_meeting_returns_state_conflict() -> None:
 
 
 def test_export_download_returns_markdown_attachment() -> None:
+    """Kiểm tra bản xuất download returns markdown attachment theo hợp đồng của hệ thống."""
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
     with TestClient(app) as client:
@@ -122,9 +129,11 @@ def test_export_download_returns_markdown_attachment() -> None:
 
 
 def test_failed_summary_retry_queues_pipeline_once(monkeypatch) -> None:
+    """Kiểm tra thất bại biên bản thử lại queues pipeline once theo hợp đồng của hệ thống."""
     queued: list[tuple[str, list[object], str]] = []
 
     def fake_send_task(_self, name, args, queue):
+        """Ghi nhận tác vụ giả lập thay cho Celery thật trong kiểm thử."""
         queued.append((name, args, queue))
         return SimpleNamespace(id="retry-task")
 
@@ -149,7 +158,9 @@ def test_failed_summary_retry_queues_pipeline_once(monkeypatch) -> None:
 
 
 def test_failed_summary_retry_restores_failure_if_queue_is_unavailable(monkeypatch) -> None:
+    """Kiểm tra thất bại biên bản thử lại restores failure if queue is unavailable theo hợp đồng của hệ thống."""
     def unavailable_queue(_self, name, args, queue):
+        """Giả lập queue không khả dụng để kiểm tra hành vi retry."""
         raise ConnectionError("queue unavailable")
 
     monkeypatch.setattr(Celery, "send_task", unavailable_queue)

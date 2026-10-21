@@ -1,3 +1,5 @@
+"""Thành phần dự án; khai báo ứng dụng Celery và định tuyến hàng đợi."""
+
 import os
 
 from celery import Celery

@@ -1,3 +1,5 @@
+"""Trích xuất thông tin cuộc họp từ bản chép lời: contract."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -10,6 +12,7 @@ def build_meeting_output(
     proposal: dict[str, Any],
     rejected: list[dict[str, str]],
 ) -> dict[str, Any]:
+    """Tạo cuộc họp đầu ra từ dữ liệu đầu vào."""
     decisions = list(proposal.get("decisions", []))
     actions = list(proposal.get("actionItems", []))
     unassigned = [item for item in actions if item.get("assignee") is None or item.get("isUnassigned")]

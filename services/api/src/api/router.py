@@ -1,3 +1,5 @@
+"""Bộ định tuyến HTTP của API; gộp các nhóm endpoint vào một router."""
+
 from fastapi import APIRouter
 
 from api.routes.auth import router as auth_router

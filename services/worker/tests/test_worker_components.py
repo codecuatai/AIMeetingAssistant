@@ -1,3 +1,5 @@
+"""Kiểm thử các thành phần worker: worker components."""
+
 from __future__ import annotations
 
 import io
@@ -29,6 +31,7 @@ from providers.llm.openai_compatible import OpenAICompatibleStructuredLlm
 
 
 def _wav_with_voice() -> bytes:
+    """Tạo mẫu WAV có tiếng nói để kiểm thử pipeline âm thanh."""
     samples = []
     for index in range(16_000):
         seconds = index / 16_000
@@ -43,6 +46,7 @@ def _wav_with_voice() -> bytes:
 
 
 def test_sidecar_asr_and_energy_diarization_are_local() -> None:
+    """Kiểm tra sidecar asr and energy diarization are cục bộ theo hợp đồng của hệ thống."""
     store = MemoryObjectStore()
     store.put("normalized.wav", _wav_with_voice(), content_type="audio/wav")
     store.put(
@@ -57,6 +61,7 @@ def test_sidecar_asr_and_energy_diarization_are_local() -> None:
 
 
 def test_cloud_provider_factories_support_groq_and_gemini() -> None:
+    """Kiểm tra đám mây nhà cung cấp factories support groq and gemini theo hợp đồng của hệ thống."""
     asr = build_asr_provider(
         WorkerSettings(asr_provider="groq", groq_api_key="test-key"),
         MemoryObjectStore(),
@@ -75,12 +80,14 @@ def test_cloud_provider_factories_support_groq_and_gemini() -> None:
 
 
 def test_meeting_model_setting_overrides_system_llm_model(monkeypatch) -> None:
+    """Kiểm tra cuộc họp mô hình setting overrides system mô hình ngôn ngữ mô hình theo hợp đồng của hệ thống."""
     monkeypatch.setenv("LLM_MODEL", "gemini-2.5-flash")
     monkeypatch.setenv("MEETING_LLM_MODEL", "gemini-3.5-flash-lite")
     assert LlmSettings().model == "gemini-3.5-flash-lite"
 
 
 def test_local_asr_factory_is_lazy_and_model_swappable() -> None:
+    """Kiểm tra cục bộ asr factory is lazy and mô hình swappable theo hợp đồng của hệ thống."""
     provider = build_asr_provider(
         WorkerSettings(
             asr_provider="faster_whisper",
@@ -97,6 +104,7 @@ def test_local_asr_factory_is_lazy_and_model_swappable() -> None:
 
 
 def test_cloud_asr_splits_large_wav_without_running_a_local_model() -> None:
+    """Kiểm tra đám mây asr splits large WAV without running a cục bộ mô hình theo hợp đồng của hệ thống."""
     provider = OpenAICompatibleAsrProvider(
         base_url="https://api.groq.com/openai/v1",
         api_key="test-key",
@@ -112,6 +120,7 @@ def test_cloud_asr_splits_large_wav_without_running_a_local_model() -> None:
 
 
 def test_cloud_asr_merges_duplicate_segments_from_chunk_overlap() -> None:
+    """Kiểm tra đám mây asr merges duplicate segments từ đoạn dữ liệu overlap theo hợp đồng của hệ thống."""
     merged = OpenAICompatibleAsrProvider._merge_segments(
         [
             TranscriptSegment("s1", 0.0, 2.0, "Hello from the meeting", 0.9),
@@ -126,6 +135,7 @@ def test_cloud_asr_merges_duplicate_segments_from_chunk_overlap() -> None:
 
 
 def test_grounding_verifier_rejects_unsupported_claim() -> None:
+    """Kiểm tra grounding verifier rejects unsupported claim theo hợp đồng của hệ thống."""
     proposal = {
         "decisions": [
             {"decisionId": "d1", "status": "FINAL", "statement": "Chốt giữ nguyên API.", "sourceIds": ["s1"], "exactQuote": "Chốt giữ nguyên API."},
@@ -139,6 +149,7 @@ def test_grounding_verifier_rejects_unsupported_claim() -> None:
 
 
 def test_pipeline_state_is_idempotent_and_rag_is_deterministic() -> None:
+    """Kiểm tra pipeline trạng thái is idempotent and rag is deterministic theo hợp đồng của hệ thống."""
     state = MemoryPipelineStateStore()
     assert state.start("m1", 1, "MEDIA_INGESTION")
     state.complete("m1", 1, "MEDIA_INGESTION", {"ok": True})
@@ -150,6 +161,7 @@ def test_pipeline_state_is_idempotent_and_rag_is_deterministic() -> None:
 
 
 def test_exports_are_available_in_all_readme_formats() -> None:
+    """Kiểm tra exports are available in toàn bộ readme formats theo hợp đồng của hệ thống."""
     meeting = {"title": "Sprint", "meetingId": "m1"}
     summary = {"executiveSummary8Groups": {"overview": "Overview", "technicalTopics": [], "finalDecisions": [], "tentativeDecisions": [], "unresolvedIssues": [], "actionItems": [], "unassignedAlerts": [], "lateJoinerBriefing": ""}}
     assert render_json(summary).startswith(b"{")
@@ -158,7 +170,9 @@ def test_exports_are_available_in_all_readme_formats() -> None:
 
 
 class _FakeMeetingStore:
+    """Triển khai fake cuộc họp store và quản lý các thao tác liên quan."""
     def __init__(self, meeting_id: str, asset: dict[str, object]) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.data = {meeting_id: {"meetingId": meeting_id, "anchorDatetime": datetime.now(UTC).isoformat(), "operationalMode": "HYBRID_AUDIT", "revision": 1}}
         self.assets_by_meeting = {meeting_id: [asset]}
         self.utterance_rows: list[dict[str, object]] = []
@@ -166,29 +180,37 @@ class _FakeMeetingStore:
         self.chunks: list[dict[str, object]] = []
 
     def meeting(self, meeting_id: str) -> dict[str, object]:
+        """Đọc metadata cuộc họp để pipeline xác định media và revision."""
         return self.data[meeting_id]
 
     def assets(self, meeting_id: str, kind: str | None = None) -> list[dict[str, object]]:
+        """Liệt kê metadata các tài sản gắn với cuộc họp."""
         rows = self.assets_by_meeting[meeting_id]
         return [row for row in rows if kind is None or row["kind"] == kind]
 
     def update_status(self, meeting_id: str, status: str, revision: int) -> None:
+        """Lưu trạng thái trong kho dữ liệu của thành phần."""
         self.data[meeting_id]["status"] = status
 
     def replace_utterances(self, meeting_id: str, rows: list[dict[str, object]]) -> None:
+        """Lưu utterances trong kho dữ liệu của thành phần."""
         self.utterance_rows = rows
 
     def save_asset(self, meeting_id: str, asset: dict[str, object]) -> None:
+        """Lưu tài sản trong kho dữ liệu của thành phần."""
         self.assets_by_meeting[meeting_id].append(asset)
 
     def save_summary(self, meeting_id: str, summary: dict[str, object], rejected: list[dict[str, str]]) -> None:
+        """Lưu biên bản trong kho dữ liệu của thành phần."""
         self.summary = summary
 
     def save_chunks(self, meeting_id: str, chunks: list[dict[str, object]], embeddings: list[list[float]]) -> None:
+        """Lưu chunks trong kho dữ liệu của thành phần."""
         self.chunks = chunks
 
 
 def test_pipeline_runner_executes_all_stages_with_offline_adapters(monkeypatch) -> None:
+    """Kiểm tra pipeline runner executes toàn bộ stages with offline adapters theo hợp đồng của hệ thống."""
     monkeypatch.setenv("LLM_PROVIDER", "heuristic")
     meeting_id = str(uuid4())
     original_key = f"meetings/{meeting_id}/original/audio.wav"
@@ -211,10 +233,13 @@ def test_pipeline_runner_executes_all_stages_with_offline_adapters(monkeypatch) 
     )
 
     class _PassthroughNormalizer:
+        """Định nghĩa passthrough normalizer cho thành phần này."""
         def process_stage(self, payload: bytes, filename: str, stage: str) -> tuple[bytes, str]:
+            """Xử lý process giai đoạn và cập nhật trạng thái cho bước tiếp theo."""
             return _wav_with_voice(), "sha256"
 
         def normalize(self, payload: bytes, filename: str) -> tuple[bytes, str]:
+            """Tạo kết quả chuẩn hóa từ dữ liệu đầu vào của passthrough normalizer."""
             return _wav_with_voice(), "sha256"
 
     runner.normalizer = _PassthroughNormalizer()
@@ -235,6 +260,7 @@ def test_pipeline_runner_executes_all_stages_with_offline_adapters(monkeypatch) 
 
 
 def test_video_media_adds_audio_extraction_artifact() -> None:
+    """Kiểm tra video tệp media adds âm thanh extraction artifact theo hợp đồng của hệ thống."""
     meeting_id = str(uuid4())
     original_key = f"meetings/{meeting_id}/original/video.mp4"
     store = MemoryObjectStore()
@@ -248,10 +274,13 @@ def test_video_media_adds_audio_extraction_artifact() -> None:
     )
 
     class _PassthroughNormalizer:
+        """Định nghĩa passthrough normalizer cho thành phần này."""
         def process_stage(self, payload: bytes, filename: str, stage: str) -> tuple[bytes, str]:
+            """Xử lý process giai đoạn và cập nhật trạng thái cho bước tiếp theo."""
             return _wav_with_voice(), "sha256"
 
         def normalize(self, payload: bytes, filename: str) -> tuple[bytes, str]:
+            """Tạo kết quả chuẩn hóa từ dữ liệu đầu vào của passthrough normalizer."""
             return _wav_with_voice(), "sha256"
 
     runner.normalizer = _PassthroughNormalizer()
@@ -270,6 +299,7 @@ def test_video_media_adds_audio_extraction_artifact() -> None:
 
 
 def test_pipeline_normalizes_noise_reduced_audio_not_vad_gated_audio() -> None:
+    """Kiểm tra pipeline normalizes noise reduced âm thanh not vùng có tiếng nói gated âm thanh theo hợp đồng của hệ thống."""
     meeting_id = str(uuid4())
     original_key = f"meetings/{meeting_id}/original/audio.wav"
     store = MemoryObjectStore()
@@ -284,10 +314,13 @@ def test_pipeline_normalizes_noise_reduced_audio_not_vad_gated_audio() -> None:
     normalize_input: tuple[bytes, str] | None = None
 
     class _CapturingNormalizer:
+        """Định nghĩa capturing normalizer cho thành phần này."""
         def process_stage(self, payload: bytes, filename: str, stage: str) -> tuple[bytes, str]:
+            """Xử lý process giai đoạn và cập nhật trạng thái cho bước tiếp theo."""
             return stage.encode(), stage
 
         def normalize(self, payload: bytes, filename: str) -> tuple[bytes, str]:
+            """Tạo kết quả chuẩn hóa từ dữ liệu đầu vào của capturing normalizer."""
             nonlocal normalize_input
             normalize_input = (payload, filename)
             return _wav_with_voice(), "sha256"

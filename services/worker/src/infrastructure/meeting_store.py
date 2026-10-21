@@ -1,3 +1,5 @@
+"""Kết nối trạng thái, sự kiện và dữ liệu của worker; lưu dữ liệu cuộc họp cho pipeline worker."""
+
 from __future__ import annotations
 
 import json
@@ -8,12 +10,14 @@ class MeetingStore:
     """Small synchronous PostgreSQL adapter for worker-owned stage I/O."""
 
     def __init__(self, database_url: str) -> None:
+        """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         if not database_url:
             raise ValueError("DATABASE_URL is required")
         self.database_url = database_url
         self._connection = None
 
     def _connect(self):
+        """Mở kết nối tới kho dữ liệu theo cấu hình hiện hành."""
         if self._connection is None or self._connection.closed:
             import psycopg
 
@@ -21,6 +25,7 @@ class MeetingStore:
         return self._connection
 
     def meeting(self, meeting_id: str) -> dict[str, Any]:
+        """Đọc metadata cuộc họp để pipeline xác định media và revision."""
         with self._connect().cursor() as cursor:
             cursor.execute(
                 "SELECT id, anchor_datetime, operational_mode, status, pipeline_revision FROM meetings WHERE id=%s",
@@ -38,6 +43,7 @@ class MeetingStore:
         }
 
     def assets(self, meeting_id: str, kind: str | None = None) -> list[dict[str, Any]]:
+        """Liệt kê metadata các tài sản gắn với cuộc họp."""
         query = "SELECT id, kind, object_key, content_type, byte_size, sha256 FROM meeting_assets WHERE meeting_id=%s"
         params: list[Any] = [meeting_id]
         if kind:
@@ -60,6 +66,7 @@ class MeetingStore:
         ]
 
     def replace_utterances(self, meeting_id: str, rows: list[dict[str, Any]]) -> None:
+        """Lưu utterances trong kho dữ liệu của thành phần."""
         with self._connect().cursor() as cursor:
             cursor.execute("DELETE FROM utterances WHERE meeting_id=%s", (meeting_id,))
             for row in rows:
@@ -94,6 +101,7 @@ class MeetingStore:
                 )
 
     def utterances(self, meeting_id: str) -> list[dict[str, Any]]:
+        """Đọc các phát ngôn của cuộc họp theo thứ tự thời gian."""
         with self._connect().cursor() as cursor:
             cursor.execute(
                 "SELECT u.source_id, u.start_time_seconds, u.end_time_seconds, u.text, u.translated_text, u.confidence, u.is_retracted, s.provider_label FROM utterances u LEFT JOIN speakers s ON s.id=u.speaker_id WHERE u.meeting_id=%s ORDER BY u.start_time_seconds",
@@ -115,6 +123,7 @@ class MeetingStore:
         ]
 
     def update_status(self, meeting_id: str, status: str, revision: int) -> None:
+        """Lưu trạng thái trong kho dữ liệu của thành phần."""
         with self._connect().cursor() as cursor:
             cursor.execute(
                 "UPDATE meetings SET status=%s, pipeline_revision=%s, updated_at=now() WHERE id=%s",
@@ -122,6 +131,7 @@ class MeetingStore:
             )
 
     def save_summary(self, meeting_id: str, summary: dict[str, Any], rejected: list[dict[str, Any]]) -> None:
+        """Lưu biên bản trong kho dữ liệu của thành phần."""
         with self._connect().cursor() as cursor:
             cursor.execute(
                 """
@@ -134,6 +144,7 @@ class MeetingStore:
             )
 
     def save_asset(self, meeting_id: str, asset: dict[str, Any]) -> None:
+        """Lưu tài sản trong kho dữ liệu của thành phần."""
         import uuid
 
         with self._connect().cursor() as cursor:
@@ -155,6 +166,7 @@ class MeetingStore:
             )
 
     def save_chunks(self, meeting_id: str, chunks: list[dict[str, Any]], embeddings: list[list[float]]) -> None:
+        """Lưu chunks trong kho dữ liệu của thành phần."""
         with self._connect().cursor() as cursor:
             cursor.execute("DELETE FROM transcript_chunks WHERE meeting_id=%s", (meeting_id,))
             for chunk, embedding in zip(chunks, embeddings, strict=True):
@@ -165,6 +177,7 @@ class MeetingStore:
                 )
 
     def chunks(self, meeting_id: str) -> list[dict[str, Any]]:
+        """Đọc các đoạn transcript đã lập chỉ mục của cuộc họp."""
         with self._connect().cursor() as cursor:
             cursor.execute("SELECT source_id, chunk_text FROM transcript_chunks WHERE meeting_id=%s", (meeting_id,))
             rows = cursor.fetchall()
