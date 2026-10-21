@@ -83,9 +83,10 @@ LLM_PROVIDER=openai_compatible
 LLM_BASE_URL=http://host.docker.internal:11434/v1
 LLM_API_KEY=ollama
 MEETING_LLM_MODEL=qwen3:4b-instruct
+LLM_REQUEST_TIMEOUT_SECONDS=300
 ```
 
-`host.docker.internal` cho phép worker container gọi Ollama trên host. `LLM_API_KEY=ollama` chỉ là chuỗi giả để đáp ứng adapter hiện tại, không phải khóa cloud. Cả Compose và worker chạy trực tiếp đều đọc một biến `MEETING_LLM_MODEL`. Đừng commit `.env` hoặc khóa thật.
+`host.docker.internal` cho phép worker container gọi Ollama trên host. `LLM_API_KEY=ollama` chỉ là chuỗi giả để đáp ứng adapter hiện tại, không phải khóa cloud. Cả Compose và worker chạy trực tiếp đều đọc một biến `MEETING_LLM_MODEL`. `LLM_REQUEST_TIMEOUT_SECONDS` là thời gian tối đa chờ một lần gọi LLM; tăng giá trị này nếu model local xử lý transcript dài quá chậm. Đừng commit `.env` hoặc khóa thật.
 
 ### 3. Tải model vào máy chạy dự án
 

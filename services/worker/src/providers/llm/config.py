@@ -11,4 +11,5 @@ class LlmSettings:
     base_url: str = field(default_factory=lambda: os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"))
     api_key: str = field(default_factory=lambda: os.getenv("LLM_API_KEY", ""))
     model: str = field(default_factory=lambda: os.getenv("MEETING_LLM_MODEL") or os.getenv("LLM_MODEL", "gpt-4o-mini"))
+    request_timeout_seconds: float = field(default_factory=lambda: float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "300")))
 

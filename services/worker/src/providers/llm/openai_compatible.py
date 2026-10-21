@@ -9,13 +9,16 @@ from urllib import request
 
 class OpenAICompatibleStructuredLlm:
     """Định nghĩa open aicompatible structured mô hình ngôn ngữ cho thành phần này."""
-    def __init__(self, *, base_url: str, api_key: str, model: str) -> None:
+    def __init__(self, *, base_url: str, api_key: str, model: str, request_timeout_seconds: float = 300) -> None:
         """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         if not api_key:
             raise ValueError("LLM_API_KEY is required for the openai_compatible provider")
+        if request_timeout_seconds <= 0:
+            raise ValueError("LLM_REQUEST_TIMEOUT_SECONDS must be positive")
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
+        self.request_timeout_seconds = request_timeout_seconds
 
     def generate(self, prompt: str, *, schema_name: str, context: Sequence[str]) -> Mapping[str, object]:
         """Gửi prompt tới endpoint tương thích OpenAI và đọc kết quả JSON có cấu trúc."""
@@ -35,7 +38,7 @@ class OpenAICompatibleStructuredLlm:
             headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
             method="POST",
         )
-        with request.urlopen(req, timeout=60) as response:
+        with request.urlopen(req, timeout=self.request_timeout_seconds) as response:
             data = json.loads(response.read().decode("utf-8"))
         content = data["choices"][0]["message"]["content"]
         parsed = json.loads(content)

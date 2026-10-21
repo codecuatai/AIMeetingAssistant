@@ -86,6 +86,14 @@ def test_meeting_model_setting_overrides_system_llm_model(monkeypatch) -> None:
     assert LlmSettings().model == "gemini-3.5-flash-lite"
 
 
+def test_llm_request_timeout_is_configurable(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_REQUEST_TIMEOUT_SECONDS", "180")
+    provider = build_llm_provider(
+        LlmSettings(provider="openai_compatible", base_url="http://localhost:11434/v1", api_key="ollama", model="local")
+    )
+    assert provider.request_timeout_seconds == 180
+
+
 def test_local_asr_factory_is_lazy_and_model_swappable() -> None:
     """Kiểm tra cục bộ asr factory is lazy and mô hình swappable theo hợp đồng của hệ thống."""
     provider = build_asr_provider(

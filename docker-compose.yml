@@ -59,6 +59,7 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
       LLM_API_KEY: ${LLM_API_KEY:-ollama}
       LLM_MODEL: ${MEETING_LLM_MODEL:-qwen3:4b-instruct}
+      LLM_REQUEST_TIMEOUT_SECONDS: ${LLM_REQUEST_TIMEOUT_SECONDS:-300}
       ASR_PROVIDER: ${ASR_PROVIDER:-faster_whisper}
       ASR_MODEL: ${ASR_MODEL:-large-v3-turbo}
       ASR_MODEL_DIR: ${ASR_MODEL_DIR:-/app/models/asr}
