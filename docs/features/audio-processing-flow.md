@@ -182,6 +182,7 @@ Chưa có dataset họp kỹ thuật tiếng Việt và run record đủ để �
 
 ## 8. Tài liệu và code liên quan
 
+- Định hướng phát triển Audio → Text: [feature roadmap](audio-to-text-roadmap.md)
 - Tổng quan runtime: [`../02-architecture/system-architecture.md`](../02-architecture/system-architecture.md)
 - Ranh giới stage: [`../02-architecture/pipeline-boundaries.md`](../02-architecture/pipeline-boundaries.md)
 - Upload/lifecycle: [các tính năng chính — tải file](core-features.md#upload)

@@ -162,6 +162,11 @@ export function createApiClient(baseUrl: string) {
         `/v1/meetings/${meetingId}/pipeline`,
         { method: "POST" },
       ),
+    retrySummary: (meetingId: string) =>
+      request<{ meetingId: string; revision: number; status: string; taskId: string }>(
+        `/v1/meetings/${meetingId}/summary/retry`,
+        { method: "POST" },
+      ),
     getTranscript: (meetingId: string) =>
       request<{ meetingId: string; utterances: ApiUtterance[] }>(`/v1/meetings/${meetingId}/transcript`),
     getSummary: (meetingId: string) => request<Record<string, unknown>>(`/v1/meetings/${meetingId}/summary`),

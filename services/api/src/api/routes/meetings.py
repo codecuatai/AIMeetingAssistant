@@ -149,6 +149,40 @@ async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
     return PipelineDispatchResponse(meeting_id=meeting_id, revision=record.pipeline_revision, status="QUEUED", task_id=task.id)
 
 
+@router.post("/{meeting_id}/summary/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
+async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
+    record = await _record(meeting_id)
+    stages = {row["stage"]: row["status"] for row in await meeting_service.stage_runs(meeting_id)}
+    if (
+        record.status != MeetingStatus.FAILED
+        or stages.get("INTELLIGENCE") != "FAILED"
+        or stages.get("SPEAKER_DIARIZATION") != "COMPLETED"
+    ):
+        raise HTTPException(status_code=409, detail="Chỉ có thể tóm tắt lại khi bước AI gặp lỗi và bản ghi đã hoàn tất.")
+
+    # The pipeline reuses completed media, speech, and RAG checkpoints. Mark
+    # the meeting as processing before queueing so a refresh cannot offer a
+    # second retry while the task is waiting for a worker.
+    record.status = transition(record.status, MeetingStatus.EXTRACTING_LLM)
+    await meeting_service.save(record)
+    try:
+        from celery import Celery
+
+        celery = Celery("ai-meeting-assistant-api", broker=settings.redis_url, backend=settings.redis_url)
+        task = celery.send_task(
+            "tasks.dispatch_pipeline",
+            args=[meeting_id, record.pipeline_revision],
+            queue="meeting-processing",
+        )
+    except Exception as exc:
+        record.status = MeetingStatus.FAILED
+        await meeting_service.save(record)
+        raise HTTPException(status_code=503, detail="Chưa thể gửi yêu cầu xử lý. Vui lòng thử lại.") from exc
+
+    await event_hub.publish(meeting_id, "summary.retry.queued", {"taskId": task.id, "revision": record.pipeline_revision})
+    return PipelineDispatchResponse(meeting_id=meeting_id, revision=record.pipeline_revision, status="QUEUED", task_id=task.id)
+
+
 @router.get("/{meeting_id}/summary")
 async def get_summary(meeting_id: str) -> dict[str, object]:
     record = await _record(meeting_id)

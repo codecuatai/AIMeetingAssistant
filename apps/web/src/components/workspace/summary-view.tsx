@@ -1,15 +1,19 @@
 "use client";
 
-import { CheckCircle2, AlertTriangle, Play, Sparkles } from "lucide-react";
+import { CheckCircle2, AlertTriangle, Play, Sparkles, RotateCcw, Loader2 } from "lucide-react";
 import type { MeetingOutput } from "@ai-meeting/contracts";
 
 interface SummaryViewProps {
   output: MeetingOutput["executiveSummary8Groups"];
   onSeekTo: (sourceId: string) => void;
   failed?: boolean;
+  processing?: boolean;
+  onRetry: () => void;
+  retrying?: boolean;
+  retryError?: string | null;
 }
 
-export function SummaryView({ output, onSeekTo, failed }: SummaryViewProps) {
+export function SummaryView({ output, onSeekTo, failed, processing, onRetry, retrying, retryError }: SummaryViewProps) {
   const agreedDecision = output.finalDecisions[0];
   const unresolvedIssue = output.unresolvedIssues[0];
 
@@ -19,6 +23,25 @@ export function SummaryView({ output, onSeekTo, failed }: SummaryViewProps) {
         <span className="eyebrow">Phân tích AI</span>
         <h2>Không thể tạo tóm tắt</h2>
         <p>Bản ghi đã được giữ lại. Bước AI gặp lỗi khi phân tích nội dung cuộc họp; việc cần làm và quyết định cũng đang chờ kết quả này.</p>
+        <div className="summary-retry-actions">
+          <button className="button button-primary" type="button" onClick={onRetry} disabled={retrying}>
+            {retrying ? <Loader2 size={16} className="animate-spin" /> : <RotateCcw size={16} />}
+            {retrying ? "Đang gửi yêu cầu..." : "Tóm tắt lại"}
+          </button>
+          <span>Dùng bản ghi hiện có để chạy lại bước phân tích AI.</span>
+        </div>
+        {retryError && <p className="summary-retry-error" role="status">{retryError}</p>}
+      </div></div>
+    </section>;
+  }
+
+  if (processing) {
+    return <section className="tab-view" role="status">
+      <div className="content-heading"><div>
+        <span className="eyebrow">Phân tích AI</span>
+        <h2>Đang tạo tóm tắt</h2>
+        <p>AI đang phân tích bản ghi để tạo tóm tắt, việc cần làm và quyết định.</p>
+        <div className="summary-processing-indicator"><Loader2 size={16} className="animate-spin" /> Đang xử lý bản ghi</div>
       </div></div>
     </section>;
   }

@@ -1145,6 +1145,39 @@ h3 {
   font-size: 13px;
 }
 
+.summary-retry-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.summary-retry-actions span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.summary-retry-actions .button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.content-heading .summary-retry-error {
+  margin-top: 12px;
+  color: var(--danger);
+}
+
+.summary-processing-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  color: var(--brand-dark);
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .live-recording-panel {
   margin: 28px 32px 0;
   padding: 22px 24px;

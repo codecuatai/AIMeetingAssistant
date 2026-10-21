@@ -68,9 +68,10 @@ function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress
     speakerRun === "COMPLETED" || (finished && !speechRun) ? "complete" :
     speechRun === "RUNNING" || speakerRun === "RUNNING" ||
     ["PROCESSING_SPEECH", "ALIGNING_SPEAKERS"].includes(status) ? "processing" : "pending";
-  const summary: TabProgress = intelligenceRun === "FAILED" ? "failed" :
-    intelligenceRun === "COMPLETED" || (finished && !intelligenceRun) ? "complete" :
-    intelligenceRun === "RUNNING" || status === "EXTRACTING_LLM" ? "processing" : "pending";
+  const summary: TabProgress = intelligenceRun === "COMPLETED" || (finished && !intelligenceRun) ? "complete" :
+    status === "EXTRACTING_LLM" || intelligenceRun === "RUNNING" ? "processing" :
+    intelligenceRun === "FAILED" ? "failed" :
+    "pending";
   const extracted: TabProgress = summary === "complete" ? "complete" : "pending";
   const chat: TabProgress = ragRun === "FAILED" ? "failed" :
     ragRun === "COMPLETED" || (finished && !ragRun) ? "complete" :
@@ -89,7 +90,7 @@ function stageDetail(tab: MeetingTab, fixture: MeetingFixture): string | null {
   if (tab === "audio" && (failed("AUDIO_PREPROCESSING") || failed("AUDIO_PREPROCESSING_ARTIFACTS"))) return "Không thể hoàn tất bước làm sạch âm thanh. Mở tab để xem bước audio còn thiếu.";
   if (tab === "transcript" && failed("SPEECH_TO_TEXT")) return "ASR không chuyển được âm thanh thành văn bản.";
   if (tab === "transcript" && failed("SPEAKER_DIARIZATION")) return "Đã nhận dạng lời nói nhưng không hoàn tất bước xác định người nói.";
-  if (tab === "summary" && failed("INTELLIGENCE")) return "AI chưa tạo được tóm tắt; việc cần làm và quyết định đang chờ cùng lượt phân tích này.";
+  if (tab === "summary" && fixture.status !== "EXTRACTING_LLM" && failed("INTELLIGENCE")) return "AI chưa tạo được tóm tắt; việc cần làm và quyết định đang chờ cùng lượt phân tích này.";
   if ((tab === "actions" || tab === "decisions") && failed("INTELLIGENCE")) return "Đang chờ lượt phân tích AI tạo tóm tắt, việc cần làm và quyết định.";
   if (tab === "chat" && failed("RAG_INDEXING")) return "Không lập được chỉ mục bản ghi cho tính năng hỏi đáp.";
   return null;
@@ -154,6 +155,8 @@ export function MeetingWorkspace({
   const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDuration, setMediaDuration] = useState(0);
   const [localAudioUrl, setLocalAudioUrl] = useState<string>();
+  const [isRetryingSummary, setIsRetryingSummary] = useState(false);
+  const [summaryRetryError, setSummaryRetryError] = useState<string | null>(null);
   const meetingIdRef = useRef(fixture.id);
 
   useEffect(() => {
@@ -213,6 +216,21 @@ export function MeetingWorkspace({
   async function approveMeeting() {
     await api.review(currentFixture.id, "CONFIRM");
     await onRefresh?.();
+  }
+
+  async function retrySummary() {
+    if (isRetryingSummary) return;
+    setIsRetryingSummary(true);
+    setSummaryRetryError(null);
+    try {
+      await api.retrySummary(currentFixture.id);
+      setCurrentFixture((previous) => ({ ...previous, status: "EXTRACTING_LLM" }));
+      await onRefresh?.();
+    } catch (reason) {
+      setSummaryRetryError(reason instanceof Error ? reason.message : "Không thể gửi yêu cầu tóm tắt lại. Vui lòng thử lại.");
+    } finally {
+      setIsRetryingSummary(false);
+    }
   }
 
   async function exportMeeting() {
@@ -379,7 +397,15 @@ export function MeetingWorkspace({
           )}
 
           {activeTab === "summary" && (
-            <SummaryView output={output} onSeekTo={seekTo} failed={tabProgress.summary === "failed"} />
+            <SummaryView
+              output={output}
+              onSeekTo={seekTo}
+              failed={tabProgress.summary === "failed"}
+              processing={tabProgress.summary === "processing"}
+              onRetry={() => { void retrySummary(); }}
+              retrying={isRetryingSummary}
+              retryError={summaryRetryError}
+            />
           )}
 
           {activeTab === "actions" && (

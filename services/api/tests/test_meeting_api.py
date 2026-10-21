@@ -1,10 +1,14 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+from celery import Celery
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
+from dependencies import meeting_repository
 from main import app
+from modules.meetings.lifecycle import MeetingStatus
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sprint14_process.json"
@@ -115,3 +119,51 @@ def test_export_download_returns_markdown_attachment() -> None:
         assert downloaded.status_code == 200, downloaded.text
         assert downloaded.headers["content-disposition"].startswith("attachment;")
         assert downloaded.text.startswith("# Sprint 14 Review")
+
+
+def test_failed_summary_retry_queues_pipeline_once(monkeypatch) -> None:
+    queued: list[tuple[str, list[object], str]] = []
+
+    def fake_send_task(_self, name, args, queue):
+        queued.append((name, args, queue))
+        return SimpleNamespace(id="retry-task")
+
+    monkeypatch.setattr(Celery, "send_task", fake_send_task)
+    monkeypatch.setattr(meeting_repository, "stage_runs", lambda _id, _rev: [
+        {"stage": "SPEAKER_DIARIZATION", "status": "COMPLETED"},
+        {"stage": "INTELLIGENCE", "status": "FAILED"},
+    ])
+
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        record = meeting_repository.get(meeting_id)
+        record.status = MeetingStatus.FAILED
+        meeting_repository.save(record)
+
+        response = client.post(f"/api/v1/meetings/{meeting_id}/summary/retry")
+        assert response.status_code == 202, response.text
+        assert response.json()["taskId"] == "retry-task"
+        assert queued == [("tasks.dispatch_pipeline", [meeting_id, record.pipeline_revision], "meeting-processing")]
+        assert client.get(f"/api/v1/meetings/{meeting_id}").json()["status"] == "EXTRACTING_LLM"
+        assert client.post(f"/api/v1/meetings/{meeting_id}/summary/retry").status_code == 409
+
+
+def test_failed_summary_retry_restores_failure_if_queue_is_unavailable(monkeypatch) -> None:
+    def unavailable_queue(_self, name, args, queue):
+        raise ConnectionError("queue unavailable")
+
+    monkeypatch.setattr(Celery, "send_task", unavailable_queue)
+    monkeypatch.setattr(meeting_repository, "stage_runs", lambda _id, _rev: [
+        {"stage": "SPEAKER_DIARIZATION", "status": "COMPLETED"},
+        {"stage": "INTELLIGENCE", "status": "FAILED"},
+    ])
+
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        record = meeting_repository.get(meeting_id)
+        record.status = MeetingStatus.FAILED
+        meeting_repository.save(record)
+
+        response = client.post(f"/api/v1/meetings/{meeting_id}/summary/retry")
+        assert response.status_code == 503
+        assert client.get(f"/api/v1/meetings/{meeting_id}").json()["status"] == "FAILED"
