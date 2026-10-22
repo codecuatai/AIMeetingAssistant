@@ -1,112 +1,107 @@
-# Feature: Audio → Text cho cuộc họp tiếng Việt
+# Định hướng phát triển Audio → Text cho cuộc họp tiếng Việt
 
-**Trạng thái:** đề xuất phát triển, chưa phải tính năng đã hoàn tất.
+## 1. Trải nghiệm cần đạt
 
-**Phạm vi ưu tiên:** audio/video đã tải lên hoặc bản ghi sau khi dừng ghi âm. Realtime là giai đoạn sau.
+Sau cuộc họp, người dùng nhận được bản ghi có thể đọc, tìm kiếm và bấm vào từng câu để nghe lại. Mỗi lượt nói có mốc thời gian và nhãn người nói ổn định trong cùng cuộc họp. Người dùng có thể sửa từ sai, đổi nhãn người nói và đánh dấu đoạn khó nghe. Bản ghi đã sửa là nguồn đáng tin cậy hơn cho phần tóm tắt cuộc họp.
 
-## 1. Mục tiêu của feature
+Hai câu hỏi cần giải quyết riêng:
 
-Tạo bản ghi có nội dung đủ chính xác để tìm kiếm, nghe lại đúng đoạn, sửa lỗi và làm nguồn bằng chứng cho tóm tắt/việc cần làm/quyết định. Feature cần xử lý được tiếng Việt xen thuật ngữ IT, khoảng lặng, tiếng ồn và file họp dài. Người dùng phải phân biệt được văn bản do ASR tạo với văn bản đã được người sửa.
+- **Audio → Text (ASR):** Người tham gia đã nói gì?
+- **Speaker diarization:** Ai đang nói vào thời điểm nào?
 
-**Đầu ra mong muốn:** mỗi đoạn có `sourceId`, thời gian bắt đầu/kết thúc theo timeline audio gốc, văn bản, trạng thái cần kiểm tra, nhãn người nói nếu có và phiên bản bản ghi. Không diễn giải điểm `confidence` hiện tại thành xác suất đúng: adapter đang lấy `exp(avg_logprob)`, chỉ nên xem là tín hiệu để ưu tiên rà soát.
+Diarization tự động ban đầu chỉ tạo nhãn như “Người nói 1”, “Người nói 2”. Khi quản lý xác nhận “Người nói 1 là Lan”, hệ thống gắn tên Lan cho các lượt nói cùng giọng trong cuộc họp và dùng mẫu giọng đã xác nhận để nhận ra Lan ở các lượt tiếp theo. Nếu chưa đủ chắc chắn, vẫn hiển thị “Chưa rõ người nói” và yêu cầu xác nhận; không tự đoán tên.
 
-## 2. Điểm xuất phát trong code
+## 2. Chọn model nhận dạng lời nói
 
-| Đã có | Giới hạn hiện tại |
-| --- | --- |
-| Browser ghi âm/upload; FFmpeg tạo audio chuẩn hóa và giữ audio gốc. | Microphone và system audio được trộn thành một track, nên khó tách nguồn khi có tiếng vọng/chồng lời. |
-| Worker dùng Faster-Whisper, mặc định từ cấu hình là `large-v3-turbo`, `int8`, `vi`; adapter có thể đổi provider. | Chưa có benchmark cố định cho audio họp tiếng Việt/thuật ngữ IT. |
-| Faster-Whisper đang gọi `vad_filter=True`; pipeline cũng có energy VAD để tạo artifact. | Hai mục đích VAD chưa được đo riêng; filter hiện có thể bỏ hẳn đoạn bị coi là bất thường. |
-| Segment có thời gian, text, `sourceId`; UI tìm, sao chép và seek tới audio. | Chưa có chỉnh sửa, phiên bản transcript, word timestamp hoặc cách hiển thị đoạn cần rà soát. |
-| Stage `SPEECH_TO_TEXT` và `SPEAKER_DIARIZATION` có checkpoint. | Energy diarization hiện gắn `SPEAKER_00` cho các voice span, chưa phân biệt nhiều người nói. |
-| API có đường realtime thử nghiệm. | UI đang xử lý sau khi upload; backend realtime nhận buffer WebM tích lũy và nhận dạng lại, chưa có giao thức partial/final bền vững. |
-
-Code liên quan: `services/worker/src/providers/asr/`, `services/worker/src/pipelines/runner.py`, `services/worker/src/pipelines/speech_to_text/`, `services/api/src/api/routes/meetings.py`, `apps/web/src/components/workspace/transcript-view.tsx`.
-
-## 3. Quyết định công nghệ
-
-| Phần | Chọn cho giai đoạn gần | Lý do |
+| Ứng viên | Vai trò đề xuất | Điều cần kiểm chứng |
 | --- | --- | --- |
-| Thu và lưu audio | Giữ MediaRecorder/Web Audio API, `ORIGINAL_MEDIA` trong S3-compatible storage. | Tận dụng luồng upload đang chạy; luôn giữ bản gốc để đối chiếu. |
-| Chuẩn hóa | FFmpeg trong worker, PCM mono 16 kHz cho ASR. | Đã có artifact và checkpoint; dễ so sánh audio gốc, khử nhiễu, chuẩn hóa. |
-| ASR batch | Giữ [Faster-Whisper/CTranslate2](https://github.com/SYSTRAN/faster-whisper/blob/master/README.md), đo `large-v3-turbo` với ít nhất một model nhỏ hơn trên cùng tập kiểm thử. | Đã tích hợp; chọn model bằng số đo chất lượng, tốc độ và bộ nhớ của dự án. |
-| VAD | Dùng Silero VAD đã được Faster-Whisper tích hợp qua `vad_filter=True` cho thử nghiệm ASR; energy VAD hiện có dùng để quan sát artifact. | Tránh thêm một pipeline VAD mới trước khi đo phần audio bị bỏ sót. [Tham số VAD](https://github.com/SYSTRAN/faster-whisper/blob/master/README.md#vad-filter) có thể tinh chỉnh. |
-| Đánh giá | [JiWER](https://github.com/jitsi/jiwer/blob/master/docs/usage.md) cho WER/CER, script đánh giá riêng trong `scripts/`. | Có thể tái lập phép đo; không dùng cảm nhận vài file mẫu để chọn model. |
-| Nhiều người nói | Giữ energy diarization làm fallback; thử [pyannote.audio](https://github.com/pyannote/pyannote-audio/blob/main/README.md) như adapter tuỳ chọn sau khi có nhãn speaker. | Cần đo DER và chi phí tài nguyên trước khi đưa vào đường mặc định; model Community-1 cần chấp nhận điều kiện và token để tải. |
-| Điều phối/lưu trữ | Giữ Celery + Redis, PostgreSQL checkpoint và object storage; thêm transcript revision/provenance. | Chạy lại ASR an toàn, không làm mất bản ghi đã được người sửa. |
+| [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo), chạy qua [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper/blob/master/README.md) | Mốc đầu tiên cho cuộc họp có tiếng Việt xen tiếng Anh và thuật ngữ kỹ thuật. | Từ chuyên ngành, tên riêng, giọng vùng miền, tốc độ trên máy triển khai thực tế. |
+| [PhoWhisper-large](https://huggingface.co/vinai/PhoWhisper-large) | Ứng viên đối chiếu cho cuộc họp chủ yếu bằng tiếng Việt; model được tinh chỉnh trên dữ liệu tiếng Việt nhiều vùng giọng. | Có thực sự tốt hơn với hội thoại họp, tiếng Anh xen kẽ và tên sản phẩm hay không. |
+| Model nhỏ hơn trong cùng họ Whisper hoặc PhoWhisper | Phương án cho máy ít tài nguyên hoặc cần trả kết quả nhanh hơn. | Mức giảm chất lượng có chấp nhận được so với lợi ích về thời gian và bộ nhớ không. |
 
-Không thêm LLM để “sửa” bản ghi ở giai đoạn đầu: một bản sửa không có đối chiếu audio có thể tạo nội dung không được nói. Glossary là gợi ý nhận dạng và chuẩn hóa có kiểm soát, không được tự thêm câu vào transcript.
+**Đề xuất ban đầu:** dùng Whisper large-v3-turbo làm mốc; thử PhoWhisper-large trên cùng tập audio. Chỉ quyết định model mặc định sau khi đo trên dữ liệu họp của dự án. Kết quả công bố trên bộ dữ liệu khác không đủ để kết luận model nào tốt hơn cho cuộc họp tiếng Việt có thuật ngữ IT.
 
-## 4. Luồng xử lý đề xuất
+**ASR có tự ngắt câu không?** Tùy model. Họ Whisper thường xuất ra cả chữ hoa và dấu câu do model dự đoán, dù trong audio không có “âm thanh dấu chấm”. Tuy nhiên, dấu câu chỉ là suy đoán theo ngữ cảnh; một đoạn kết quả có mốc thời gian không nhất thiết trùng với một câu hoàn chỉnh. Với họp nhiều người, nên tách lượt nói theo mốc người nói, khoảng ngừng và dấu câu dự đoán; cho người dùng sửa khi dấu câu hoặc ranh giới câu sai. Giữ bản nhận dạng ban đầu để đối chiếu, vì ASR cũng có thể bỏ từ đệm, nghe sai hoặc tạo chữ ở đoạn im lặng.
 
-```mermaid
-flowchart TD
-    A[Upload hoặc dừng ghi âm] --> B[Lưu ORIGINAL_MEDIA]
-    B --> C[Kiểm tra định dạng, duration, kênh audio]
-    C --> D[FFmpeg chuẩn hóa và lưu NORMALIZED_AUDIO]
-    D --> E[VAD và đánh dấu khoảng có lời]
-    E --> F[Faster-Whisper nhận dạng, timestamp]
-    F --> G[Chuẩn hóa text, phát hiện đoạn bất thường]
-    G --> H[Ghép timeline gốc và gắn speaker tạm]
-    H --> I[Lưu transcript revision + model/config/audio provenance]
-    I --> J[UI: nghe lại, tìm kiếm, rà soát, sửa]
-    I --> K[Tóm tắt và RAG dùng đúng revision]
-    J -->|người dùng sửa| L[Tạo revision mới]
-    L --> K
-```
+Phần nhận dạng nên giữ nguyên lời nói, kể cả câu chưa trọn ý. Một mô hình ngôn ngữ có thể hỗ trợ dấu câu hoặc gợi ý cách viết thuật ngữ, nhưng không được tự thêm ý mà audio không có. Với tên riêng và thuật ngữ lặp lại, cho phép người dùng cung cấp danh sách từ vựng để ưu tiên rà soát hoặc hiệu chỉnh có đối chiếu âm thanh.
 
-**Ràng buộc quan trọng:** thời gian của segment luôn thuộc timeline `ORIGINAL_MEDIA`, kể cả khi VAD/chunking bỏ khoảng lặng. Nếu cắt audio thành chunk, lưu `chunkOffset` và cộng lại khi trả timestamp. Khi chạy lại ASR mà ranh giới đoạn thay đổi, tạo transcript revision mới; mọi citation của tóm tắt/RAG phải gắn revision cũ hoặc được tạo lại. Không âm thầm tái sử dụng `sourceId` cho một câu khác.
+### Có nên thêm LLM sau ASR?
 
-Với đoạn nghi vấn, giữ bản ASR thô và gắn `needsReview`/`reason` thay vì xóa ngay. Chỉ bỏ đoạn chắc chắn không có nội dung sau khi đánh giá tỷ lệ bỏ sót lời nói; có thể cho người dùng nghe lại đoạn bị đánh dấu.
+**Có, nhưng chỉ nên là lớp biên tập có kiểm soát.** LLM phù hợp để chuẩn hóa chữ hoa, dấu câu, cách xuống dòng và cách viết tên riêng/thuật ngữ khi có ngữ cảnh cuộc họp. Ví dụ người nói phát âm “cu-bơ-nét”, ASR ghi gần đúng, danh sách thuật ngữ có “Kubernetes”; LLM có thể đề xuất cách viết chuẩn để người dùng nghe lại xác nhận. Nghiên cứu về [sửa lỗi ASR bằng LLM](https://arxiv.org/abs/2409.09554) cũng xem các phương án nhận dạng khác nhau của cùng đoạn âm thanh là thông tin hữu ích hơn chỉ một bản chép duy nhất.
 
-## 5. Thứ tự triển khai
+Không nên coi LLM chỉ nhận văn bản là cách khôi phục chắc chắn những từ ASR đã bỏ sót: nó không nghe được audio và có thể viết một câu hợp lý nhưng khác lời nói thật. Nếu người tham gia **nói nhầm nội dung** (ví dụ nói “thứ Tư” nhưng định nói “thứ Năm”), bản ghi trung thực vẫn phải giữ “thứ Tư”; phần tóm tắt có thể đánh dấu điểm cần xác nhận, không tự sửa thành “thứ Năm”.
 
-### Giai đoạn A — Baseline đo được
+Luồng đề xuất: giữ bản ASR gốc → phát hiện đoạn nghi vấn → nghe/nhận dạng lại riêng đoạn đó hoặc lấy thêm phương án ASR → cho LLM đề xuất thay đổi dựa trên ngữ cảnh và thuật ngữ → chỉ áp dụng thay đổi có thể đối chiếu âm thanh; phần còn mơ hồ để người dùng xác nhận. Lưu rõ bản gốc và bản đã biên tập. Đo WER/CER và tỷ lệ LLM sửa sai thêm trước/sau bước này trên cùng tập audio; chỉ bật mặc định nếu chất lượng thực sự tăng.
 
-1. Lập tập audio có sự đồng ý sử dụng: họp tiếng Việt rõ tiếng, code-switching IT, mic xa, tiếng vọng, nhiều người, khoảng lặng và file dài. Tách tập phát triển với tập kiểm thử; lưu bản chép tay và mốc speaker khi có.
-2. Ghim model revision, tham số ASR/VAD/filter, phiên bản audio đầu vào và phần cứng cho mỗi lần chạy. Lưu prediction thô cùng kết quả sau filter.
-3. Đo WER, CER, tỷ lệ đúng thuật ngữ, tỷ lệ speech bị bỏ, sai số timestamp, thời gian xử lý trên mỗi phút audio và RAM/VRAM cao nhất. Báo kết quả theo từng nhóm audio, không chỉ trung bình chung.
+## 3. Nhận diện từng người nói
 
-**Hoàn thành khi:** một lệnh đánh giá cho ra cùng schema báo cáo và chạy lại được trên cùng dữ liệu; có baseline trước khi chỉnh model/filter.
+**Hướng ưu tiên cho bản ghi sau cuộc họp:** thử [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1). Pipeline này có khả năng ước lượng số người nói, chia lượt nói và cung cấp một dạng kết quả thuận tiện để ghép với mốc thời gian của bản chép lời. Model chạy tại chỗ sau khi đáp ứng điều kiện truy cập của nhà phát hành.
 
-### Giai đoạn B — ASR batch đáng tin cậy
+Quá trình nhận diện gồm bốn ý tưởng:
 
-1. Kiểm tra audio rỗng, không có lời, lỗi decode, file quá dài; trả trạng thái dễ hiểu và không đưa transcript rỗng vào bước tóm tắt như thể đã có nội dung.
-2. Tách cấu hình ASR/VAD/filter khỏi code; ghi chúng vào metadata của lần chạy. Thử trên audio gốc chuẩn hóa và audio đã khử nhiễu vì khử nhiễu mạnh có thể làm mất phụ âm/từ kỹ thuật.
-3. Xem lại `apply_filters`: thống kê đoạn bị loại; đưa đoạn nghi vấn vào hàng đợi rà soát. Thêm glossary theo cuộc họp hoặc tổ chức, có revision và kiểm tra thuật ngữ sau khi nhận dạng.
-4. Nếu file dài cần chia chunk, xử lý overlap/dedup và offset timestamp; kiểm thử câu nằm ở ranh giới chunk. Thử `word_timestamps=True` khi UI thực sự cần highlight theo từ; [Faster-Whisper hỗ trợ word timestamp](https://github.com/SYSTRAN/faster-whisper/blob/master/README.md#word-level-timestamps).
+1. **Tìm vùng có tiếng nói:** tách khoảng im lặng, nhạc, tiếng gõ bàn khỏi phần có lời. VAD của [Silero trong Faster-Whisper](https://github.com/SYSTRAN/faster-whisper/blob/master/README.md#vad-filter) là một lựa chọn để thử; cần kiểm tra xem nó có bỏ sót câu ngắn hoặc lời nói nhỏ không.
+2. **Tìm điểm đổi người và đoạn chồng lời:** một người nói tiếp, hai người ngắt lời nhau và hai người nói đồng thời là ba tình huống khác nhau. Đoạn chồng lời có thể cần hai nhãn người nói, không nên ép tất cả vào một người.
+3. **Gom các đoạn cùng giọng:** model tạo đặc trưng âm học của giọng nói, sau đó nhóm những đoạn có vẻ thuộc cùng một người. Kết quả là các nhãn ổn định trong một cuộc họp, dù người đó ngừng nói rồi quay lại.
+4. **Ghép nhãn vào bản chép lời:** dùng thời gian của câu hoặc từ để xác định ai nói. Nếu một câu đi qua ranh giới đổi người, tách câu hoặc đánh dấu cần kiểm tra; không gán bừa cả câu cho một người.
 
-**Hoàn thành khi:** chạy lại cùng input/config cho cùng kết quả logic; không mất mốc thời gian, không nhân đôi câu ở ranh giới và có log lý do cho đoạn bị loại/đánh dấu.
+Nếu biết trước cuộc họp có bao nhiêu người, thông tin đó có thể giúp hạn chế lỗi tách một người thành nhiều nhãn hoặc gộp hai người thành một. [Community-1 cho phép đặt số người nói hoặc khoảng số người nói](https://huggingface.co/pyannote/speaker-diarization-community-1). Người dùng vẫn cần cách sửa nhãn thủ công, vì mic chung, tiếng vọng, giọng giống nhau và câu quá ngắn đều làm diarization khó chính xác.
 
-### Giai đoạn C — Transcript có thể sửa và truy vết
+### Khi có người mới tham gia: học mẫu giọng và gán tên
 
-1. Thêm `transcriptRevision`, `audioAssetId`, model/config/glossary revision; segment lưu `origin=ASR|HUMAN`, người và thời điểm sửa.
-2. API nhận sửa text/speaker/timestamp với kiểm tra revision để tránh ghi đè thay đổi của người khác. UI cho nghe và sửa từng đoạn, đánh dấu đoạn chưa kiểm tra.
-3. Khi ASR chạy lại hoặc người dùng sửa nội dung, đánh dấu summary/RAG cũ là stale; cho tạo lại theo revision mới. Citation luôn trỏ về đúng đoạn và revision đã dùng.
+1. **Phát hiện giọng chưa biết:** người mới nói, hệ thống tạm gắn “Người nói mới” và gom các đoạn có cùng đặc trưng giọng. Đoạn đầu tiên quá ngắn, nhiễu hoặc bị người khác nói chồng không được dùng ngay làm mẫu chuẩn; chờ thêm một vài lượt nói rõ tiếng.
+2. **Quản lý xác nhận danh tính:** phát một đoạn giọng đại diện và cho chọn tên từ danh sách người tham gia hoặc nhập tên mới. Quản lý xác nhận một lần; tên được áp dụng cho các đoạn đã gom vào cùng giọng, kể cả những đoạn xuất hiện trước lúc xác nhận.
+3. **Tạo hồ sơ giọng trong cuộc họp:** lấy đặc trưng âm học (*speaker embedding*) từ các đoạn đã được xác nhận, ưu tiên nhiều đoạn rõ tiếng. Đây là bước **đăng ký mẫu giọng (enrollment)**, không phải huấn luyện lại toàn bộ model mỗi khi có người mới. Các model nhận diện giọng có sẵn, chẳng hạn [TitaNet trong NVIDIA NeMo](https://docs.nvidia.com/nemo-framework/user-guide/latest/nemotoolkit/asr/speaker_recognition/results.html), hỗ trợ lấy đặc trưng giọng và đối chiếu với tập người đã đăng ký.
+4. **Nhận ra các lượt nói tiếp theo:** so sánh giọng của lượt nói mới với các hồ sơ đã xác nhận. Chỉ hiện “Lan” khi độ tương đồng đủ cao **và** phân biệt rõ với người gần giống nhất; ngưỡng cần được hiệu chỉnh trên audio họp thực tế. Nếu không đạt, giữ nhãn chưa rõ và mời quản lý gán tên hoặc xác nhận lại.
+5. **Sửa sai và học thêm có kiểm soát:** khi quản lý đổi một nhãn sai, cập nhật các lượt nói liên quan và chỉ bổ sung mẫu giọng từ đoạn đã xác nhận, rõ tiếng. Không tự đưa mọi đoạn được dự đoán là “Lan” vào hồ sơ, vì một lần đoán sai có thể làm hồ sơ lệch dần.
 
-**Hoàn thành khi:** sửa một câu không mất audio gốc hoặc lịch sử; tóm tắt cũ không bị trình bày là còn khớp với bản ghi mới.
+Với **bản ghi sau cuộc họp**, diarization có thể gom tất cả lượt nói trước rồi quản lý đặt tên cho từng nhóm; tên sẽ hiện trên toàn bộ cuộc họp. Với **cuộc họp đang diễn ra**, cần cơ chế enrollment và đối chiếu giọng như trên để nhận ra người đó từ lúc được xác nhận trở đi. Mẫu giọng nên chỉ dùng trong cuộc họp hiện tại theo mặc định. Muốn nhận ra cùng một người ở cuộc họp khác cần có sự đồng ý rõ ràng, cách quản lý thời hạn lưu và cách xóa hồ sơ giọng.
 
-### Giai đoạn D — Nhiều người nói và realtime
+### Bộ kỹ thuật cần sử dụng
 
-Thử adapter diarization thật trên tập có nhãn speaker; đo DER và xử lý chồng lời trước khi thay fallback `SPEAKER_00`. Realtime chỉ triển khai sau khi batch ổn định: gửi chunk có sequence/time offset, tách `partial` và `final`, chống trùng khi reconnect, và đối chiếu bản realtime tạm với bản batch cuối. Không ghi partial vào transcript đã xác minh.
+| Bước | Kỹ thuật và lựa chọn đầu tiên | Tác dụng |
+| --- | --- | --- |
+| Chuẩn bị âm thanh | Giữ audio gốc; tạo bản âm thanh có định dạng và tần số phù hợp với từng model. Thử khử vọng/khử ồn khi chất lượng thu kém. | Tránh nhiễu làm sai cả chữ lẫn giọng; vẫn có bản gốc để nghe đối chiếu. |
+| Phát hiện lời nói | **Voice Activity Detection (VAD)** bằng Silero VAD. | Chỉ xử lý các vùng có tiếng nói, nhưng cần đo tỷ lệ bỏ sót câu ngắn hoặc giọng nhỏ. |
+| Chia lượt và phát hiện chồng lời | **Speaker segmentation / overlapped speech detection** qua pyannote Community-1. | Xác định lúc đổi người và lúc nhiều người cùng nói. |
+| Gom các lượt cùng một người | **Speaker diarization** bằng pyannote Community-1 cho bản ghi hoàn chỉnh; thử NeMo Sortformer cho luồng trực tiếp. | Tạo nhãn người nói ổn định trước khi biết tên thật. |
+| Tạo mẫu giọng sau khi quản lý gán tên | **Speaker embedding** bằng model nhận diện giọng đã huấn luyện sẵn, bắt đầu thử **TitaNet**. Gộp đặc trưng của nhiều đoạn rõ tiếng đã xác nhận thành một hồ sơ đại diện. | Đăng ký người mới ngay trong cuộc họp mà không cần huấn luyện lại model. |
+| Nhận diện người đã đăng ký | **Open-set speaker identification:** so sánh embedding của lượt nói mới với hồ sơ bằng cosine similarity; kiểm tra cả ngưỡng khớp và khoảng cách với ứng viên đứng thứ hai. | Hiện tên khi đủ chắc chắn; giữ “Chưa rõ” khi gặp giọng mới hoặc kết quả nhập nhằng. |
+| Chép lời và gắn tên vào câu | **ASR** bằng Whisper large-v3-turbo, đối chiếu PhoWhisper-large; ghép văn bản với nhãn người nói theo mốc thời gian. | Tạo bản ghi dạng “Lan: ...”, cho bấm nghe lại đúng đoạn. |
 
-## 6. Thay đổi dự kiến theo module
+**Bộ chọn để thử nghiệm đầu tiên:** Silero VAD + Whisper large-v3-turbo + pyannote Community-1 cho bản sau cuộc họp; TitaNet embedding + so khớp open-set sau khi quản lý gán tên. PhoWhisper-large là model ASR đối chứng. Streaming Sortformer chỉ cần khi phát triển nhận diện ngay lúc cuộc họp đang diễn ra.
 
-| Module | Việc cần làm |
-| --- | --- |
-| `services/worker/src/providers/asr/faster_whisper.py` | Thêm metadata model/config, tuỳ chọn word timestamp, tín hiệu nghi vấn và thử nghiệm VAD/glossary. |
-| `services/worker/src/pipelines/runner.py` | Tách raw ASR và filtered transcript, bảo toàn offset, checkpoint/retry theo revision. |
-| `services/worker/src/pipelines/speech_to_text/filters/` | Chuyển từ xóa im lặng sang phân loại đoạn cần rà soát; đo false deletion. |
-| `infra/postgres/migrations/` và `services/api/` | Lưu revision/provenance/corrections; API reprocess và chỉnh sửa có kiểm tra xung đột. |
-| `apps/web/src/components/workspace/transcript-view.tsx` | Hiển thị trạng thái, nghe lại, sửa từng đoạn và báo summary đã cũ. |
-| `scripts/` và `services/worker/tests/` | Harness WER/CER, fixture ranh giới chunk, audio rỗng/nhiễu, tính ổn định source ID. |
+VAD dùng để hỗ trợ nhận dạng chữ và đánh dấu vùng lời nói; bước diarization nên được thử trên audio liên tục, không cắt bỏ cứng mọi đoạn VAD cho là im lặng vì có thể làm mất lời nói nhỏ hoặc mốc đổi người. Mẫu của một người và đoạn cần nhận diện phải được tạo bằng **cùng một model embedding** để so sánh có ý nghĩa. Ngưỡng tương đồng và chênh lệch với ứng viên đứng thứ hai phải đo trên giọng người tham gia thực tế; không lấy một con số mặc định rồi xem đó là “độ chắc chắn”. Đoạn chồng lời, quá ngắn hoặc nhiễu nặng không dùng để đăng ký mẫu giọng. Nếu muốn cải thiện thêm sau này, có thể thử model embedding khác như ECAPA-TDNN trên cùng tập đánh giá trước khi nghĩ đến huấn luyện riêng.
 
-## 7. Quy tắc nghiệm thu feature
+**Chọn cách thu âm cũng quyết định chất lượng.** Khi mỗi người có một kênh âm thanh riêng, có thể biết người nói từ kênh thu và dùng diarization để kiểm tra. Với một mic đặt giữa phòng, toàn bộ giọng bị trộn vào một kênh nên mô hình phải suy luận khó hơn nhiều. Nên ưu tiên giữ các kênh riêng nếu thiết bị hoặc nền tảng họp cho phép.
 
-- Không mất bản audio gốc hoặc transcript do người sửa khi chạy lại ASR.
-- Mỗi đoạn hiển thị phải seek được vào audio đúng vị trí; timestamp sau VAD/chunking nằm trên timeline gốc.
-- Lỗi ASR, audio không có lời và thiếu model có thông báo riêng; retry không chạy lại toàn bộ media nếu checkpoint còn hợp lệ.
-- Chất lượng được so với baseline trên cùng tập kiểm thử; báo WER/CER và thuật ngữ theo từng nhóm audio, cùng latency/tài nguyên. Chỉ chốt ngưỡng chất lượng sau khi có baseline thực tế.
-- Bản tóm tắt và citation không được âm thầm dùng transcript revision cũ sau khi người dùng sửa hoặc ASR chạy lại.
+## 4. Luồng xử lý mong muốn
 
-**Bước triển khai đầu tiên nên làm:** Giai đoạn A và phần audio rỗng/lỗi của Giai đoạn B. Đây là dữ liệu cần có để chọn model và quyết định có nên thêm chunking, diarization hay realtime, thay vì thay nhiều công nghệ cùng lúc.
+1. Giữ bản audio gốc; kiểm tra chất lượng, số kênh, tiếng vọng và các khoảng không có lời.
+2. Tạo bản audio phù hợp cho nhận dạng. Thử khử ồn ở mức vừa phải, vì khử ồn quá mạnh có thể làm mất phụ âm và tên riêng.
+3. Nhận dạng lời nói để có nội dung và mốc thời gian. Nếu cần bấm nghe theo từng từ, thử căn chỉnh từ; [Faster-Whisper hỗ trợ mốc thời gian theo từ](https://github.com/SYSTRAN/faster-whisper/blob/master/README.md#word-level-timestamps). Với tiếng Việt, chỉ dùng bước căn chỉnh bổ sung sau khi xác nhận model căn chỉnh phù hợp.
+4. Phân biệt người nói độc lập với bước nhận dạng; ghép hai kết quả theo thời gian. Giữ nhãn “chưa rõ người nói” cho đoạn quá ngắn hoặc hai người chồng lời mà hệ thống không chắc chắn.
+5. Cho quản lý nghe mẫu giọng chưa biết, gán tên và xác nhận các trường hợp còn nghi vấn. Dùng mẫu đã xác nhận để nhận ra những lượt nói tiếp theo; áp dụng tên cho các lượt trước đó cùng một giọng khi phù hợp.
+6. Cho người dùng nghe lại, sửa văn bản và đổi nhãn người nói. Kết quả cuối cùng ghi nhận rõ đâu là nhận dạng tự động và đâu là sửa thủ công.
+
+## 5. Đánh giá để chọn hướng đi
+
+Tạo một tập audio họp có sự đồng ý sử dụng, gồm giọng vùng miền, tiếng Việt xen tiếng Anh, thuật ngữ IT, mic gần/xa, tiếng ồn, nhiều người và chồng lời. Cần bản chép tay và nhãn người nói theo thời gian để đối chiếu. Tách audio dùng để thử nghiệm với audio dùng để đánh giá cuối cùng.
+
+- **Chất lượng chữ:** đo WER và CER bằng [JiWER](https://github.com/jitsi/jiwer/blob/master/docs/usage.md); kiểm tra riêng tên người, tên sản phẩm và thuật ngữ. Với tiếng Việt, thống nhất cách tách từ, viết hoa, dấu câu trước khi so sánh.
+- **Chất lượng bước LLM:** so sánh WER/CER và độ đúng thuật ngữ trước/sau chỉnh sửa; đếm riêng các trường hợp LLM thay một từ vốn đã đúng hoặc thêm thông tin không có trong audio.
+- **Chất lượng người nói:** đo DER, đồng thời xem riêng lỗi bỏ sót lời nói, nhận nhầm người và số người nói dự đoán. Báo cả kết quả ở đoạn có chồng lời; [pyannote.metrics](https://github.com/pyannote/pyannote-metrics/blob/develop/doc/source/basics.rst) hỗ trợ đánh giá diarization và overlap. Sau khi quản lý gán tên, đo thêm tỷ lệ gán đúng tên ở lượt nói tiếp theo, tỷ lệ nhận nhầm người mới thành người đã biết và tỷ lệ phải hỏi lại.
+- **Trải nghiệm:** đo tỷ lệ câu cần sửa, thời gian người dùng hoàn thiện bản ghi, tốc độ xử lý một giờ audio và tài nguyên cần dùng. Một model có WER tốt hơn đôi chút nhưng quá chậm có thể không phù hợp.
+
+Không đặt ngưỡng chất lượng tùy ý trước khi có dữ liệu thực. Chọn model và cấu hình dựa trên kết quả theo từng loại cuộc họp, đặc biệt là audio nhiều người và audio có thuật ngữ.
+
+## 6. Lộ trình phát triển
+
+**Giai đoạn 1 — Bản chép lời đáng tin cậy.** So sánh Whisper large-v3-turbo với PhoWhisper-large; cải thiện xử lý im lặng, tiếng ồn, file dài và tên riêng. Sau khi có kết quả ASR làm mốc, thử LLM biên tập có kiểm soát và đo xem nó sửa đúng nhiều hơn hay gây thêm lỗi. Người dùng nghe lại và sửa được từng câu.
+
+**Giai đoạn 2 — Bản ghi có người nói và tên được xác nhận.** Thử Community-1; gắn nhãn “Người nói 1/2/3”, để quản lý nghe mẫu và đặt tên một lần cho cả nhóm lượt nói. Cho sửa các đoạn bị gán sai. Đánh giá riêng hội thoại ngắt lời và chồng lời.
+
+**Giai đoạn 3 — Nhận ra người mới ngay trong cuộc họp.** Ưu tiên tách kênh âm thanh khi có thể. Thử [Streaming Sortformer của NVIDIA NeMo](https://docs.nvidia.com/nemo-framework/user-guide/latest/nemotoolkit/asr/speaker_diarization/models.html) để theo dõi người nói qua các đoạn âm thanh liên tiếp; kết hợp bước quản lý gán tên và enrollment để hiện đúng tên ở các lượt sau. Bản hiển thị trực tiếp chỉ là tạm thời, bản sau cuộc họp được xử lý lại để đạt chất lượng cao hơn.
+
+**Giai đoạn nghiên cứu thêm.** Cá nhân hóa từ vựng theo nhóm; phát hiện đoạn chồng lời cần nghe lại; chỉ cân nhắc nhận diện cùng một người qua nhiều cuộc họp khi có đồng ý rõ ràng và chính sách giữ/xóa mẫu giọng.
+
+**Thứ tự nên bắt đầu:** thu thập tập đánh giá nhỏ nhưng đa dạng, chạy hai model ASR trên cùng audio, rồi mới đưa diarization vào. Đây là cách xác định lỗi đang đến từ phần nghe sai chữ hay phần gán sai người nói.

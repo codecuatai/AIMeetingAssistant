@@ -69,7 +69,7 @@ Khi người dùng bấm dừng, frontend ghép các `MediaRecorder` chunk thàn
 | 5. Voice activity artifact | Audio đã khử nhiễu | giảm mức khoảng lặng, giữ timeline | `VOICE_ACTIVITY_AUDIO` | Implemented locally |
 | 6. Chuẩn hóa ASR | Audio đã khử nhiễu | mono, 16-bit PCM WAV, 16 kHz | `NORMALIZED_AUDIO` | Implemented locally |
 | 7. Waveform | normalized WAV | gom biên độ vào 2.048 bucket | `PEAKS` JSON | Implemented locally; UI chưa dùng WaveSurfer |
-| 8. ASR | normalized WAV | Faster-Whisper local mặc định (`small`, INT8) hoặc provider adapter + transcript filters | transcript segments | Implemented; chất lượng model chưa benchmark |
+| 8. ASR | normalized WAV | Faster-Whisper local mặc định theo cấu hình runtime (`large-v3-turbo`, INT8) hoặc provider adapter + transcript filters | transcript segments | Implemented; chất lượng model chưa benchmark |
 | 9. Voice spans | normalized WAV | RMS energy VAD, frame 30 ms | voice spans | Prototype |
 | 10. Speaker alignment | voice spans + transcript segments | majority-overlap alignment | speaker label trên utterance | Prototype / Partial |
 
@@ -169,16 +169,56 @@ Asset metadata được lưu qua object storage adapter; Compose dùng PostgreSQ
 
 ## 7. Đánh giá và benchmark cần có
 
-| Nhóm | Chỉ số |
-| --- | --- |
-| Audio quality | SNR/duplicate rate, speech retention, false suppression |
-| ASR | WER, technical term recall, segment boundary error |
-| Diarization | DER, speaker assignment coverage, overlap handling |
-| Realtime | capture-to-event latency, reconnect loss, queue delay |
-| Waveform | peaks generation time, paint time, seek latency |
-| Resource | CPU/RAM, provider latency, storage size, retry count |
+**Có cần benchmark cho báo cáo/bài báo? Có**, nếu muốn khẳng định bước khử nhiễu, giảm vọng hoặc VAD làm bản ghi tốt hơn. Việc pipeline chạy được chỉ chứng minh tính khả thi kỹ thuật. Một file nghe có vẻ sạch hơn chưa chứng minh rằng lời nói được giữ lại, ASR nghe đúng hơn hay hệ thống xử lý đủ nhanh. Benchmark cần trả lời ba câu hỏi: *người nghe hiểu hơn không, ASR chép đúng hơn không, và phải trả bao nhiêu thời gian/tài nguyên?*
 
-Chưa có dataset họp kỹ thuật tiếng Việt và run record đủ để đánh dấu các target WER/DER/latency là đạt. Xem thêm [`../08-research/experiments.md`](../08-research/experiments.md).
+### 7.1 Tập dữ liệu và nhãn đối chứng
+
+Chuẩn bị hai tập bổ sung cho nhau:
+
+| Tập | Cách tạo | Dùng để đánh giá |
+| --- | --- | --- |
+| **Cuộc họp thật** | Thu với sự đồng ý; có bản chép tay, mốc có lời, lượt người nói và ghi chú về thiết bị/phòng. Bao gồm mic gần/xa, quạt, gõ phím, tiếng vọng loa, một/nhiều người, chồng lời và tiếng Việt xen thuật ngữ IT. | Kết quả sản phẩm trên điều kiện thật: WER/CER, lời bị bỏ, từ chuyên ngành, người nghe đánh giá và độ trễ. Thường không có tín hiệu giọng sạch để tính các chỉ số cần bản tham chiếu âm thanh. |
+| **Audio có cặp sạch–nhiễu** | Ghi giọng sạch rồi trộn nhiễu/đáp ứng phòng có kiểm soát, hoặc dùng bộ dữ liệu công khai phù hợp giấy phép; giữ cả bản sạch và bản nhiễu theo cùng timeline. [DNS Challenge](https://github.com/microsoft/DNS-Challenge) cung cấp cách tạo cặp như vậy. | Đo độ méo/khả năng nghe hiểu so với bản sạch và kiểm tra riêng từng loại nhiễu. Đây là tập bổ trợ, không thay thế họp thật tiếng Việt. |
+
+Tách **development** và **test** theo *cuộc họp/người nói* để cùng một giọng hoặc cùng phòng không xuất hiện ở cả hai tập. Chốt quy tắc gán nhãn, chuẩn hóa văn bản tiếng Việt và loại trừ mẫu trước khi nhìn kết quả test. Ghi số cuộc họp, số người, tổng thời lượng và thời lượng từng nhóm điều kiện; không suy ra một cỡ mẫu cố định khi chưa có pilot. Audio, transcript và danh tính người tham gia cần chính sách đồng ý, ẩn danh và phạm vi chia sẻ phù hợp trước khi dùng trong công bố.
+
+### 7.2 Thiết kế thí nghiệm đối chứng
+
+Chạy **cùng các file** qua các cấu hình dưới đây. Đưa đầu ra của mỗi cấu hình về cùng sample rate/định dạng trước khi chạy cùng một model ASR, cùng tham số giải mã; như vậy chênh lệch phản ánh bước xử lý âm thanh thay vì do đổi model.
+
+| Cấu hình | Mục đích |
+| --- | --- |
+| **B0 — chỉ giải mã và chuẩn hóa** | Baseline: audio gốc, không áp bộ lọc giảm vọng/khử nhiễu. |
+| **B1 — B0 + giảm âm phòng/vọng hiện có** | Xem bộ lọc này giúp hay làm méo lời nói. Bước hiện tại không phải acoustic echo cancellation (AEC) có tín hiệu loa tham chiếu. |
+| **B2 — B0 + khử nhiễu hiện có** | Tách riêng đóng góp của bộ lọc nhiễu; nhánh thí nghiệm này cần bỏ qua bước giảm âm phòng/vọng. |
+| **B3 — B0 + cả hai bước hiện có** | Đo chất lượng chuỗi xử lý đang dùng; so với B0 và từng bước riêng. |
+
+Tách thêm thử nghiệm cho VAD. `VOICE_ACTIVITY_AUDIO` hiện là artifact để quan sát; ASR dùng `NORMALIZED_AUDIO`, nên không được tuyên bố VAD đang cải thiện WER của pipeline hiện tại. Để nghiên cứu VAD, so energy VAD hiện có với một phương án như Silero VAD trên **cùng nhãn khoảng có lời**; báo lời bị bỏ và tiếng ồn bị nhận nhầm. Chỉ đo tác động VAD lên ASR sau khi có một cấu hình thực sự dùng VAD để chọn/cắt vùng nhận dạng, đồng thời bảo toàn mốc thời gian gốc.
+
+Nếu sau này nghiên cứu AEC thật, cần ghi riêng tín hiệu microphone và tín hiệu phát từ loa (*far-end reference*); file đã trộn hai nguồn hiện tại không đủ để đánh giá AEC chuẩn. Thử cả lúc chỉ loa phát, chỉ người gần mic nói và hai bên nói đồng thời. Các chỉ số như ERLE chỉ phù hợp một phần tình huống; [AEC Challenge](https://arxiv.org/abs/2009.04972) nhấn mạnh cần thêm đánh giá nghe chủ quan trong điều kiện thật.
+
+### 7.3 Chỉ số cần báo cáo
+
+| Câu hỏi | Chỉ số chính | Cách diễn giải |
+| --- | --- | --- |
+| ASR có tốt hơn không? | [WER/CER](https://github.com/jitsi/jiwer/blob/master/docs/usage.md), tỷ lệ đúng thuật ngữ/tên riêng, tỷ lệ câu bị nhân đôi hoặc bỏ sót. | So transcript với bản chép tay trên cùng file; chốt cách chuẩn hóa dấu câu, viết hoa và tách từ tiếng Việt trước khi tính. WER giảm là cải thiện, nhưng phải xem riêng nhóm audio khó. |
+| Có làm mất lời nói không? | Recall của vùng lời nói, thời lượng lời bị bỏ, false suppression và lỗi ranh giới bắt đầu/kết thúc. | So với nhãn mốc có lời; đặc biệt kiểm tra lời nói nhỏ, câu ngắn và lời chồng. |
+| Âm thanh có dễ nghe hơn không? | Đánh giá nghe mù bởi người nghe; [DNSMOS](https://github.com/microsoft/DNS-Challenge/blob/master/DNSMOS/README.md) là chỉ số tham khảo không cần bản sạch. | Người nghe chấm độ rõ lời, mức nhiễu còn lại và độ méo giọng; không kết luận chỉ từ một điểm số tự động. |
+| Khi có bản giọng sạch tham chiếu? | [STOI](https://sps.ewi.tudelft.nl/pubs/Taal2010.pdf) cho khả năng hiểu lời và [SI-SDR](https://arxiv.org/abs/1811.02508) cho sai lệch tín hiệu. | Chỉ tính trên cặp sạch–nhiễu đã căn chỉnh thời gian; không áp hai chỉ số này cho audio họp thật thiếu bản sạch. |
+| Chi phí xử lý? | Real-time factor = giây xử lý / giây audio; p50/p95 thời gian theo file và theo bước, CPU/RAM/VRAM đỉnh, kích thước artifact. | Báo cùng phần cứng, cùng số luồng và batch size; phân biệt tốc độ chạy lần đầu với lần model đã tải. |
+
+Nếu thêm speaker diarization hoặc realtime vào bài báo, mở một thí nghiệm riêng: DER và độ phủ nhãn người nói cho diarization; capture-to-text latency, mất chunk và độ trễ p95 cho realtime. Không gộp các chỉ số đó vào kết luận riêng về khử nhiễu.
+
+Với phép nghe mù, xáo trộn thứ tự bản gốc/bản xử lý, cân bằng âm lượng phát và dùng cùng hướng dẫn chấm cho mọi người nghe. Ghi số người chấm và độ phân tán điểm; tránh để người chấm biết cấu hình nào là đề xuất.
+
+### 7.4 Cách chạy và trình bày kết quả
+
+1. **Pilot:** gán nhãn một tập nhỏ đa dạng, chạy B0–B3 và nghe các lỗi điển hình để điều chỉnh thiết kế. Chốt giả thuyết, chỉ số chính và test split trước lần đánh giá cuối.
+2. **Chạy đối chứng:** áp mọi cấu hình cho cùng file, giữ cố định ASR và phần cứng. Lưu bản audio từng bước, transcript thô, thời gian và tài nguyên. Không chỉ lưu điểm tổng hợp.
+3. **Phân tích:** báo điểm B0–B3 và **chênh lệch so với B0** theo từng cuộc họp/điều kiện; dùng khoảng tin cậy 95% bằng bootstrap theo **cuộc họp** thay vì coi mọi câu trong cùng cuộc họp là mẫu độc lập (tham khảo [blockwise bootstrap cho ASR](https://arxiv.org/abs/1912.09508)). Báo cả trường hợp khử nhiễu giúp nghe rõ hơn nhưng WER tăng, hoặc WER giảm nhưng làm mất lời nói nhỏ.
+4. **Tái lập:** mỗi run ghi phiên bản dataset và hash file, split, phiên bản FFmpeg/bộ lọc/tham số, model ASR và revision, chuẩn hóa text, phần cứng, seed, thời gian chạy, số file lỗi và lý do loại trừ. Lưu bảng kết quả theo từng file cùng cấu hình để người khác kiểm tra lại.
+
+Một bảng trong báo cáo có thể có các cột `Cấu hình | Số cuộc họp | Giờ audio | WER ↓ | CER ↓ | Speech recall ↑ | Điểm nghe ↑ | RTF ↓ | ΔWER so với B0 (95% CI)`. Để trống giá trị cho đến khi chạy thật; **chưa có dataset họp kỹ thuật tiếng Việt hoặc kết quả benchmark trong repository**. Các ngưỡng WER/DER/latency ở tài liệu yêu cầu là mục tiêu, không phải kết quả đã đạt. Xem thêm [`../08-research/experiments.md`](../08-research/experiments.md).
 
 ## 8. Tài liệu và code liên quan
 
