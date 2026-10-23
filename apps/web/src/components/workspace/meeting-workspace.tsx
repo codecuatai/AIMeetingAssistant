@@ -261,7 +261,7 @@ export function MeetingWorkspace({
     }
   }
 
-  async function retryDiarization(minSpeakers: number, maxSpeakers: number) {
+  async function retryDiarization(minSpeakers?: number, maxSpeakers?: number) {
     if (isRetryingSpeakers) return;
     setIsRetryingSpeakers(true);
     setSpeakerRetryError(null);

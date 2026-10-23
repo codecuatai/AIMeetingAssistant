@@ -4,6 +4,7 @@ from core.config import WorkerSettings
 from infrastructure.storage import ObjectStore
 
 from .energy import EnergyDiarizationProvider
+from .nemotron import NemotronDiarizationProvider
 from .pyannote import PyannoteDiarizationProvider
 
 
@@ -11,6 +12,12 @@ def build_diarization_provider(settings: WorkerSettings, store: ObjectStore):
     """Tạo diarization nhà cung cấp từ dữ liệu đầu vào."""
     if settings.diarization_provider == "energy":
         return EnergyDiarizationProvider(store)
+    if settings.diarization_provider == "nemotron":
+        return NemotronDiarizationProvider(
+            store=store,
+            base_url=settings.nemotron_base_url,
+            api_key=settings.nemotron_api_key,
+        )
     if settings.diarization_provider == "pyannote":
         return PyannoteDiarizationProvider(
             store=store,

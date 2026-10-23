@@ -181,7 +181,7 @@ export function createApiClient(baseUrl: string) {
         `/v1/meetings/${meetingId}/summary/retry`,
         { method: "POST" },
       ),
-    retryDiarization: (meetingId: string, minSpeakers: number, maxSpeakers: number) =>
+    retryDiarization: (meetingId: string, minSpeakers?: number, maxSpeakers?: number) =>
       request<{ meetingId: string; revision: number; status: string; taskId: string }>(
         `/v1/meetings/${meetingId}/diarization/retry`,
         { method: "POST", body: JSON.stringify({ minSpeakers, maxSpeakers }) },

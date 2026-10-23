@@ -141,14 +141,16 @@ class PipelineRunner:
                 return state.output
         return None
 
-    def rerun_diarization(self, meeting_id: str, revision: int, *, min_speakers: int, max_speakers: int) -> dict[str, Any]:
+    def rerun_diarization(self, meeting_id: str, revision: int, *, min_speakers: int | None, max_speakers: int | None) -> dict[str, Any]:
         """Recluster speakers from saved ASR words without invoking ASR or LLM again."""
         from providers.diarization.pyannote import PyannoteDiarizationProvider
+        from providers.diarization.nemotron import NemotronDiarizationProvider
 
-        if not isinstance(self.diarizer, PyannoteDiarizationProvider):
-            raise RuntimeError("Speaker range requires DIARIZATION_PROVIDER=pyannote")
-        if min_speakers < 1 or max_speakers < min_speakers:
-            raise ValueError("invalid speaker range")
+        if isinstance(self.diarizer, PyannoteDiarizationProvider):
+            if min_speakers is not None and max_speakers is not None and max_speakers < min_speakers:
+                raise ValueError("invalid speaker range")
+        elif not isinstance(self.diarizer, NemotronDiarizationProvider) or min_speakers is not None or max_speakers is not None:
+            raise RuntimeError("Nemotron detects speakers automatically and does not accept speaker bounds")
         self.initialize()
         normalized = self._normalized_output(meeting_id, revision)
         transcript = self.state.get(meeting_id, revision, "SPEECH_TO_TEXT")

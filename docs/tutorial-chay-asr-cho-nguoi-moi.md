@@ -105,7 +105,34 @@ Nếu đã thấy chữ nhưng mọi lượt đều là `SPEAKER_00`, đó là d
 
 Model mới sẽ được tải ở lần xử lý đầu tiên. Muốn xem model đã được cache trên máy, mở thư mục `models/asr/` trong dự án; tên thư mục có dạng `models--...`.
 
-## 7. Tùy chọn: phân biệt nhiều người nói
+## 7. Phân biệt nhiều người nói bằng Nemotron 3
+
+Trên Windows, cài runtime một lần theo [hướng dẫn chính thức của NVIDIA](https://github.com/NVIDIA/NeMo-Speech.cpp/blob/main/docs/install.md). Mở PowerShell tại thư mục dự án rồi chạy:
+
+```powershell
+Invoke-WebRequest 'https://raw.githubusercontent.com/NVIDIA/NeMo-Speech.cpp/main/scripts/install.ps1' -OutFile '.\models\diarization\nemo-install.ps1'
+& '.\models\diarization\nemo-install.ps1' -Backend cpu -BinaryOnly
+& "$env:LOCALAPPDATA\Programs\NeMoSpeech\bin\nemo-speech.exe" pull nemotron-3-diarization
+```
+
+Lệnh `pull` lưu model trong cache của Windows. Chép model vào thư mục dự án bằng các lệnh sau; model không được đưa lên Git:
+
+```powershell
+$model = Get-ChildItem "$env:LOCALAPPDATA\NeMoSpeech\models\nvidia\Nemotron-3-Diarization" -Recurse -Filter 'Nemotron-3-Diarization.q8_0.gguf' | Select-Object -First 1 -ExpandProperty FullName
+New-Item -ItemType Directory -Force '.\models\diarization\nemotron-3' | Out-Null
+Copy-Item -LiteralPath $model -Destination '.\models\diarization\nemotron-3\Nemotron-3-Diarization.q8_0.gguf'
+```
+
+Mở `.env`, đặt `DIARIZATION_PROVIDER=nemotron`, `NEMOTRON_BASE_URL=http://host.docker.internal:8765` và `NEMOTRON_API_KEY=` bằng một chuỗi bí mật ngẫu nhiên. Có thể tạo chuỗi trong PowerShell bằng `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))`; không chia sẻ chuỗi này. Sau đó chạy:
+
+```powershell
+& '.\scripts\start-nemotron.ps1'
+docker compose up -d --build api worker web
+```
+
+Mỗi lần khởi động lại máy, chạy `scripts/start-nemotron.ps1` trước khi xử lý cuộc họp. Nemotron tự ước lượng tối đa 8 người nói; mục **Nhận diện lại người nói** chỉ chạy lại Nemotron trên audio và ASR đã lưu, không có ô ép số người. Whisper vẫn là model chuyển âm thanh thành chữ.
+
+### Tùy chọn cũ: pyannote
 
 Nếu muốn hiện `SPEAKER_00`, `SPEAKER_01`… theo giọng nói, cần bật pyannote. Bước này cần tài khoản Hugging Face và quyền truy cập model:
 

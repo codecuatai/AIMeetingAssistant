@@ -56,7 +56,15 @@ và `EMBEDDING_PROVIDER=hashing` là các bộ xử lý deterministic, không t�
 local; có thể thay bằng provider cloud riêng khi cần speaker diarization hoặc
 semantic embeddings production.
 
-Để phân biệt giọng nói trong bản ghi, chấp nhận điều kiện truy cập tại
+Để dùng Nemotron 3 Diarization thay pyannote, cài NeMo-Speech.cpp trên Windows,
+tải `nemotron-3-diarization`, đặt GGUF tại
+`models/diarization/nemotron-3/Nemotron-3-Diarization.q8_0.gguf`, rồi đặt
+`DIARIZATION_PROVIDER=nemotron`, `NEMOTRON_BASE_URL=http://host.docker.internal:8765`
+và `NEMOTRON_API_KEY` trong `.env`. Chạy `scripts/start-nemotron.ps1` trước worker.
+Model tự nhận diện số người nói; không hỗ trợ ép khoảng số người. Xem
+[hướng dẫn đầy đủ](../../docs/tutorial-chay-asr-cho-nguoi-moi.md#7-phân-biệt-nhiều-người-nói-bằng-nemotron-3).
+
+Nếu chọn pyannote, chấp nhận điều kiện truy cập tại
 [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1),
 tạo Hugging Face access token, rồi đặt trong `.env` cá nhân:
 

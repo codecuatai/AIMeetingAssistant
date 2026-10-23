@@ -13,7 +13,7 @@ interface TranscriptViewProps {
   onSeekTo: (sourceId: string) => void;
   progress: "complete" | "processing" | "failed" | "pending" | "blocked";
   pipelineStages?: ApiPipelineStage[];
-  onRetryDiarization?: (minSpeakers: number, maxSpeakers: number) => Promise<void>;
+  onRetryDiarization?: (minSpeakers?: number, maxSpeakers?: number) => Promise<void>;
   retryingSpeakers?: boolean;
   speakerRetryError?: string | null;
 }
@@ -64,6 +64,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [minSpeakers, setMinSpeakers] = useState(1);
   const [maxSpeakers, setMaxSpeakers] = useState(6);
+  const isNemotron = process.env.NEXT_PUBLIC_DIARIZATION_PROVIDER === "nemotron";
   const speakers = useMemo(() => {
     return ["Tất cả", ...Array.from(new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])))];
   }, [transcript]);
@@ -118,10 +119,10 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
 
       {onRetryDiarization && transcript.length > 0 && (
         <div className="diarization-retry" role="group" aria-label="Nhận diện lại người nói">
-          <div><strong>Nhận diện lại người nói</strong><span>Chọn khoảng số người dự kiến. Chỉ chạy lại pyannote từ audio và kết quả ASR đã lưu.</span></div>
-          <label>Từ <input type="number" min={1} max={12} value={minSpeakers} onChange={(event) => setMinSpeakers(Number(event.target.value))} aria-label="Số người tối thiểu" /></label>
-          <label>Đến <input type="number" min={1} max={12} value={maxSpeakers} onChange={(event) => setMaxSpeakers(Number(event.target.value))} aria-label="Số người tối đa" /></label>
-          <button className="button button-ghost" type="button" disabled={Boolean(retryingSpeakers) || minSpeakers < 1 || maxSpeakers > 12 || minSpeakers > maxSpeakers} onClick={() => void onRetryDiarization(minSpeakers, maxSpeakers)}>{retryingSpeakers ? "Đang xử lý..." : "Chạy lại"}</button>
+          <div><strong>Nhận diện lại người nói</strong><span>{isNemotron ? "Nemotron tự ước lượng số người từ audio đã lưu; không chạy lại ASR." : "Chọn khoảng số người dự kiến. Chỉ chạy lại pyannote từ audio và kết quả ASR đã lưu."}</span></div>
+          {!isNemotron && <label>Từ <input type="number" min={1} max={12} value={minSpeakers} onChange={(event) => setMinSpeakers(Number(event.target.value))} aria-label="Số người tối thiểu" /></label>}
+          {!isNemotron && <label>Đến <input type="number" min={1} max={12} value={maxSpeakers} onChange={(event) => setMaxSpeakers(Number(event.target.value))} aria-label="Số người tối đa" /></label>}
+          <button className="button button-ghost" type="button" disabled={Boolean(retryingSpeakers) || (!isNemotron && (minSpeakers < 1 || maxSpeakers > 12 || minSpeakers > maxSpeakers))} onClick={() => void (isNemotron ? onRetryDiarization() : onRetryDiarization(minSpeakers, maxSpeakers))}>{retryingSpeakers ? "Đang xử lý..." : "Chạy lại"}</button>
           {speakerRetryError && <span role="alert">{speakerRetryError}</span>}
         </div>
       )}

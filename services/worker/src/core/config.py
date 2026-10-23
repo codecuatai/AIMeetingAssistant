@@ -54,6 +54,8 @@ class WorkerSettings:
     asr_max_file_bytes: int = int(_env("ASR_MAX_FILE_BYTES", "24000000"))
     groq_api_key: str = _env("GROQ_API_KEY", "")
     diarization_provider: str = _env("DIARIZATION_PROVIDER", "energy")
+    nemotron_base_url: str = _env("NEMOTRON_BASE_URL", "http://host.docker.internal:8765")
+    nemotron_api_key: str = _env("NEMOTRON_API_KEY", "")
     diarization_model: str = _env("DIARIZATION_MODEL", "pyannote/speaker-diarization-community-1")
     diarization_device: str = _env("DIARIZATION_DEVICE", "auto")
     diarization_num_speakers: int | None = _optional_positive_int("DIARIZATION_NUM_SPEAKERS")

@@ -49,6 +49,7 @@ services:
     build:
       context: .
       dockerfile: infra/docker/worker.Dockerfile
+    command: ["celery", "-A", "celery_app:celery_app", "worker", "--loglevel=INFO", "--queues=meeting-processing,media-processing,speech-processing,llm-extraction,rag-indexing,exports", "--concurrency=${CELERY_WORKER_CONCURRENCY:-4}"]
     environment:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       DATABASE_URL: postgresql://meeting:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/meeting_assistant
@@ -72,6 +73,8 @@ services:
       ASR_LANGUAGE: ${ASR_LANGUAGE:-vi}
       DIARIZATION_PROVIDER: ${DIARIZATION_PROVIDER:-energy}
       DIARIZATION_MODEL: ${DIARIZATION_MODEL:-pyannote/speaker-diarization-community-1}
+      NEMOTRON_BASE_URL: ${NEMOTRON_BASE_URL:-http://host.docker.internal:8765}
+      NEMOTRON_API_KEY: ${NEMOTRON_API_KEY:-}
       DIARIZATION_DEVICE: ${DIARIZATION_DEVICE:-auto}
       DIARIZATION_NUM_SPEAKERS: ${DIARIZATION_NUM_SPEAKERS:-}
       DIARIZATION_MIN_SPEAKERS: ${DIARIZATION_MIN_SPEAKERS:-}
@@ -100,6 +103,7 @@ services:
       args:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api}
         NEXT_PUBLIC_ENABLE_LLM_FEATURES: ${ENABLE_LLM_FEATURES:-true}
+        NEXT_PUBLIC_DIARIZATION_PROVIDER: ${DIARIZATION_PROVIDER:-energy}
     environment:
       NODE_ENV: production
     ports:

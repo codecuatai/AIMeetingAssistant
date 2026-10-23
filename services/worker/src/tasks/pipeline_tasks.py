@@ -54,7 +54,7 @@ def process_speech(self: MeetingPipelineTask, meeting_id: str, revision: int = 1
 
 
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.rerun_diarization", queue="speech-processing")
-def rerun_diarization(self: MeetingPipelineTask, meeting_id: str, revision: int, min_speakers: int, max_speakers: int) -> dict[str, object]:
+def rerun_diarization(self: MeetingPipelineTask, meeting_id: str, revision: int, min_speakers: int | None = None, max_speakers: int | None = None) -> dict[str, object]:
     """Re-evaluate speaker identities using the existing ASR checkpoint."""
     return PipelineRunner().rerun_diarization(meeting_id, revision, min_speakers=min_speakers, max_speakers=max_speakers)
 

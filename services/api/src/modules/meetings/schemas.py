@@ -102,9 +102,9 @@ class PipelineDispatchResponse(ApiModel):
 
 
 class DiarizationRetryRequest(ApiModel):
-    """Speaker count bounds for a diarization-only rerun."""
-    min_speakers: int = Field(ge=1, le=12)
-    max_speakers: int = Field(ge=1, le=12)
+    """Optional bounds for pyannote; Nemotron always estimates automatically."""
+    min_speakers: int | None = Field(default=None, ge=1, le=12)
+    max_speakers: int | None = Field(default=None, ge=1, le=12)
 
 
 class MeetingListResponse(ApiModel):

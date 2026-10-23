@@ -208,10 +208,12 @@ async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
 
 @router.post("/{meeting_id}/diarization/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
 async def retry_diarization(meeting_id: str, request: DiarizationRetryRequest) -> PipelineDispatchResponse:
-    """Run pyannote again with speaker bounds, reusing saved audio and ASR."""
-    if settings.diarization_provider != "pyannote":
-        raise HTTPException(status_code=409, detail="Bật DIARIZATION_PROVIDER=pyannote để nhận diện lại người nói.")
-    if request.min_speakers > request.max_speakers:
+    """Run the selected diarizer again, reusing saved audio and ASR."""
+    if settings.diarization_provider not in {"pyannote", "nemotron"}:
+        raise HTTPException(status_code=409, detail="Hãy bật pyannote hoặc Nemotron để nhận diện lại người nói.")
+    if settings.diarization_provider == "nemotron" and (request.min_speakers is not None or request.max_speakers is not None):
+        raise HTTPException(status_code=422, detail="Nemotron tự nhận diện số người; không hỗ trợ khoảng số người.")
+    if request.min_speakers is not None and request.max_speakers is not None and request.min_speakers > request.max_speakers:
         raise HTTPException(status_code=422, detail="minSpeakers must not exceed maxSpeakers")
     record = await _record(meeting_id)
     stages = {row["stage"]: row["status"] for row in await meeting_service.stage_runs(meeting_id)}
