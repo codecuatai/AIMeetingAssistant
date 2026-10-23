@@ -1,10 +1,10 @@
 # AI Meeting Assistant
 
-**Mới tìm hiểu dự án?** Đọc [bản giới thiệu ngắn, dễ hiểu](docs/README.md) trước; phần dưới dành cho người chạy hoặc phát triển hệ thống.
+**Mới tìm hiểu dự án?** Đọc [bản giới thiệu ngắn, dễ hiểu](docs/README.md). Nếu muốn tự chạy nhận dạng lời nói trên Windows, làm theo [tutorial từng bước cho người mới](docs/tutorial-chay-asr-cho-nguoi-moi.md); phần dưới dành cho người chạy hoặc phát triển toàn bộ hệ thống.
 
 > Baseline kỹ thuật và MVP chạy local cho trợ lý họp tiếng Việt dựa trên bằng chứng.
 
-**Trạng thái dự án:** backend MVP end-to-end đang phát triển. Web/API, PostgreSQL, Redis, Celery và LocalStack S3 chạy được bằng Compose; để pipeline batch hoàn tất phải cấu hình LLM hợp lệ (Ollama local, Gemini có key hoặc heuristic). Model và chất lượng production vẫn cần đánh giá riêng.
+**Trạng thái dự án:** backend MVP end-to-end đang phát triển. Web/API, PostgreSQL, Redis, Celery và LocalStack S3 chạy được bằng Compose. Chế độ chỉ ASR dùng `ENABLE_LLM_FEATURES=false`; nếu bật các tính năng tóm tắt/hỏi đáp thì cần cấu hình LLM hợp lệ (Ollama local, Gemini có key hoặc heuristic). Model và chất lượng production vẫn cần đánh giá riêng.
 
 Đây là monorepo baseline theo định hướng production cho trợ lý họp kỹ thuật tiếng Việt, hỗ trợ thu âm realtime, audit sau cuộc họp ở chế độ offline, biên bản dựa trên bằng chứng và quy trình human-in-the-loop.
 
@@ -50,7 +50,9 @@ docs/                  tài liệu product, kiến trúc, API, data, vận hành
 
 ## Khởi động toàn bộ dự án trên Windows (môi trường phát triển)
 
-Quy trình này chạy web, API, worker, PostgreSQL, Redis và S3 giả lập bằng Docker Compose; **Ollama chạy trên máy Windows**, còn Faster-Whisper chạy trong worker. Dùng dữ liệu thử trên máy tin cậy. Đây chưa phải cấu hình triển khai cho doanh nghiệp; xem [hướng dẫn tự host theo từng doanh nghiệp](docs/07-operations/self-hosted-deployment.md) trước khi dùng dữ liệu thật.
+Quy trình này chạy web, API, worker, PostgreSQL, Redis và S3 giả lập bằng Docker Compose; **khi bật LLM, Ollama chạy trên máy Windows**, còn Faster-Whisper chạy trong worker. Dùng dữ liệu thử trên máy tin cậy. Đây chưa phải cấu hình triển khai cho doanh nghiệp; xem [hướng dẫn tự host theo từng doanh nghiệp](docs/07-operations/self-hosted-deployment.md) trước khi dùng dữ liệu thật.
+
+**Chỉ cần ASR?** [Tutorial cho người mới](docs/tutorial-chay-asr-cho-nguoi-moi.md) dùng `ENABLE_LLM_FEATURES=false`, không yêu cầu cài Ollama, và hướng dẫn chọn giữa `small`, `large-v3-turbo`, PhoWhisper-large.
 
 ### 1. Chuẩn bị máy và clone repo
 
@@ -79,6 +81,8 @@ Trong `.env`, thay `JWT_SECRET` và `POSTGRES_PASSWORD` trước khi đưa stack
 
 ```dotenv
 ASR_MODEL=large-v3-turbo
+# Hoặc thử PhoWhisper-large cho tiếng Việt:
+# ASR_MODEL=kiendt/PhoWhisper-large-ct2
 LLM_PROVIDER=openai_compatible
 LLM_BASE_URL=http://host.docker.internal:11434/v1
 LLM_API_KEY=ollama
@@ -108,7 +112,7 @@ ollama list
 Invoke-RestMethod http://localhost:11434/api/tags
 ```
 
-`ollama list` phải có `qwen3:4b-instruct`. Nếu chưa chạy ứng dụng Ollama, có thể chạy `ollama serve` trong terminal riêng; không mở thêm server khi cổng `11434` đã được ứng dụng dùng. ASR `large-v3-turbo` được tải tự động từ Hugging Face khi xử lý audio lần đầu; bước 4 cho phép tải trước vào `models/asr/`.
+`ollama list` phải có `qwen3:4b-instruct`. Nếu chưa chạy ứng dụng Ollama, có thể chạy `ollama serve` trong terminal riêng; không mở thêm server khi cổng `11434` đã được ứng dụng dùng. ASR model đang chọn trong `.env` được tải tự động từ Hugging Face khi xử lý audio lần đầu; bước 4 cho phép tải trước vào `models/asr/`.
 
 ### 4. Khởi động và kiểm tra từng phần
 
@@ -127,11 +131,11 @@ Invoke-RestMethod http://localhost:8000/api/health/ready
 Tải sẵn ASR model và xác nhận **worker** nhìn thấy Ollama:
 
 ```powershell
-docker compose exec worker python -c "from faster_whisper.utils import download_model; print(download_model('large-v3-turbo', cache_dir='/app/models/asr'))"
+docker compose exec worker python -c "from core.config import settings; from faster_whisper.utils import download_model; print(download_model(settings.asr_model, cache_dir=settings.asr_model_dir))"
 docker compose exec worker python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://host.docker.internal:11434/api/tags',timeout=5)); print([m['name'] for m in d['models']])"
 ```
 
-Lệnh đầu in đường dẫn dưới `/app/models/asr/`, tương ứng `models/asr/` trong repo. Lệnh cuối phải in tên `qwen3:4b-instruct`. Nếu đổi `ASR_MODEL`, tải đúng model đó. Hai lệnh này xác nhận weights và kết nối, chưa phải kiểm thử chất lượng bản tóm tắt.
+Lệnh đầu tải model đang chọn trong `.env` và in đường dẫn dưới `/app/models/asr/`, tương ứng `models/asr/` trong repo. Lệnh cuối phải in tên `qwen3:4b-instruct`. Hai lệnh này xác nhận weights và kết nối, chưa phải kiểm thử chất lượng ASR hoặc bản tóm tắt.
 
 ### 5. Xử lý một cuộc họp thử
 

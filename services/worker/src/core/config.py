@@ -16,6 +16,20 @@ def _env(name: str, default: str) -> str:
     return os.getenv(name, default)
 
 
+def _optional_positive_int(name: str) -> int | None:
+    value = os.getenv(name, "").strip()
+    if not value:
+        return None
+    parsed = int(value)
+    if parsed < 1:
+        raise ValueError(f"{name} must be positive")
+    return parsed
+
+
+def _enabled(name: str, default: bool = True) -> bool:
+    return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
+
+
 @dataclass(frozen=True, slots=True)
 class WorkerSettings:
     """Định nghĩa worker settings cho thành phần này."""
@@ -40,6 +54,14 @@ class WorkerSettings:
     asr_max_file_bytes: int = int(_env("ASR_MAX_FILE_BYTES", "24000000"))
     groq_api_key: str = _env("GROQ_API_KEY", "")
     diarization_provider: str = _env("DIARIZATION_PROVIDER", "energy")
+    diarization_model: str = _env("DIARIZATION_MODEL", "pyannote/speaker-diarization-community-1")
+    diarization_device: str = _env("DIARIZATION_DEVICE", "auto")
+    diarization_num_speakers: int | None = _optional_positive_int("DIARIZATION_NUM_SPEAKERS")
+    diarization_min_speakers: int | None = _optional_positive_int("DIARIZATION_MIN_SPEAKERS")
+    diarization_max_speakers: int | None = _optional_positive_int("DIARIZATION_MAX_SPEAKERS")
+    diarization_model_dir: str = _env("DIARIZATION_MODEL_DIR", "models/diarization")
+    hf_token: str = _env("HF_TOKEN", "")
+    enable_llm_features: bool = _enabled("ENABLE_LLM_FEATURES")
     embedding_provider: str = _env("EMBEDDING_PROVIDER", "hashing")
     embedding_dimension: int = int(_env("EMBEDDING_DIMENSION", "1536"))
     translation_provider: str = _env("TRANSLATION_PROVIDER", "identity")

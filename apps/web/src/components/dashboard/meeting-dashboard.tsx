@@ -23,6 +23,8 @@ import {
   Trash2,
 } from "lucide-react";
 
+const llmFeaturesEnabled = process.env.NEXT_PUBLIC_ENABLE_LLM_FEATURES !== "false";
+
 /** Đổi trạng thái nội bộ thành nhãn dễ hiểu trên giao diện. */
 function statusLabel(status: MeetingFixture["status"]): string {
   const labels: Record<MeetingFixture["status"], string> = {
@@ -31,6 +33,7 @@ function statusLabel(status: MeetingFixture["status"]): string {
     UPLOADING: "Đang tải lên",
     PROCESSING_SPEECH: "Đang xử lý",
     ALIGNING_SPEAKERS: "Đang nhận diện người nói",
+    TRANSCRIPT_READY: "Bản ghi đã sẵn sàng",
     EXTRACTING_LLM: "Đang lập biên bản",
     VERIFIED_READY: "Đang chờ duyệt",
     EXPORTED: "Đã hoàn tất",
@@ -101,7 +104,7 @@ export function MeetingDashboard({
         return meeting.status === "VERIFIED_READY";
       }
       if (filterMode === "completed") {
-        return meeting.status === "EXPORTED";
+        return ["TRANSCRIPT_READY", "EXPORTED"].includes(meeting.status);
       }
       if (filterMode === "processing") {
         return ["CREATED", "RECORDING", "UPLOADING", "PROCESSING_SPEECH", "ALIGNING_SPEAKERS", "EXTRACTING_LLM"].includes(meeting.status);
@@ -117,7 +120,7 @@ export function MeetingDashboard({
     () => [...meetings].sort((a, b) => Date.parse(b.anchorDatetime) - Date.parse(a.anchorDatetime))[0],
     [meetings],
   );
-  const latestReady = latestMeeting && ["VERIFIED_READY", "EXPORTED"].includes(latestMeeting.status);
+  const latestReady = latestMeeting && ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(latestMeeting.status);
 
   return (
     <AppShell meetings={meetings}>
@@ -127,7 +130,7 @@ export function MeetingDashboard({
             <span className="eyebrow">{currentDate}</span>
             <h1>Chào bạn{user ? `, ${user.displayName}` : ""}</h1>
             <p className="page-description">
-              Mọi điều quan trọng sau cuộc họp đều được gom lại ở đây.
+              {llmFeaturesEnabled ? "Mọi điều quan trọng sau cuộc họp đều được gom lại ở đây." : "Đang tập trung vào ASR và nhận diện người nói; các tính năng LLM tạm tắt."}
             </p>
           </div>
           <Link className="button button-primary" href={"/meetings/new" as Route}>
@@ -144,9 +147,9 @@ export function MeetingDashboard({
               <p>
                 {latestMeeting
                   ? latestReady
-                    ? "Biên bản đã sẵn sàng để xem lại và chia sẻ."
+                    ? latestMeeting.status === "TRANSCRIPT_READY" ? "Bản ghi đã sẵn sàng để xem lại." : "Biên bản đã sẵn sàng để xem lại và chia sẻ."
                     : `Trạng thái hiện tại: ${statusLabel(latestMeeting.status)}.`
-                  : "Tải bản ghi hoặc bắt đầu ghi âm trực tiếp để tạo biên bản."}
+                  : llmFeaturesEnabled ? "Tải bản ghi hoặc bắt đầu ghi âm trực tiếp để tạo biên bản." : "Tải video hoặc ghi âm để tạo bản ghi và nhận diện người nói."}
               </p>
             </div>
           </div>
@@ -173,8 +176,8 @@ export function MeetingDashboard({
               <CheckCircle2 size={18} />
             </span>
             <div>
-              <strong>{actionCount}</strong>
-              <span>Việc cần làm</span>
+              <strong>{llmFeaturesEnabled ? actionCount : "—"}</strong>
+              <span>{llmFeaturesEnabled ? "Việc cần làm" : "Việc cần làm · tạm tắt"}</span>
             </div>
           </article>
           <article className="metric-card">
@@ -182,8 +185,8 @@ export function MeetingDashboard({
               <AlertTriangle size={18} />
             </span>
             <div>
-              <strong>{unresolvedCount}</strong>
-              <span>Điều chưa thống nhất</span>
+              <strong>{llmFeaturesEnabled ? unresolvedCount : "—"}</strong>
+              <span>{llmFeaturesEnabled ? "Điều chưa thống nhất" : "Quyết định · tạm tắt"}</span>
             </div>
           </article>
           <article className="metric-card">
@@ -191,8 +194,8 @@ export function MeetingDashboard({
               <UserX size={18} />
             </span>
             <div>
-              <strong>{unassignedCount}</strong>
-              <span>Việc chưa có người nhận</span>
+              <strong>{llmFeaturesEnabled ? unassignedCount : "—"}</strong>
+              <span>{llmFeaturesEnabled ? "Việc chưa có người nhận" : "Hỏi đáp · tạm tắt"}</span>
             </div>
           </article>
         </section>
@@ -201,7 +204,7 @@ export function MeetingDashboard({
           <div className="panel-heading">
             <div>
               <h2>Cuộc họp đã lưu</h2>
-              <p>Mở lại bản ghi, biên bản hoặc danh sách việc cần làm bất cứ lúc nào.</p>
+              <p>{llmFeaturesEnabled ? "Mở lại bản ghi, biên bản hoặc danh sách việc cần làm bất cứ lúc nào." : "Mở lại bản ghi và nghe từng lượt nói bất cứ lúc nào."}</p>
             </div>
 
             <div className="panel-controls">
@@ -272,12 +275,12 @@ export function MeetingDashboard({
                           : "Ghi âm trực tiếp"}
                       </small>
                     </span>
-                    <span className="meeting-card-summary">
+                    {llmFeaturesEnabled && <span className="meeting-card-summary">
                       <span>{output.actionItems.length} việc</span>
                       <span>
                         {output.finalDecisions.length + output.unresolvedIssues.length} điều cần nhớ
                       </span>
-                    </span>
+                    </span>}
                     <span className={`status-pill ${meeting.status === "FAILED" ? "status-failed" : meeting.status === "EXPORTED" ? "status-complete" : meeting.status === "VERIFIED_READY" ? "status-review" : "status-processing"}`}>
                       <i />
                       {statusLabel(meeting.status)}

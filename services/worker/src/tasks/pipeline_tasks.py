@@ -5,6 +5,7 @@ from celery import Task, chain, chord
 from celery_app import celery_app
 from pipelines.runner import PipelineRunner
 from agents.extractor.llm_agent import LlmExtractor
+from core.config import settings
 
 
 class MeetingPipelineTask(Task):
@@ -45,7 +46,17 @@ def process_media(self: MeetingPipelineTask, meeting_id: str, revision: int = 1)
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.process_speech", queue="speech-processing")
 def process_speech(self: MeetingPipelineTask, meeting_id: str, revision: int = 1) -> dict[str, object]:
     """Chạy ASR và gán nhãn speaker sau khi media đã sẵn sàng."""
-    return PipelineRunner().run_speech(meeting_id, revision)
+    runner = PipelineRunner()
+    result = runner.run_speech(meeting_id, revision)
+    if not settings.enable_llm_features:
+        runner.meetings.update_status(meeting_id, "TRANSCRIPT_READY", revision)
+    return result
+
+
+@celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.rerun_diarization", queue="speech-processing")
+def rerun_diarization(self: MeetingPipelineTask, meeting_id: str, revision: int, min_speakers: int, max_speakers: int) -> dict[str, object]:
+    """Re-evaluate speaker identities using the existing ASR checkpoint."""
+    return PipelineRunner().rerun_diarization(meeting_id, revision, min_speakers=min_speakers, max_speakers=max_speakers)
 
 
 @celery_app.task(
@@ -61,6 +72,8 @@ def generate_summary(
     transcript: list[tuple[str, str, float, float]] | None = None,
 ) -> dict[str, object]:
     """Tạo biên bản từ dữ liệu đầu vào."""
+    if not settings.enable_llm_features:
+        raise RuntimeError("LLM features are temporarily disabled")
     if not transcript:
         return {"meeting_id": meeting_id, "revision": revision, "status": "awaiting-transcript"}
     proposal = LlmExtractor().extract(transcript, schema_version="1.0.0")
@@ -95,6 +108,9 @@ def finalize_pipeline(
 ) -> dict[str, object]:
     """Mark the post-transcript fan-out complete after every branch succeeds."""
     runner = PipelineRunner()
+    if not settings.enable_llm_features:
+        runner.meetings.update_status(meeting_id, "TRANSCRIPT_READY", revision)
+        return {"meeting_id": meeting_id, "revision": revision, "status": "transcript_ready"}
     runner.meetings.update_status(meeting_id, "VERIFIED_READY", revision)
     return {"meeting_id": meeting_id, "revision": revision, "status": "ready"}
 
@@ -102,6 +118,8 @@ def finalize_pipeline(
 @celery_app.task(bind=True, base=MeetingPipelineTask, name="tasks.render_export", queue="exports")
 def render_export(self: MeetingPipelineTask, meeting_id: str, format_name: str = "markdown", revision: int = 1) -> dict[str, object]:
     """Dựng và lưu bản xuất cuộc họp theo định dạng chỉ định."""
+    if not settings.enable_llm_features:
+        raise RuntimeError("LLM features are temporarily disabled")
     runner = PipelineRunner()
     intelligence = runner.state.get(meeting_id, revision, "INTELLIGENCE")
     if intelligence is None or intelligence.status != "COMPLETED":
@@ -113,6 +131,8 @@ def render_export(self: MeetingPipelineTask, meeting_id: str, format_name: str =
 
 def enqueue_pipeline(meeting_id: str, revision: int = 1):
     """Run capture, audio processing and transcript sequentially, then fan out."""
+    if not settings.enable_llm_features:
+        return chain(process_media.si(meeting_id, revision), process_speech.si(meeting_id, revision)).apply_async()
     return chain(
         process_media.si(meeting_id, revision),
         process_speech.si(meeting_id, revision),

@@ -13,10 +13,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY services/worker/pyproject.toml /app/services/worker/pyproject.toml
-COPY services/worker/src /app/services/worker/src
 
 RUN pip install --upgrade pip \
-    && pip install /app/services/worker \
+    && pip install --index-url https://download.pytorch.org/whl/cpu \
+        torch==2.11.0+cpu torchaudio==2.11.0+cpu \
+    && python -c "import tomllib,subprocess,sys; deps=tomllib.load(open('/app/services/worker/pyproject.toml','rb'))['project']['dependencies']; subprocess.check_call([sys.executable,'-m','pip','install',*deps])"
+
+COPY services/worker/src /app/services/worker/src
+
+RUN pip install --no-deps /app/services/worker \
     && useradd --create-home --uid 10001 appuser \
     && chown -R appuser:appuser /app
 

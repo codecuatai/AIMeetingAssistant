@@ -101,6 +101,12 @@ class PipelineDispatchResponse(ApiModel):
     task_id: str
 
 
+class DiarizationRetryRequest(ApiModel):
+    """Speaker count bounds for a diarization-only rerun."""
+    min_speakers: int = Field(ge=1, le=12)
+    max_speakers: int = Field(ge=1, le=12)
+
+
 class MeetingListResponse(ApiModel):
     """Biểu diễn cuộc họp list phản hồi và các trường dữ liệu liên quan."""
     items: list[MeetingResponse]

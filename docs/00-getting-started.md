@@ -1,6 +1,6 @@
 # Bắt đầu với dự án
 
-Trang này hướng dẫn vòng lặp **phát triển local bằng dữ liệu thử** sau khi clone repo. README có [các bước khởi động toàn bộ stack](../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển); trang này bổ sung cách chạy native, kiểm tra và xử lý lỗi. Nếu mục tiêu là mỗi doanh nghiệp tự host một bản riêng, đọc [thiết kế triển khai doanh nghiệp và các gate còn thiếu](07-operations/self-hosted-deployment.md). Chưa có profile production chạy được bằng một lệnh trong repo.
+Trang này hướng dẫn vòng lặp **phát triển local bằng dữ liệu thử** sau khi clone repo. Nếu chỉ muốn chạy ASR mà chưa quen kỹ thuật, bắt đầu bằng [tutorial Windows từng bước](tutorial-chay-asr-cho-nguoi-moi.md), không cần Ollama. README có [các bước khởi động toàn bộ stack](../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển); trang này bổ sung cách chạy native, kiểm tra và xử lý lỗi. Nếu mục tiêu là mỗi doanh nghiệp tự host một bản riêng, đọc [thiết kế triển khai doanh nghiệp và các gate còn thiếu](07-operations/self-hosted-deployment.md). Chưa có profile production chạy được bằng một lệnh trong repo.
 
 ## 1. Repository này là gì
 
@@ -34,6 +34,7 @@ Bản clone từ Git **không có model weights, không cài Ollama và không t
 | --- | --- | --- |
 | `docker compose up -d --build` lần đầu | Docker registry cho image nền/service; PyPI và npm registry cho dependency | Không phải bước trích xuất cuộc họp. |
 | Tải Faster-Whisper `large-v3-turbo` lần đầu | Hugging Face | Tải weights; audio không được gửi tới Hugging Face bởi adapter local. |
+| Tải PhoWhisper-large CTranslate2 lần đầu (nếu chọn trong `ASR_MODEL`) | Hugging Face | Tải weights; audio không được gửi tới Hugging Face bởi adapter local. |
 | `ollama pull qwen3:4b-instruct` | Ollama model registry | Tải weights; lệnh này không gửi transcript. |
 | Worker trích xuất với `LLM_PROVIDER=gemini` | Gemini API | **Có gửi nội dung transcript dùng cho trích xuất.** |
 | Worker trích xuất với `LLM_PROVIDER=openai_compatible` và URL Ollama local | Ollama trên máy host | Xử lý trong máy; cấu hình phát triển hiện chưa áp dụng chính sách chặn mọi kết nối ra ngoài. |
@@ -72,6 +73,14 @@ MEETING_LLM_MODEL=qwen3:4b-instruct
 
 `host.docker.internal` là địa chỉ từ container API/worker tới Ollama trên máy host. `LLM_API_KEY=ollama` là giá trị giả vì adapter hiện yêu cầu chuỗi không rỗng; nó không phải credential cloud. Compose và worker native đều đọc `MEETING_LLM_MODEL`. ASR dùng Faster-Whisper local nên `.env` không cần key Groq hay URL ASR cloud.
 
+ASR mặc định là `ASR_PROVIDER=faster_whisper` và `ASR_MODEL=large-v3-turbo`. Muốn thử PhoWhisper-large, đổi dòng model trong `.env` thành:
+
+```dotenv
+ASR_MODEL=kiendt/PhoWhisper-large-ct2
+```
+
+Đây là bản CTranslate2 cộng đồng chuyển đổi từ [`vinai/PhoWhisper-large`](https://huggingface.co/vinai/PhoWhisper-large), dùng trực tiếp được với Faster-Whisper. Giữ `ASR_COMPUTE_TYPE=int8` để chạy lượng tử hóa INT8. `.env` và model weights đều không commit lên Git; mỗi người clone repo tự chọn model và máy của họ tải/cache weights riêng dưới `models/asr/`.
+
 Nếu chạy worker native thay vì trong Docker, đổi `LLM_BASE_URL` thành `http://localhost:11434/v1`; trước khi quay lại Docker, đổi về `host.docker.internal`. `.env` chỉ là cấu hình local, không commit file này hoặc API key thật.
 
 ### 4.2. Chuẩn bị Ollama trên máy host
@@ -104,13 +113,13 @@ docker compose up -d --build
 docker compose ps
 Invoke-RestMethod http://localhost:8000/api/health/live
 Invoke-RestMethod http://localhost:8000/api/health/ready
-docker compose exec worker python -c "from faster_whisper.utils import download_model; print(download_model('large-v3-turbo', cache_dir='/app/models/asr'))"
+docker compose exec worker python -c "from core.config import settings; from faster_whisper.utils import download_model; print(download_model(settings.asr_model, cache_dir=settings.asr_model_dir))"
 docker compose exec worker python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://host.docker.internal:11434/api/tags',timeout=5)); print([m['name'] for m in d['models']])"
 ```
 
-Lệnh tải ASR đưa weights `large-v3-turbo` vào volume bind `models/asr/` **trước** khi có audio; chạy lại sẽ dùng cache đã có. Nếu đổi `ASR_MODEL`, tải trước đúng model mới hoặc dùng đường dẫn model local tương ứng. Lệnh cuối phải liệt kê `qwen3:4b-instruct`: nó kiểm tra **từ worker container** tới Ollama, điều mà `ollama list` trên host không kiểm tra được. Health của API kiểm tra process, PostgreSQL và Redis; kiểm tra object storage hiện chỉ xác nhận adapter đã cấu hình, chưa thử thao tác S3. Health cũng chưa chứng minh ASR hay LLM đã tạo kết quả tốt trên audio. Compose khởi động `web`, `api`, `worker`, PostgreSQL/pgvector, Redis và LocalStack S3-compatible; **Ollama không nằm trong Compose**. Compose cấp PostgreSQL/S3 cho các container. Storage local có endpoint `http://localhost:4566`.
+Lệnh tải ASR nạp đúng model đã chọn trong `.env` vào volume bind `models/asr/` **trước** khi có audio; chạy lại sẽ dùng cache đã có. Lệnh cuối phải liệt kê `qwen3:4b-instruct`: nó kiểm tra **từ worker container** tới Ollama, điều mà `ollama list` trên host không kiểm tra được. Health của API kiểm tra process, PostgreSQL và Redis; kiểm tra object storage hiện chỉ xác nhận adapter đã cấu hình, chưa thử thao tác S3. Health cũng chưa chứng minh ASR hay LLM đã tạo kết quả tốt trên audio. Compose khởi động `web`, `api`, `worker`, PostgreSQL/pgvector, Redis và LocalStack S3-compatible; **Ollama không nằm trong Compose**. Compose cấp PostgreSQL/S3 cho các container. Storage local có endpoint `http://localhost:4566`.
 
-Mở `http://localhost:3000/meetings/new` để tạo cuộc họp, upload audio hoặc ghi âm trên trình duyệt, rồi bắt đầu xử lý batch trong UI. Xem `http://localhost:3000/meetings` để vào cuộc họp đã lưu, transcript và bản tóm tắt. API docs nằm tại `http://localhost:8000/docs`. UI hiện không dùng route WebSocket ASR trực tiếp; ghi âm/upload được xử lý sau khi gửi file. Nếu bỏ qua bước tải ASR trước, lần xử lý audio đầu sẽ tải Faster-Whisper `large-v3-turbo` vào `models/asr/`. Có thể theo dõi worker bằng:
+Mở `http://localhost:3000/meetings/new` để tạo cuộc họp, upload audio hoặc ghi âm trong trình duyệt, rồi bắt đầu xử lý batch trong UI. Xem `http://localhost:3000/meetings` để vào cuộc họp đã lưu, transcript và bản tóm tắt. API docs nằm tại `http://localhost:8000/docs`. UI hiện không dùng route WebSocket ASR trực tiếp; ghi âm/upload được xử lý sau khi gửi file. Nếu bỏ qua bước tải ASR trước, lần xử lý audio đầu sẽ tải model đang chọn trong `.env` vào `models/asr/`. Có thể theo dõi worker bằng:
 
 ```powershell
 docker compose logs -f worker

@@ -20,6 +20,7 @@ celery_app.conf.update(
         "tasks.finalize_pipeline": {"queue": "meeting-processing"},
         "tasks.process_media": {"queue": "media-processing"},
         "tasks.process_speech": {"queue": "speech-processing"},
+        "tasks.rerun_diarization": {"queue": "speech-processing"},
         "tasks.generate_summary": {"queue": "llm-extraction"},
         "tasks.extract_meeting": {"queue": "llm-extraction"},
         "tasks.index_rag": {"queue": "rag-indexing"},

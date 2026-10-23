@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from infrastructure.storage import ObjectStore
-from pipelines.speech_to_text.models import TranscriptSegment
+from pipelines.speech_to_text.models import TranscriptSegment, TranscriptWord
 
 
 class FasterWhisperAsrProvider:
@@ -55,6 +55,7 @@ class FasterWhisperAsrProvider:
                 initial_prompt=" ".join(glossary) if glossary else None,
                 vad_filter=True,
                 condition_on_previous_text=False,
+                word_timestamps=True,
             )
             return [
                 TranscriptSegment(
@@ -63,6 +64,11 @@ class FasterWhisperAsrProvider:
                     end_time=float(segment.end),
                     text=str(segment.text).strip(),
                     confidence=_confidence(segment),
+                    words=tuple(
+                        TranscriptWord(float(word.start), float(word.end), str(word.word))
+                        for word in (segment.words or ())
+                        if word.end > word.start and str(word.word).strip()
+                    ),
                 )
                 for index, segment in enumerate(segments, start=1)
                 if str(segment.text).strip()

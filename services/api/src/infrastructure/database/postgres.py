@@ -46,6 +46,8 @@ class PostgresMeetingRepository:
     async def initialize(self) -> None:
         """Chuẩn bị kho checkpoint trước khi chạy các giai đoạn pipeline."""
         async with self.engine.begin() as connection:
+            await connection.execute(text("ALTER TABLE meetings DROP CONSTRAINT IF EXISTS meetings_status_check"))
+            await connection.execute(text("ALTER TABLE meetings ADD CONSTRAINT meetings_status_check CHECK (status IN ('CREATED', 'RECORDING', 'UPLOADING', 'PROCESSING_SPEECH', 'ALIGNING_SPEAKERS', 'TRANSCRIPT_READY', 'EXTRACTING_LLM', 'VERIFIED_READY', 'EXPORTED', 'FAILED'))"))
             # Ensure authentication schema exists even on existing pre-migration databases
             await connection.execute(
                 text("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;")
@@ -207,7 +209,7 @@ class PostgresMeetingRepository:
             await connection.execute(
                 text(
                     "UPDATE meetings SET status = :status, pipeline_revision = :revision, "
-                    "updated_at = now(), completed_at = CASE WHEN :status = 'VERIFIED_READY' "
+                    "updated_at = now(), completed_at = CASE WHEN :status IN ('TRANSCRIPT_READY', 'VERIFIED_READY') "
                     "THEN now() ELSE completed_at END WHERE id = :id"
                 ),
                 {"id": UUID(record.meeting_id), "status": record.status.value, "revision": record.pipeline_revision},

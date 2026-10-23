@@ -8,6 +8,7 @@ export type MeetingStatus =
   | "UPLOADING"
   | "PROCESSING_SPEECH"
   | "ALIGNING_SPEAKERS"
+  | "TRANSCRIPT_READY"
   | "EXTRACTING_LLM"
   | "VERIFIED_READY"
   | "EXPORTED"

@@ -43,14 +43,37 @@ Các task được dispatch qua `meeting-processing`, `media-processing`,
 
 `.env.example` đã cấu hình local mode: `ASR_PROVIDER=faster_whisper` với model
 `large-v3-turbo`, lượng tử hóa INT8 và thư mục weight `models/asr/`. Model được tải lười ở
-lần chạy ASR đầu tiên. Để đổi model, chỉ cần đổi `ASR_MODEL` (ví dụ
-`medium`, `large-v3-turbo` hoặc đường dẫn model CTranslate2) và giữ nguyên pipeline.
+lần chạy ASR đầu tiên. Để thử PhoWhisper-large cho tiếng Việt, đặt
+`ASR_MODEL=kiendt/PhoWhisper-large-ct2`; đây là bản CTranslate2 của
+`vinai/PhoWhisper-large`, tương thích Faster-Whisper. Mọi người chọn model bằng
+`ASR_MODEL` trong `.env` cá nhân; `.env` không commit và weights không nằm trong Git.
+Sau khi đổi model, tải weights đó trước hoặc để worker tải ở lần nhận dạng đầu, rồi
+chạy `docker compose up -d --force-recreate api worker` để nhận cấu hình mới.
 Các key ASR cloud đã được bỏ khỏi `.env` vì pipeline hiện dùng model local.
 Khi dùng Gemini cho bước tóm tắt, điền `LLM_API_KEY`.
 `DIARIZATION_PROVIDER=energy`
 và `EMBEDDING_PROVIDER=hashing` là các bộ xử lý deterministic, không tải model AI
 local; có thể thay bằng provider cloud riêng khi cần speaker diarization hoặc
 semantic embeddings production.
+
+Để phân biệt giọng nói trong bản ghi, chấp nhận điều kiện truy cập tại
+[pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1),
+tạo Hugging Face access token, rồi đặt trong `.env` cá nhân:
+
+```dotenv
+DIARIZATION_PROVIDER=pyannote
+DIARIZATION_NUM_SPEAKERS=2
+HF_TOKEN=your-personal-token
+```
+
+Để trống `DIARIZATION_NUM_SPEAKERS` nếu không biết trước số người. Model được tải
+vào `models/diarization/` khi worker xử lý lần đầu. Chạy
+`docker compose up -d --build --force-recreate worker` để worker nhận dependency
+và cấu hình mới. Các meeting đã xử lý phải chạy lại ở revision mới để cập nhật
+speaker labels. Nếu checkpoint không tải được, stage diarization báo lỗi rõ ràng;
+không tự gán tất cả thành một speaker. Xem [báo cáo diarization](../../docs/report/diarization-implementation.md).
+Worker image hiện cài PyTorch bản CPU để tránh tải các gói CUDA lớn; nếu muốn chạy
+diarization trên GPU cần xây image với bộ PyTorch/CUDA tương thích riêng.
 
 Environment native được tạo từ repository root bằng
 `powershell -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1`, sau đó kích hoạt

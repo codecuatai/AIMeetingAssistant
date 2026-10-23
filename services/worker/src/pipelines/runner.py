@@ -21,8 +21,7 @@ from pipelines.audio_preprocessing.waveform_renderer import build_wav_peaks
 from pipelines.media_ingestion.normalizer import FfmpegNormalizer
 from pipelines.media_ingestion.validator import detect_media_format
 from pipelines.rag.indexing.service import RagIndexer
-from pipelines.speaker_diarization.alignment import majority_overlap_alignment
-from pipelines.speaker_diarization.models import AlignedSegment
+from pipelines.speaker_diarization.alignment import split_transcript_at_speaker_turns
 from pipelines.speech_to_text.filters.filters import apply_filters
 from providers.asr.factory import build_asr_provider
 from providers.diarization.factory import build_diarization_provider
@@ -67,6 +66,9 @@ class PipelineRunner:
         revision = int(revision or meeting["revision"] or 1)
         media = self.run_media(meeting_id, revision)
         speech = self.run_speech(meeting_id, revision, normalized=media["normalized"])
+        if not self.settings.enable_llm_features:
+            self.meetings.update_status(meeting_id, "TRANSCRIPT_READY", revision)
+            return {"meetingId": meeting_id, "revision": revision, "status": "TRANSCRIPT_READY", "transcriptCount": len(speech["aligned"]["segments"])}
         intelligence = self.run_intelligence(meeting_id, revision)
         rag = self.run_rag(meeting_id, revision)
         export = None
@@ -139,8 +141,47 @@ class PipelineRunner:
                 return state.output
         return None
 
+    def rerun_diarization(self, meeting_id: str, revision: int, *, min_speakers: int, max_speakers: int) -> dict[str, Any]:
+        """Recluster speakers from saved ASR words without invoking ASR or LLM again."""
+        from providers.diarization.pyannote import PyannoteDiarizationProvider
+
+        if not isinstance(self.diarizer, PyannoteDiarizationProvider):
+            raise RuntimeError("Speaker range requires DIARIZATION_PROVIDER=pyannote")
+        if min_speakers < 1 or max_speakers < min_speakers:
+            raise ValueError("invalid speaker range")
+        self.initialize()
+        normalized = self._normalized_output(meeting_id, revision)
+        transcript = self.state.get(meeting_id, revision, "SPEECH_TO_TEXT")
+        if normalized is None or transcript is None or transcript.status != "COMPLETED":
+            raise RuntimeError("Normalized audio and a completed ASR checkpoint are required")
+        stage = "SPEAKER_DIARIZATION_RETRY"
+        self.state.start(meeting_id, revision, stage)
+        self.meetings.update_status(meeting_id, "ALIGNING_SPEAKERS", revision)
+        try:
+            turns = self.diarizer.diarize(normalized["objectKey"], min_speakers=min_speakers, max_speakers=max_speakers)
+            rows = split_transcript_at_speaker_turns(transcript.output["segments"], turns)
+            output = {
+                "segments": rows,
+                "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
+                "speakerRange": {"min": min_speakers, "max": max_speakers},
+            }
+            self.meetings.replace_utterances(meeting_id, rows)
+            self.state.complete(meeting_id, revision, "SPEAKER_DIARIZATION", output)
+            for downstream in ("INTELLIGENCE", "RAG_INDEXING"):
+                self.state.invalidate(meeting_id, revision, downstream)
+            self.state.complete(meeting_id, revision, stage, {"speakerCount": output["speakerCount"], "speakerRange": output["speakerRange"]})
+            self.meetings.update_status(meeting_id, "TRANSCRIPT_READY", revision)
+            self.events.publish(meeting_id, "pipeline.stage.completed", {"stage": "SPEAKER_DIARIZATION", "speakerCount": output["speakerCount"]})
+            return {"meetingId": meeting_id, "revision": revision, "status": "TRANSCRIPT_READY", "speakerCount": output["speakerCount"]}
+        except Exception as exc:
+            self.state.fail(meeting_id, revision, stage, str(exc))
+            self.meetings.update_status(meeting_id, "FAILED", revision)
+            raise
+
     def run_intelligence(self, meeting_id: str, revision: int = 1) -> dict[str, Any]:
         """Trích xuất, xác minh và lưu biên bản có bằng chứng."""
+        if not self.settings.enable_llm_features:
+            raise RuntimeError("LLM features are temporarily disabled")
         self.initialize()
         meeting = self.meetings.meeting(meeting_id)
         aligned_state = self.state.get(meeting_id, revision, "SPEAKER_DIARIZATION")
@@ -157,6 +198,8 @@ class PipelineRunner:
 
     def run_rag(self, meeting_id: str, revision: int = 1) -> dict[str, Any]:
         """Tạo chỉ mục tra cứu từ transcript đã căn chỉnh."""
+        if not self.settings.enable_llm_features:
+            raise RuntimeError("LLM features are temporarily disabled")
         self.initialize()
         aligned_state = self.state.get(meeting_id, revision, "SPEAKER_DIARIZATION")
         if aligned_state is None or aligned_state.status != "COMPLETED":
@@ -377,7 +420,18 @@ class PipelineRunner:
         """Nhận dạng audio thành các đoạn văn bản có mốc thời gian và lưu vào cuộc họp."""
         segments = apply_filters(self.asr.transcribe(normalized["objectKey"], []))
         rows = [
-            {"sourceId": segment.source_id, "startTime": segment.start_time, "endTime": segment.end_time, "text": segment.text, "confidence": segment.confidence, "isRetracted": segment.is_retracted}
+            {
+                "sourceId": segment.source_id,
+                "startTime": segment.start_time,
+                "endTime": segment.end_time,
+                "text": segment.text,
+                "confidence": segment.confidence,
+                "isRetracted": segment.is_retracted,
+                "words": [
+                    {"startTime": word.start_time, "endTime": word.end_time, "text": word.text}
+                    for word in segment.words
+                ],
+            }
             for segment in segments
         ]
         self.meetings.replace_utterances(meeting_id, rows)
@@ -385,15 +439,10 @@ class PipelineRunner:
 
     def _diarize(self, meeting_id: str, normalized: dict[str, Any], transcript: dict[str, Any]) -> dict[str, Any]:
         """Gắn nhãn người nói cho đoạn ASR bằng thời gian chồng lấp với lượt nói."""
-        segments = [AlignedSegment(row["sourceId"], row["startTime"], row["endTime"], None) for row in transcript["segments"]]
         turns = self.diarizer.diarize(normalized["objectKey"])
-        aligned = majority_overlap_alignment(segments, turns)
-        rows = [
-            {**row, "speakerLabel": segment.speaker_label}
-            for row, segment in zip(transcript["segments"], aligned, strict=True)
-        ]
+        rows = split_transcript_at_speaker_turns(transcript["segments"], turns)
         self.meetings.replace_utterances(meeting_id, rows)
-        return {"segments": rows, "speakerCount": len({row["speakerLabel"] for row in rows if row.get("speakerLabel")})}
+        return {"segments": rows, "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"})}
 
     def _extract_and_verify(self, meeting: dict[str, Any], aligned: dict[str, Any]) -> dict[str, Any]:
         """Trích xuất nội dung và kiểm tra nguồn dẫn trước khi lưu biên bản."""

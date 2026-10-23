@@ -56,7 +56,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
     ? [commonAudioSteps[0], videoExtractionStep, ...commonAudioSteps.slice(1)]
     : commonAudioSteps;
   const hasOriginalAudio = assetByKind.has("ORIGINAL_MEDIA");
-  const ready = assetByKind.has("NORMALIZED_AUDIO") || fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
+  const ready = assetByKind.has("NORMALIZED_AUDIO") || fixture.status === "TRANSCRIPT_READY" || fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
   const failed = fixture.pipelineStages?.some((stage) =>
     stage.status === "FAILED" && (stage.stage === "MEDIA_INGESTION" || stage.stage.startsWith("AUDIO_PREPROCESSING"))) ?? false;
   const missingOriginal = ready && !assetByKind.has("ORIGINAL_MEDIA");

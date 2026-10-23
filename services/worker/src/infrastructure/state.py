@@ -35,6 +35,9 @@ class PipelineStateStore(Protocol):
     # Xử lý fail và cập nhật trạng thái cho bước tiếp theo.
     def fail(self, meeting_id: str, revision: int, stage: str, error: str) -> None: ...
 
+    # Bỏ checkpoint cũ khi đầu vào của giai đoạn đã thay đổi.
+    def invalidate(self, meeting_id: str, revision: int, stage: str) -> None: ...
+
     # Xử lý sự kiện cho pipeline trạng thái store.
     def event(self, meeting_id: str, revision: int, event_type: str, payload: dict[str, Any]) -> None: ...
 
@@ -71,6 +74,9 @@ class MemoryPipelineStateStore:
     def fail(self, meeting_id: str, revision: int, stage: str, error: str) -> None:
         """Ghi lỗi và đánh dấu giai đoạn thất bại để có thể thử lại."""
         self.rows[(meeting_id, revision, stage)] = StageState(meeting_id, revision, stage, "FAILED", error=error)
+
+    def invalidate(self, meeting_id: str, revision: int, stage: str) -> None:
+        self.rows.pop((meeting_id, revision, stage), None)
 
     def event(self, meeting_id: str, revision: int, event_type: str, payload: dict[str, Any]) -> None:
         """Lưu sự kiện tiến trình để có thể phát lại sau khi client kết nối lại."""
@@ -180,6 +186,13 @@ class PostgresPipelineStateStore:
             cursor.execute(
                 "UPDATE pipeline_stage_runs SET status='FAILED', error=%s, updated_at=now() WHERE meeting_id=%s AND pipeline_revision=%s AND stage=%s",
                 (error[:4000], meeting_id, revision, stage),
+            )
+
+    def invalidate(self, meeting_id: str, revision: int, stage: str) -> None:
+        with self._connect().cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM pipeline_stage_runs WHERE meeting_id=%s AND pipeline_revision=%s AND stage=%s",
+                (meeting_id, revision, stage),
             )
 
     def event(self, meeting_id: str, revision: int, event_type: str, payload: dict[str, Any]) -> None:

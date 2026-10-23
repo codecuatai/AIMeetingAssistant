@@ -37,6 +37,7 @@ models/asr/*
 models/ollama/*
 !models/ollama/.gitkeep
 data/local/
+/data/raw/
 uploads/
 secrets/
 docker-data/

@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 209_715_200
     signed_url_ttl_seconds: int = 900
     evidence_quote_threshold: float = 0.85
+    enable_llm_features: bool = True
+    diarization_provider: str = "energy"
     transcript_echo_similarity_threshold: float = 0.60
     echo_rms_correlation_threshold: float = 0.60
     asr_provider: str = "faster_whisper"

@@ -1,0 +1,137 @@
+[
+  {
+    "id": "vietnamese_daily_scrum_1",
+    "title": "Daily Scrum",
+    "url": "https://www.youtube.com/watch?v=_EvqUWZidEE",
+    "channel": "Tuấn Anh",
+    "duration_minutes": 10.4,
+    "language": "vi",
+    "type": "daily_scrum"
+  },
+  {
+    "id": "vietnamese_daily_scrum_2",
+    "title": "Sprint 1 - Daily Scrum Meeting - Day 6",
+    "url": "https://www.youtube.com/watch?v=KMB4EHLJeuU",
+    "channel": "Trinh Truong",
+    "duration_minutes": 10.0,
+    "language": "vi",
+    "type": "daily_scrum"
+  },
+  {
+    "id": "vietnamese_daily_scrum_3",
+    "title": "SCRUM MASTER | 4.12 Chạy thử một daily meeting thực sự thì nó có thể thế nào?",
+    "url": "https://www.youtube.com/watch?v=pSAfCvQ3KR0",
+    "channel": "Cộng đồng CrossTech",
+    "duration_minutes": 3.2,
+    "language": "vi",
+    "type": "daily_scrum"
+  },
+  {
+    "id": "vietnamese_daily_scrum_4",
+    "title": "[Nhật ký thực tập tại VTĐ] 022025_Nhóm 4_Meeting Day 13",
+    "url": "https://www.youtube.com/watch?v=H852xHGm0Ik",
+    "channel": "Việt Trí Đạo",
+    "duration_minutes": 10.0,
+    "language": "vi",
+    "type": "daily_scrum"
+  },
+  {
+    "id": "vietnamese_daily_scrum_5",
+    "title": "[Nhật ký thực tập tại VTĐ] 022025_Nhóm 4_Meeting Day 11",
+    "url": "https://www.youtube.com/watch?v=QICmtcgT54I",
+    "channel": "Việt Trí Đạo",
+    "duration_minutes": 16.1,
+    "language": "vi",
+    "type": "daily_scrum"
+  },
+  {
+    "id": "vietnamese_daily_scrum_6",
+    "title": "[Nhật ký thực tập tại VTĐ] 022025_Nhóm 4_Meeting Day 10",
+    "url": "https://www.youtube.com/watch?v=grW0NifM1YM",
+    "channel": "Việt Trí Đạo",
+    "duration_minutes": 20.0,
+    "language": "vi",
+    "type": "daily_scrum"
+  },
+  {
+    "id": "vietnamese_sprint_events_7",
+    "title": "Scrum Master | 9.2 Giả lập một Sprint để đi qua tất cả các Events như thế nào",
+    "url": "https://www.youtube.com/watch?v=wh4rV9FvGTc",
+    "channel": "Cộng đồng CrossTech",
+    "duration_minutes": 35.0,
+    "language": "vi",
+    "type": "sprint_events_simulation"
+  },
+  {
+    "id": "vietnamese_scrum_process_8",
+    "title": "Scrum Master | 6.2 Ví dụ thực tế về một Scrum team và Scrum Process",
+    "url": "https://www.youtube.com/watch?v=krjMsWsnf2U",
+    "channel": "Cộng đồng CrossTech",
+    "duration_minutes": 15.1,
+    "language": "vi",
+    "type": "scrum_process_case_study"
+  },
+  {
+    "id": "vietnamese_sprint_meeting_9",
+    "title": "Sprint 6 - Họp nhóm Warrior Endgame.",
+    "url": "https://www.youtube.com/watch?v=Y6WWAFfQPig",
+    "channel": "Trần Nhật Sang",
+    "duration_minutes": 55.4,
+    "language": "vi",
+    "type": "sprint_meeting"
+  },
+  {
+    "id": "vietnamese_daily_scrum_case_10",
+    "title": "Scrum Master | 7.1 Tình huống thực tế trong Daily meeting mà Scrum Master cần xử lý",
+    "url": "https://www.youtube.com/watch?v=rs2x9fTrKao",
+    "channel": "Cộng đồng CrossTech",
+    "duration_minutes": 7.9,
+    "language": "vi",
+    "type": "daily_scrum_case_study"
+  },
+  {
+    "id": "vietnamese_scrum_case_11",
+    "title": "Scrum Master | 8.1 Trường hợp thực tế khi chạy 5 Scrum Team nhưng Testing lại là giai đoạn cuối cùng",
+    "url": "https://www.youtube.com/watch?v=Bj1NPNngTP8",
+    "channel": "Cộng đồng CrossTech",
+    "duration_minutes": 22.6,
+    "language": "vi",
+    "type": "scrum_case_study"
+  },
+  {
+    "id": "vietnamese_daily_support_12",
+    "title": "Scrum Master | 7.4 Nếu team cần support thì Scrum Master cần làm gì?",
+    "url": "https://www.youtube.com/watch?v=ZVd0Z7swq04",
+    "channel": "Cộng đồng CrossTech",
+    "duration_minutes": 7.1,
+    "language": "vi",
+    "type": "scrum_support_case_study"
+  },
+  {
+    "id": "vietnamese_sprint_planning_13",
+    "title": "SCRUM MASTER | 2.4 Estimate trong Sprint Planning bằng Story point/days/hours là hiệu quả?",
+    "url": "https://www.youtube.com/watch?v=6g6YmdST6js",
+    "channel": "Cộng đồng CrossTech",
+    "duration_minutes": 13.9,
+    "language": "vi",
+    "type": "sprint_planning_case_study"
+  },
+  {
+    "id": "vietnamese_sprint_plan_14",
+    "title": "[Nhật ký thực tập tại VTĐ] 022025_Nhóm 4_Meeting Day 9_Sprint Plan_Phần 1",
+    "url": "https://www.youtube.com/watch?v=OZ2QdgkC_tk",
+    "channel": "Việt Trí Đạo",
+    "duration_minutes": 26.1,
+    "language": "vi",
+    "type": "sprint_planning_meeting"
+  },
+  {
+    "id": "vietnamese_sprint_review_ba_15",
+    "title": "[Nhật ký thực tập tại VTĐ] 022025_Nhóm 4_MeetingSprintReview_Phần trình bày của đội BA",
+    "url": "https://www.youtube.com/watch?v=NtnDsuVZu0Y",
+    "channel": "Việt Trí Đạo",
+    "duration_minutes": 54.4,
+    "language": "vi",
+    "type": "sprint_review_meeting"
+  }
+]

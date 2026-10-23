@@ -1,6 +1,6 @@
 # AI Meeting Assistant — bắt đầu ở đây
 
-**Dự án làm gì?** Bạn tải file họp hoặc ghi âm trên trình duyệt. Hệ thống tạo bản ghi lời nói, gợi ý bản tóm tắt, quyết định và việc cần làm. Khi cần kiểm tra một ý, bạn có thể mở lại đoạn âm thanh liên quan.
+**Dự án làm gì?** Bạn tải file họp hoặc ghi âm trên trình duyệt. Hệ thống tạo bản ghi lời nói. Khi bật tính năng LLM, hệ thống còn có thể gợi ý bản tóm tắt, quyết định và việc cần làm. Khi cần kiểm tra một ý, bạn có thể mở lại đoạn âm thanh liên quan.
 
 ```text
 Ghi âm / tải file → Xử lý âm thanh → Bản ghi → AI gợi ý → Người dùng xem lại
@@ -14,7 +14,8 @@ Ghi âm / tải file → Xử lý âm thanh → Bản ghi → AI gợi ý → Ng
 
 | Nhu cầu | Đọc trang này |
 | --- | --- |
-| Chạy thử trên máy Windows | [Hướng dẫn chạy thử](../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển) |
+| Chạy thử nhận dạng lời nói trên Windows, chưa biết kỹ thuật | [Tutorial từng bước cho người mới](tutorial-chay-asr-cho-nguoi-moi.md) |
+| Chạy cả bản tóm tắt và các tính năng LLM | [Hướng dẫn chạy toàn bộ hệ thống](../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển) |
 | Gặp lỗi khi cài hoặc muốn chạy từng service | [Hướng dẫn chi tiết](00-getting-started.md) |
 | Chuẩn bị đưa lên máy chủ | [Điều kiện triển khai](07-operations/self-hosted-deployment.md) |
 | Bắt đầu sửa code | [Bản đồ code](02-architecture/codebase-guide.md) |

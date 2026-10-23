@@ -24,6 +24,7 @@ from modules.meetings.schemas import (
     ChatResponse,
     CitationResponse,
     CreateMeetingRequest,
+    DiarizationRetryRequest,
     ExportRequest,
     ExportResponse,
     MeetingListResponse,
@@ -43,6 +44,11 @@ from modules.meetings.service import MeetingNotFound
 from modules.realtime.asr import RealtimeAsrError, realtime_asr
 
 router = APIRouter()
+
+
+def _require_llm_features() -> None:
+    if not settings.enable_llm_features:
+        raise HTTPException(status_code=409, detail="Các tính năng LLM đang tạm tắt. Chỉ ASR và nhận diện người nói đang hoạt động.")
 
 
 def to_response(record) -> MeetingResponse:
@@ -133,6 +139,7 @@ async def stop_recording(meeting_id: str, request: ProcessMeetingRequest) -> Pro
 @router.post("/{meeting_id}/process", response_model=ProcessMeetingResponse)
 async def process_meeting(meeting_id: str, request: ProcessMeetingRequest) -> ProcessMeetingResponse:
     """Kiểm tra và lưu đầu ra cuộc họp từ dữ liệu đầu vào có bằng chứng."""
+    _require_llm_features()
     try:
         record = await meeting_service.process(meeting_id, request)
     except MeetingNotFound as exc:
@@ -166,6 +173,7 @@ async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
 @router.post("/{meeting_id}/summary/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
 async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
     """Khởi chạy lại pipeline tạo biên bản sau lỗi có thể thử lại."""
+    _require_llm_features()
     record = await _record(meeting_id)
     stages = {row["stage"]: row["status"] for row in await meeting_service.stage_runs(meeting_id)}
     if (
@@ -198,9 +206,43 @@ async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
     return PipelineDispatchResponse(meeting_id=meeting_id, revision=record.pipeline_revision, status="QUEUED", task_id=task.id)
 
 
+@router.post("/{meeting_id}/diarization/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
+async def retry_diarization(meeting_id: str, request: DiarizationRetryRequest) -> PipelineDispatchResponse:
+    """Run pyannote again with speaker bounds, reusing saved audio and ASR."""
+    if settings.diarization_provider != "pyannote":
+        raise HTTPException(status_code=409, detail="Bật DIARIZATION_PROVIDER=pyannote để nhận diện lại người nói.")
+    if request.min_speakers > request.max_speakers:
+        raise HTTPException(status_code=422, detail="minSpeakers must not exceed maxSpeakers")
+    record = await _record(meeting_id)
+    stages = {row["stage"]: row["status"] for row in await meeting_service.stage_runs(meeting_id)}
+    if stages.get("SPEECH_TO_TEXT") != "COMPLETED":
+        raise HTTPException(status_code=409, detail="ASR checkpoint is required before diarization retry")
+    if record.status == MeetingStatus.ALIGNING_SPEAKERS:
+        raise HTTPException(status_code=409, detail="Speaker diarization is already running")
+    previous_status = record.status
+    record.status = MeetingStatus.ALIGNING_SPEAKERS
+    await meeting_service.save(record)
+    try:
+        from celery import Celery
+
+        celery = Celery("ai-meeting-assistant-api", broker=settings.redis_url, backend=settings.redis_url)
+        task = celery.send_task(
+            "tasks.rerun_diarization",
+            args=[meeting_id, record.pipeline_revision, request.min_speakers, request.max_speakers],
+            queue="speech-processing",
+        )
+    except Exception as exc:
+        record.status = previous_status
+        await meeting_service.save(record)
+        raise HTTPException(status_code=503, detail="Could not queue diarization retry") from exc
+    await event_hub.publish(meeting_id, "diarization.retry.queued", {"taskId": task.id, "minSpeakers": request.min_speakers, "maxSpeakers": request.max_speakers})
+    return PipelineDispatchResponse(meeting_id=meeting_id, revision=record.pipeline_revision, status="QUEUED", task_id=task.id)
+
+
 @router.get("/{meeting_id}/summary")
 async def get_summary(meeting_id: str) -> dict[str, object]:
     """Trả biên bản hiện tại của cuộc họp nếu đã được tạo."""
+    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -320,6 +362,7 @@ async def complete_upload(meeting_id: str, request: UploadCompleteRequest) -> As
 @router.post("/{meeting_id}/review", response_model=MeetingResponse)
 async def review_summary(meeting_id: str, request: ReviewRequest) -> MeetingResponse:
     """Ghi nhận chỉnh sửa của người duyệt đối với biên bản."""
+    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None or record.status not in {MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED}:
         raise HTTPException(status_code=409, detail="verified summary is required before review")
@@ -344,6 +387,7 @@ async def confirm_summary(meeting_id: str) -> MeetingResponse:
 @router.patch("/{meeting_id}/action-items/{task_id}")
 async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequest) -> dict[str, object]:
     """Cập nhật một việc cần làm của cuộc họp theo yêu cầu người dùng."""
+    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -372,6 +416,7 @@ async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequ
 @router.post("/{meeting_id}/action-items")
 async def create_action(meeting_id: str, request: ActionCreateRequest) -> dict[str, object]:
     """Tạo việc cần làm thủ công trong biên bản cuộc họp."""
+    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -426,6 +471,7 @@ def _answer_from_citations(question: str, citations: list[dict[str, object]]) ->
 @router.post("/{meeting_id}/chat", response_model=ChatResponse)
 async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
     """Trả lời câu hỏi từ các đoạn transcript được xếp hạng làm bằng chứng."""
+    _require_llm_features()
     await _record(meeting_id)
     rows = await meeting_service.utterances(meeting_id)
     citations = _rank_citations(request.question, rows, request.limit)
@@ -438,6 +484,7 @@ async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
 @router.get("/{meeting_id}/chat/stream")
 async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> StreamingResponse:
     """Trả lời câu hỏi theo luồng sự kiện SSE có trích dẫn."""
+    _require_llm_features()
     await _record(meeting_id)
     rows = await meeting_service.utterances(meeting_id)
     citations = _rank_citations(question, rows, limit)
@@ -459,6 +506,7 @@ async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> Streami
 @router.post("/{meeting_id}/exports", response_model=ExportResponse)
 async def export_meeting(meeting_id: str, request: ExportRequest) -> ExportResponse:
     """Tạo bản xuất cuộc họp theo định dạng được yêu cầu."""
+    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")

@@ -11,8 +11,43 @@ interface TranscriptViewProps {
   transcript: TranscriptUtterance[];
   activeSource: string;
   onSeekTo: (sourceId: string) => void;
-  progress: "complete" | "processing" | "failed" | "pending";
+  progress: "complete" | "processing" | "failed" | "pending" | "blocked";
   pipelineStages?: ApiPipelineStage[];
+  onRetryDiarization?: (minSpeakers: number, maxSpeakers: number) => Promise<void>;
+  retryingSpeakers?: boolean;
+  speakerRetryError?: string | null;
+}
+
+interface SpeakerTurnView {
+  speakerLabel: string;
+  startTime: number;
+  endTime: number;
+  segments: TranscriptUtterance[];
+}
+
+/** ASR chia câu nhỏ; giao diện gom các câu liền mạch của cùng người nói. */
+function groupSpeakerTurns(transcript: TranscriptUtterance[]): SpeakerTurnView[] {
+  const turns: SpeakerTurnView[] = [];
+  const maxPauseSeconds = 3;
+  for (const segment of transcript) {
+    const current = turns.at(-1);
+    const canAppend = current && current.speakerLabel === segment.speakerLabel &&
+      current.speakerLabel !== "SPEAKER_UNKNOWN" &&
+      segment.startTime - current.endTime <= maxPauseSeconds &&
+      !(segment.isLive && !segment.isFinal);
+    if (canAppend) {
+      current.segments.push(segment);
+      current.endTime = Math.max(current.endTime, segment.endTime);
+    } else {
+      turns.push({
+        speakerLabel: segment.speakerLabel,
+        startTime: segment.startTime,
+        endTime: segment.endTime,
+        segments: [segment],
+      });
+    }
+  }
+  return turns;
 }
 
 /** Định dạng số giây thành mốc thời gian dễ đọc. */
@@ -23,27 +58,32 @@ function formatTime(seconds: number): string {
 }
 
 /** Hiển thị các phát ngôn, lọc theo speaker và tìm kiếm văn bản. */
-function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages }: TranscriptViewProps) {
+function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages, onRetryDiarization, retryingSpeakers, speakerRetryError }: TranscriptViewProps) {
   const [search, setSearch] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("Tất cả");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [minSpeakers, setMinSpeakers] = useState(1);
+  const [maxSpeakers, setMaxSpeakers] = useState(6);
   const speakers = useMemo(() => {
     return ["Tất cả", ...Array.from(new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])))];
   }, [transcript]);
 
-  const filteredTranscript = useMemo(() => {
+  const turns = useMemo(() => groupSpeakerTurns(transcript), [transcript]);
+
+  const filteredTurns = useMemo(() => {
     const normalized = search.trim().toLowerCase();
-    return transcript.filter((row) => {
-      const speakerMatches = activeSpeaker === "Tất cả" || row.speakerLabel.startsWith(activeSpeaker);
-      const searchMatches = !normalized || `${row.speakerLabel} ${row.text}`.toLowerCase().includes(normalized);
+    return turns.filter((turn) => {
+      const speakerMatches = activeSpeaker === "Tất cả" || turn.speakerLabel.startsWith(activeSpeaker);
+      const searchMatches = !normalized || `${turn.speakerLabel} ${turn.segments.map((row) => row.text).join(" ")}`.toLowerCase().includes(normalized);
       return speakerMatches && searchMatches;
     });
-  }, [activeSpeaker, transcript, search]);
+  }, [activeSpeaker, turns, search]);
   const transcriptPending = transcript.length === 0 && (progress === "pending" || progress === "processing");
   const transcriptFailed = progress === "failed";
   /** Đổi trạng thái pipeline thành nhãn hiển thị. */
   const stepStatus = (name: string) => {
-    const status = pipelineStages?.find((stage) => stage.stage === name)?.status;
+    const retry = name === "SPEAKER_DIARIZATION" ? pipelineStages?.find((stage) => stage.stage === "SPEAKER_DIARIZATION_RETRY")?.status : undefined;
+    const status = retry === "RUNNING" || retry === "FAILED" ? retry : pipelineStages?.find((stage) => stage.stage === name)?.status;
     if (status === "FAILED") return "Gặp lỗi";
     if (status === "COMPLETED" || (!status && progress === "complete")) return "Đã xong";
     if (status === "RUNNING") return "Đang xử lý";
@@ -64,10 +104,10 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
         <div>
           <span className="eyebrow">Nội dung chính</span>
           <h2>Bản ghi cuộc họp</h2>
-          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : transcriptPending ? "Bản ghi sẽ xuất hiện sau khi ASR và xác định người nói hoàn tất." : "Nhấn vào một câu để nghe lại đúng đoạn audio đó."}</p>
+          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : transcriptPending ? "Bản ghi sẽ xuất hiện sau khi ASR và xác định người nói hoàn tất." : "Các câu liền mạch của cùng người được gom thành một lượt nói. Nhấn vào câu để nghe lại."}</p>
         </div>
         <span className="ready-label">
-          <i /> {transcriptFailed ? "Gặp lỗi khi tạo bản ghi" : transcriptPending ? "Đang tạo bản ghi..." : `Đã nhận dạng ${transcript.length} đoạn`}
+          <i /> {transcriptFailed ? "Gặp lỗi khi tạo bản ghi" : transcriptPending ? "Đang tạo bản ghi..." : `${transcript.length} đoạn · ${turns.length} lượt nói`}
         </span>
       </div>
 
@@ -75,6 +115,16 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
         <div data-status={stepStatus("SPEECH_TO_TEXT")}><strong>ASR · Nhận dạng lời nói</strong><span>Chuyển âm thanh thành văn bản.</span><em>{stepStatus("SPEECH_TO_TEXT")}</em></div>
         <div data-status={stepStatus("SPEAKER_DIARIZATION")}><strong>Xác định người nói</strong><span>Gắn nhãn người nói cho từng đoạn thoại.</span><em>{stepStatus("SPEAKER_DIARIZATION")}</em></div>
       </div>
+
+      {onRetryDiarization && transcript.length > 0 && (
+        <div className="diarization-retry" role="group" aria-label="Nhận diện lại người nói">
+          <div><strong>Nhận diện lại người nói</strong><span>Chọn khoảng số người dự kiến. Chỉ chạy lại pyannote từ audio và kết quả ASR đã lưu.</span></div>
+          <label>Từ <input type="number" min={1} max={12} value={minSpeakers} onChange={(event) => setMinSpeakers(Number(event.target.value))} aria-label="Số người tối thiểu" /></label>
+          <label>Đến <input type="number" min={1} max={12} value={maxSpeakers} onChange={(event) => setMaxSpeakers(Number(event.target.value))} aria-label="Số người tối đa" /></label>
+          <button className="button button-ghost" type="button" disabled={Boolean(retryingSpeakers) || minSpeakers < 1 || maxSpeakers > 12 || minSpeakers > maxSpeakers} onClick={() => void onRetryDiarization(minSpeakers, maxSpeakers)}>{retryingSpeakers ? "Đang xử lý..." : "Chạy lại"}</button>
+          {speakerRetryError && <span role="alert">{speakerRetryError}</span>}
+        </div>
+      )}
 
       <div className="transcript-tools">
         <label className="search-field">
@@ -102,24 +152,26 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
       </div>
 
       <div className="transcript-list" aria-label="Danh sách bản ghi" role="feed">
-        {filteredTranscript.map((utterance) => {
-          const isSelected = activeSource === utterance.sourceId;
+        {filteredTurns.map((turn) => {
+          const firstSource = turn.segments[0].sourceId;
+          const isSelected = turn.segments.some((segment) => segment.sourceId === activeSource);
+          const turnText = turn.segments.map((segment) => segment.text.trim()).join(" ");
           return (
             <div
-              key={utterance.sourceId}
+              key={firstSource}
               className={`transcript-row ${isSelected ? "selected" : ""}`}
-              onClick={() => onSeekTo(utterance.sourceId)}
+              onClick={() => onSeekTo(firstSource)}
               style={{ cursor: "pointer" }}
             >
-              <span className="transcript-time">{formatTime(utterance.startTime)}</span>
+              <span className="transcript-time">{formatTime(turn.startTime)}</span>
               <span className="transcript-content">
                 <span className="transcript-meta">
-                  <strong>{utterance.speakerLabel}:</strong>
+                  <strong>{turn.speakerLabel}:</strong>
                   <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                     <button
                       type="button"
-                      onClick={(e) => handleCopy(e, utterance.sourceId, utterance.text)}
-                      title="Sao chép đoạn thoại"
+                      onClick={(e) => handleCopy(e, firstSource, turnText)}
+                      title="Sao chép lượt nói"
                       style={{
                         padding: "2px 6px",
                         borderRadius: "4px",
@@ -132,22 +184,34 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
                         gap: "4px",
                       }}
                     >
-                      {copiedId === utterance.sourceId ? <Check size={11} color="var(--success)" /> : <Copy size={11} />}
-                      {copiedId === utterance.sourceId ? "Đã chép" : "Chép"}
+                      {copiedId === firstSource ? <Check size={11} color="var(--success)" /> : <Copy size={11} />}
+                      {copiedId === firstSource ? "Đã chép" : "Chép"}
                     </button>
                     <span className="listen-label">
                       <Play size={10} /> Nghe đoạn này
                     </span>
-                    {utterance.isLive && <span className={`transcript-live-badge ${utterance.isFinal ? "final" : ""}`}>{utterance.isFinal ? "Đã chốt" : "Realtime"}</span>}
+                    {turn.segments.some((segment) => segment.isLive) && <span className={`transcript-live-badge ${turn.segments.every((segment) => segment.isFinal) ? "final" : ""}`}>{turn.segments.every((segment) => segment.isFinal) ? "Đã chốt" : "Realtime"}</span>}
                   </span>
                 </span>
-                <span className="transcript-text">{utterance.text}</span>
+                <span className="transcript-text">
+                  {turn.segments.map((segment, index) => (
+                    <span key={segment.sourceId}>
+                      {index > 0 && " "}
+                      <button
+                        type="button"
+                        className={`transcript-segment ${activeSource === segment.sourceId ? "active" : ""}`}
+                        onClick={(event) => { event.stopPropagation(); onSeekTo(segment.sourceId); }}
+                        title={`Nghe từ ${formatTime(segment.startTime)}`}
+                      >{segment.text.trim()}</button>
+                    </span>
+                  ))}
+                </span>
               </span>
             </div>
           );
         })}
 
-        {filteredTranscript.length === 0 && (
+        {filteredTurns.length === 0 && (
           <div className="empty-state">
             {transcriptPending ? <Play size={28} color="var(--faint)" /> : <Search size={28} color="var(--faint)" />}
             <strong>{transcriptFailed ? "Không thể hoàn tất bản ghi" : transcriptPending ? "Worker đang tạo bản ghi" : "Không tìm thấy nội dung phù hợp"}</strong>
@@ -165,7 +229,10 @@ function transcriptViewPropsAreStable(previous: TranscriptViewProps, next: Trans
     previous.activeSource === next.activeSource &&
     previous.onSeekTo === next.onSeekTo &&
     previous.progress === next.progress &&
-    previous.pipelineStages === next.pipelineStages;
+    previous.pipelineStages === next.pipelineStages &&
+    previous.retryingSpeakers === next.retryingSpeakers &&
+    previous.speakerRetryError === next.speakerRetryError &&
+    previous.onRetryDiarization === next.onRetryDiarization;
 }
 
 export const TranscriptView = memo(TranscriptViewComponent, transcriptViewPropsAreStable);

@@ -4,8 +4,22 @@ from core.config import WorkerSettings
 from infrastructure.storage import ObjectStore
 
 from .energy import EnergyDiarizationProvider
+from .pyannote import PyannoteDiarizationProvider
 
 
 def build_diarization_provider(settings: WorkerSettings, store: ObjectStore):
     """Tạo diarization nhà cung cấp từ dữ liệu đầu vào."""
-    return EnergyDiarizationProvider(store)
+    if settings.diarization_provider == "energy":
+        return EnergyDiarizationProvider(store)
+    if settings.diarization_provider == "pyannote":
+        return PyannoteDiarizationProvider(
+            store=store,
+            model=settings.diarization_model,
+            device=settings.diarization_device,
+            num_speakers=settings.diarization_num_speakers,
+            min_speakers=settings.diarization_min_speakers,
+            max_speakers=settings.diarization_max_speakers,
+            model_dir=settings.diarization_model_dir,
+            token=settings.hf_token,
+        )
+    raise ValueError(f"Unsupported diarization provider: {settings.diarization_provider}")

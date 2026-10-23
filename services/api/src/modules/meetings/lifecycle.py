@@ -10,6 +10,7 @@ class MeetingStatus(StrEnum):
     UPLOADING = "UPLOADING"
     PROCESSING_SPEECH = "PROCESSING_SPEECH"
     ALIGNING_SPEAKERS = "ALIGNING_SPEAKERS"
+    TRANSCRIPT_READY = "TRANSCRIPT_READY"
     EXTRACTING_LLM = "EXTRACTING_LLM"
     VERIFIED_READY = "VERIFIED_READY"
     EXPORTED = "EXPORTED"
@@ -21,11 +22,12 @@ ALLOWED_TRANSITIONS: dict[MeetingStatus, frozenset[MeetingStatus]] = {
     MeetingStatus.RECORDING: frozenset({MeetingStatus.PROCESSING_SPEECH, MeetingStatus.FAILED}),
     MeetingStatus.UPLOADING: frozenset({MeetingStatus.PROCESSING_SPEECH, MeetingStatus.FAILED}),
     MeetingStatus.PROCESSING_SPEECH: frozenset({MeetingStatus.ALIGNING_SPEAKERS, MeetingStatus.FAILED}),
-    MeetingStatus.ALIGNING_SPEAKERS: frozenset({MeetingStatus.EXTRACTING_LLM, MeetingStatus.FAILED}),
+    MeetingStatus.ALIGNING_SPEAKERS: frozenset({MeetingStatus.TRANSCRIPT_READY, MeetingStatus.EXTRACTING_LLM, MeetingStatus.FAILED}),
+    MeetingStatus.TRANSCRIPT_READY: frozenset({MeetingStatus.ALIGNING_SPEAKERS, MeetingStatus.EXTRACTING_LLM, MeetingStatus.FAILED}),
     MeetingStatus.EXTRACTING_LLM: frozenset({MeetingStatus.VERIFIED_READY, MeetingStatus.FAILED}),
     MeetingStatus.VERIFIED_READY: frozenset({MeetingStatus.EXPORTED, MeetingStatus.FAILED}),
     MeetingStatus.EXPORTED: frozenset(),
-    MeetingStatus.FAILED: frozenset({MeetingStatus.PROCESSING_SPEECH, MeetingStatus.ALIGNING_SPEAKERS, MeetingStatus.EXTRACTING_LLM}),
+    MeetingStatus.FAILED: frozenset({MeetingStatus.PROCESSING_SPEECH, MeetingStatus.ALIGNING_SPEAKERS, MeetingStatus.EXTRACTING_LLM, MeetingStatus.TRANSCRIPT_READY}),
 }
 
 

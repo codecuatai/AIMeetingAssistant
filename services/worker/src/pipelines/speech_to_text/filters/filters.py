@@ -54,5 +54,5 @@ def apply_filters(segments: Iterable[TranscriptSegment], glossary: dict[str, str
         text = normalize_meeting_terms(segment.text, glossary)
         if not text or is_repetitive(text) or is_implausibly_fast(text, segment.end_time - segment.start_time) or is_hallucination_signature(text):
             continue
-        cleaned.append(TranscriptSegment(segment.source_id, segment.start_time, segment.end_time, text, segment.confidence, segment.is_retracted))
+        cleaned.append(TranscriptSegment(segment.source_id, segment.start_time, segment.end_time, text, segment.confidence, segment.is_retracted, segment.words))
     return deduplicate(cleaned)

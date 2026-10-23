@@ -1565,6 +1565,23 @@ h3 {
   line-height: 1.65;
 }
 
+.transcript-segment {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.transcript-segment:hover,
+.transcript-segment:focus-visible {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
 /* ==========================================================================
    Summary, Actions, Decisions & Chat Views
    ========================================================================== */
@@ -4658,3 +4675,19 @@ html { color-scheme: light; }
     justify-content: center;
   }
 }
+.diarization-retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.diarization-retry > div { display: grid; gap: 3px; flex: 1 1 260px; }
+.diarization-retry > div span { color: var(--muted); font-size: 12px; }
+.diarization-retry label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.diarization-retry input { width: 52px; padding: 5px; border: 1px solid var(--border); border-radius: 6px; }
+.diarization-retry [role="alert"] { color: var(--danger); flex-basis: 100%; font-size: 12px; }

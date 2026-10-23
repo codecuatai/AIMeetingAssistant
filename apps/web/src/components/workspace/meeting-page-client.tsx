@@ -26,7 +26,7 @@ export function MeetingPageClient({ meetingId }: { meetingId: string }) {
   useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
-    if (!meeting || ["VERIFIED_READY", "EXPORTED"].includes(meeting.status)) return;
+    if (!meeting || ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(meeting.status)) return;
     let cancelled = false;
     let inFlight = false;
 
@@ -41,7 +41,7 @@ export function MeetingPageClient({ meetingId }: { meetingId: string }) {
         const latest = await api.getMeeting(meetingId);
         if (cancelled) return;
 
-        if (["VERIFIED_READY", "EXPORTED", "FAILED"].includes(latest.status) && latest.status !== meeting.status) {
+        if (["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED", "FAILED"].includes(latest.status) && latest.status !== meeting.status) {
           await refresh();
           return;
         }
