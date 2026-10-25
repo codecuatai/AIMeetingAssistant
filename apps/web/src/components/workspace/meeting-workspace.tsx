@@ -438,6 +438,11 @@ export function MeetingWorkspace({
           {activeTab === "summary" && (
             <SummaryView
               output={output}
+              meetingTitle={currentFixture.title}
+              anchorDatetime={currentFixture.anchorDatetime}
+              durationSeconds={duration}
+              speakerCount={speakerCount}
+              transcriptCount={transcript.length}
               onSeekTo={seekTo}
               failed={tabProgress.summary === "failed"}
               processing={tabProgress.summary === "processing"}

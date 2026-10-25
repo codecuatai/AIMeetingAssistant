@@ -1,12 +1,17 @@
 /** Hiển thị biên bản, nguồn dẫn và trạng thái duyệt. */
 "use client";
 
-import { CheckCircle2, AlertTriangle, Play, Sparkles, RotateCcw, Loader2 } from "lucide-react";
+import { AlertTriangle, CalendarDays, CheckCircle2, CircleDashed, Clock3, FileText, Flag, ListChecks, Loader2, Play, RotateCcw, Sparkles, Target, Users } from "lucide-react";
 import type { MeetingOutput } from "@ai-meeting/contracts";
 
 /** Định nghĩa dữ liệu summary view props truyền giữa các thành phần. */
 interface SummaryViewProps {
   output: MeetingOutput["executiveSummary8Groups"];
+  meetingTitle: string;
+  anchorDatetime: string;
+  durationSeconds: number;
+  speakerCount: number;
+  transcriptCount: number;
   onSeekTo: (sourceId: string) => void;
   failed?: boolean;
   processing?: boolean;
@@ -17,9 +22,20 @@ interface SummaryViewProps {
 }
 
 /** Trình bày biên bản và bằng chứng để người dùng rà soát. */
-export function SummaryView({ output, onSeekTo, failed, processing, readyToGenerate, onRetry, retrying, retryError }: SummaryViewProps) {
-  const agreedDecision = output.finalDecisions[0];
-  const unresolvedIssue = output.unresolvedIssues[0];
+export function SummaryView({ output, meetingTitle, anchorDatetime, durationSeconds, speakerCount, transcriptCount, onSeekTo, failed, processing, readyToGenerate, onRetry, retrying, retryError }: SummaryViewProps) {
+  const formatDuration = (seconds: number) => {
+    if (!seconds) return "—";
+    const minutes = Math.floor(seconds / 60);
+    return `${minutes} phút`;
+  };
+  const formatDate = (value: string) => new Intl.DateTimeFormat("vi-VN", {
+    dateStyle: "long", timeStyle: "short",
+  }).format(new Date(value));
+  const decisionRows = [
+    ...output.finalDecisions.map((item) => ({ ...item, reportStatus: "Đã chốt", tone: "good" })),
+    ...output.tentativeDecisions.map((item) => ({ ...item, reportStatus: "Tạm thời", tone: "pending" })),
+    ...output.unresolvedIssues.map((item) => ({ ...item, reportStatus: "Bỏ ngỏ", tone: "caution" })),
+  ];
 
   if (failed) {
     return <section className="tab-view" role="alert">
@@ -67,76 +83,52 @@ export function SummaryView({ output, onSeekTo, failed, processing, readyToGener
   }
 
   return (
-    <section className="tab-view">
-      <div className="content-heading">
-        <div>
-          <span className="eyebrow">Nhìn nhanh toàn bộ cuộc họp</span>
-          <h2>Tóm tắt cuộc họp</h2>
-          <p>Những điều quan trọng được AI tổng hợp để bạn không phải nghe lại từ đầu.</p>
+    <section className="tab-view report-view">
+      <header className="report-cover">
+        <div className="report-kicker"><FileText size={15} /> BIÊN BẢN PHÂN TÍCH CUỘC HỌP</div>
+        <h2>{meetingTitle || "Báo cáo cuộc họp"}</h2>
+        <p className="report-subtitle">Báo cáo được tổng hợp từ bản ghi âm, nhận diện người nói và các phát biểu có bằng chứng.</p>
+        <div className="report-meta" aria-label="Thông tin cuộc họp">
+          <span><CalendarDays size={14} /> {formatDate(anchorDatetime)}</span>
+          <span><Clock3 size={14} /> {formatDuration(durationSeconds)}</span>
+          <span><Users size={14} /> {speakerCount || "—"} người nói</span>
+          <span><ListChecks size={14} /> {transcriptCount} đoạn ghi nhận</span>
         </div>
+      </header>
+
+      <div className="report-layout">
+        <div className="report-main">
+          <article className="report-section report-executive">
+            <div className="report-section-heading"><span className="report-section-number">01</span><div><span className="eyebrow"><Sparkles size={12} /> Tóm tắt điều hành</span><h3>Kết luận nhanh</h3></div></div>
+            <p className="report-lead">{output.overview || "Chưa có tóm tắt cho cuộc họp này."}</p>
+            {output.lateJoinerBriefing && <div className="report-briefing"><Target size={17} /><div><strong>Bối cảnh và điểm cần nắm</strong><p>{output.lateJoinerBriefing}</p></div></div>}
+          </article>
+
+          <article className="report-section">
+            <div className="report-section-heading"><span className="report-section-number">02</span><div><span className="eyebrow">Phạm vi cuộc họp</span><h3>Chủ đề chính được thảo luận</h3></div><span className="report-count">{output.technicalTopics.length} chủ đề</span></div>
+            {output.technicalTopics.length > 0 ? <div className="report-topic-grid">{output.technicalTopics.map((topic) => <div className="report-topic" key={topic}><span>#</span>{topic}</div>)}</div> : <div className="inline-empty">Chưa trích xuất được chủ đề chính từ bản ghi.</div>}
+          </article>
+
+          <article className="report-section">
+            <div className="report-section-heading"><span className="report-section-number">03</span><div><span className="eyebrow">Kết quả thảo luận</span><h3>Quyết định và điểm cần theo dõi</h3></div><span className="report-count">{decisionRows.length} mục</span></div>
+            {decisionRows.length > 0 ? <div className="report-decision-list">{decisionRows.map((item) => <div className={`report-decision ${item.tone}`} key={item.decisionId}>
+              <div className="report-item-icon">{item.tone === "good" ? <CheckCircle2 size={17} /> : item.tone === "caution" ? <AlertTriangle size={17} /> : <CircleDashed size={17} />}</div>
+              <div className="report-item-body"><div className="report-item-topline"><strong>{item.statement}</strong><span className={`report-status ${item.tone}`}>{item.reportStatus}</span></div>{item.rationale && <p>{item.rationale}</p>}{item.sourceIds?.[0] && <button type="button" className="listen-button" onClick={() => onSeekTo(item.sourceIds[0])}><Play size={11} /> Nghe bằng chứng</button>}</div>
+            </div>)}</div> : <div className="inline-empty">Chưa có quyết định hoặc vấn đề cần theo dõi.</div>}
+          </article>
+
+          <article className="report-section">
+            <div className="report-section-heading"><span className="report-section-number">04</span><div><span className="eyebrow">Triển khai sau cuộc họp</span><h3>Kế hoạch hành động</h3></div><span className="report-count">{output.actionItems.length} việc</span></div>
+            {output.actionItems.length > 0 ? <div className="report-action-list">{output.actionItems.map((item) => <div className="report-action" key={item.taskId}><div className={`priority-dot ${item.priority.toLowerCase()}`} aria-label={`Ưu tiên ${item.priority}`} /><div className="report-item-body"><div className="report-item-topline"><strong>{item.taskDescription}</strong><span className="report-status neutral">{item.priority}</span></div><div className="report-action-meta"><span><Users size={13} /> {item.assignee || "Chưa giao"}</span><span><Flag size={13} /> {item.deadlineIso ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(new Date(item.deadlineIso)) : "Chưa có hạn"}</span><span>{item.category}</span></div>{item.sourceIds?.[0] && <button type="button" className="listen-button" onClick={() => onSeekTo(item.sourceIds[0])}><Play size={11} /> Nghe bằng chứng</button>}</div></div>)}</div> : <div className="inline-empty">Không có việc cần làm được trích xuất.</div>}
+          </article>
+        </div>
+
+        <aside className="report-sidebar" aria-label="Tổng quan báo cáo">
+          <div className="report-scorecard"><span className="eyebrow">TỔNG QUAN</span><div className="report-stat"><strong>{output.finalDecisions.length}</strong><span>quyết định đã chốt</span></div><div className="report-stat"><strong>{output.actionItems.length}</strong><span>việc cần làm</span></div><div className="report-stat"><strong>{output.unresolvedIssues.length}</strong><span>vấn đề bỏ ngỏ</span></div></div>
+          <div className="report-sidebar-note"><AlertTriangle size={16} /><div><strong>Điểm cần lưu ý</strong><p>{output.unassignedAlerts.length > 0 ? `${output.unassignedAlerts.length} việc chưa được giao người phụ trách.` : "Không phát hiện việc chưa giao người phụ trách."}</p></div></div>
+          <p className="report-footnote">Các quyết định và việc cần làm đều liên kết với đoạn transcript tương ứng. Bấm “Nghe bằng chứng” để kiểm tra lại ngữ cảnh.</p>
+        </aside>
       </div>
-
-      <article className="summary-hero">
-        <span className="eyebrow" style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-          <Sparkles size={12} color="var(--brand)" /> Tóm tắt điều hành
-        </span>
-        <h3>{output.overview || "Chưa có tóm tắt cho cuộc họp này."}</h3>
-        {output.lateJoinerBriefing && <p>{output.lateJoinerBriefing}</p>}
-      </article>
-
-      <section className="insight-section">
-        <div className="section-heading">
-          <h3>Chủ đề chính được thảo luận</h3>
-          <span>{output.technicalTopics.length} chủ đề</span>
-        </div>
-        {output.technicalTopics.length > 0 ? (
-          <div className="topic-list">
-            {output.technicalTopics.map((topic) => <span className="topic-chip" key={topic}>#{topic}</span>)}
-          </div>
-        ) : (
-          <div className="inline-empty">Chưa trích xuất được chủ đề chính từ bản ghi.</div>
-        )}
-      </section>
-
-      <section className="summary-columns">
-        <div className="summary-note good">
-          <span>
-            <CheckCircle2 size={16} />
-          </span>
-          <div>
-            <strong>Điều đã thống nhất</strong>
-            <p>{agreedDecision?.statement ?? "Chưa có quyết định nào được chốt."}</p>
-            {agreedDecision?.sourceIds?.[0] && (
-              <button
-                type="button"
-                className="listen-button"
-                onClick={() => onSeekTo(agreedDecision.sourceIds[0])}
-              >
-                <Play size={11} /> Nghe đoạn liên quan
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="summary-note caution">
-          <span>
-            <AlertTriangle size={16} />
-          </span>
-          <div>
-            <strong>Điều còn bỏ ngỏ</strong>
-            <p>{unresolvedIssue?.statement ?? "Không có vấn đề tồn đọng."}</p>
-            {unresolvedIssue?.sourceIds?.[0] && (
-              <button
-                type="button"
-                className="listen-button"
-                onClick={() => onSeekTo(unresolvedIssue.sourceIds[0])}
-              >
-                <Play size={11} /> Nghe đoạn liên quan
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
     </section>
   );
 }
