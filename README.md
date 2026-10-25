@@ -1,10 +1,10 @@
 # AI Meeting Assistant
 
-**Mới tìm hiểu dự án?** Đọc [bản giới thiệu ngắn, dễ hiểu](docs/README.md). Nếu muốn tự chạy nhận dạng lời nói trên Windows, làm theo [tutorial từng bước cho người mới](docs/tutorial-chay-asr-cho-nguoi-moi.md); phần dưới dành cho người chạy hoặc phát triển toàn bộ hệ thống.
+**Mới tìm hiểu dự án?** Đọc [bản giới thiệu ngắn, dễ hiểu](docs/README.md) và [hướng dẫn phát triển](docs/00-getting-started.md); phần dưới hướng dẫn chạy toàn bộ hệ thống trên Windows.
 
 > Baseline kỹ thuật và MVP chạy local cho trợ lý họp tiếng Việt dựa trên bằng chứng.
 
-**Trạng thái dự án:** backend MVP end-to-end đang phát triển. Web/API, PostgreSQL, Redis, Celery và LocalStack S3 chạy được bằng Compose. Chế độ chỉ ASR dùng `ENABLE_LLM_FEATURES=false`; nếu bật các tính năng tóm tắt/hỏi đáp thì cần cấu hình LLM hợp lệ (Ollama local, Gemini có key hoặc heuristic). Model và chất lượng production vẫn cần đánh giá riêng.
+**Trạng thái dự án:** backend MVP end-to-end đang phát triển. Web/API, PostgreSQL, Redis, Celery và LocalStack S3 chạy được bằng Compose. Tóm tắt, việc cần làm, quyết định, hỏi đáp và xuất biên bản luôn được bật. Cần cấu hình LLM hợp lệ cho API và worker (Ollama local hoặc Gemini có key); heuristic là chế độ quy tắc dành cho phát triển offline. Model và chất lượng production vẫn cần đánh giá riêng.
 
 Đây là monorepo baseline theo định hướng production cho trợ lý họp kỹ thuật tiếng Việt, hỗ trợ thu âm realtime, audit sau cuộc họp ở chế độ offline, biên bản dựa trên bằng chứng và quy trình human-in-the-loop.
 
@@ -50,9 +50,13 @@ docs/                  tài liệu product, kiến trúc, API, data, vận hành
 
 ## Khởi động toàn bộ dự án trên Windows (môi trường phát triển)
 
-Quy trình này chạy web, API, worker, PostgreSQL, Redis và S3 giả lập bằng Docker Compose; **khi bật LLM, Ollama chạy trên máy Windows**, còn Faster-Whisper chạy trong worker. Dùng dữ liệu thử trên máy tin cậy. Đây chưa phải cấu hình triển khai cho doanh nghiệp; xem [hướng dẫn tự host theo từng doanh nghiệp](docs/07-operations/self-hosted-deployment.md) trước khi dùng dữ liệu thật.
+Quy trình này chạy web, API, worker, PostgreSQL, Redis và S3 giả lập bằng Docker Compose; **Ollama chạy trên máy Windows**, còn Faster-Whisper chạy trong worker. Dùng dữ liệu thử trên máy tin cậy. Đây chưa phải cấu hình triển khai cho doanh nghiệp; xem [hướng dẫn tự host theo từng doanh nghiệp](docs/07-operations/self-hosted-deployment.md) trước khi dùng dữ liệu thật.
 
-**Chỉ cần ASR?** [Tutorial cho người mới](docs/tutorial-chay-asr-cho-nguoi-moi.md) dùng `ENABLE_LLM_FEATURES=false`, không yêu cầu cài Ollama, và hướng dẫn chọn giữa `small`, `large-v3-turbo`, PhoWhisper-large.
+Sau ASR và diarization, pipeline luôn chạy trích xuất LLM và lập chỉ mục hỏi đáp. Cờ cũ `ENABLE_LLM_FEATURES` không còn được sử dụng. Với cuộc họp cũ đang ở `TRANSCRIPT_READY`, mở tab **AI tóm tắt** và chọn **Tạo tóm tắt** để tiếp tục bằng transcript đã lưu.
+
+Hỏi đáp và worker dùng cùng profile do `AI_MODE` chọn. Xem [hướng dẫn cấu hình local/API](docs/07-operations/ai-mode-configuration.md). API tìm các đoạn transcript liên quan, yêu cầu LLM trả lời kèm nguồn dẫn, rồi đối chiếu source ID và trích dẫn nguyên văn. Khi không có bằng chứng phù hợp, API thông báo chưa tìm thấy thông tin; khi model lỗi, API trả lỗi rõ ràng. Endpoint SSE gửi câu trả lời sau khi đã kiểm tra nguồn dẫn.
+
+Để áp dụng thay đổi này cho stack Docker đã chạy trước đó, dựng lại mã API, worker và web bằng `docker compose up -d --build api worker web`.
 
 ### 1. Chuẩn bị máy và clone repo
 
@@ -80,17 +84,18 @@ notepad .env
 Trong `.env`, thay `JWT_SECRET` và `POSTGRES_PASSWORD` trước khi đưa stack lên máy khác. Mật khẩu PostgreSQL phải dùng ký tự an toàn trong URL (chẳng hạn chuỗi hex); với volume đã khởi tạo, sửa `.env` không tự đổi mật khẩu trong database. Khi đổi tên miền, cập nhật `WEB_ORIGINS`, `NEXT_PUBLIC_API_BASE_URL` và `S3_PUBLIC_ENDPOINT`; build lại `web` vì URL API được đóng vào frontend lúc build. Nếu dùng object storage khác LocalStack, cấu hình các biến `S3_*` trong file mẫu. File mẫu đã chọn Ollama local với `qwen3:4b-instruct`:
 
 ```dotenv
-ASR_MODEL=large-v3-turbo
+AI_MODE=local
+ASR_LOCAL_MODEL=large-v3-turbo
 # Hoặc thử PhoWhisper-large cho tiếng Việt:
-# ASR_MODEL=kiendt/PhoWhisper-large-ct2
-LLM_PROVIDER=openai_compatible
-LLM_BASE_URL=http://host.docker.internal:11434/v1
-LLM_API_KEY=ollama
-MEETING_LLM_MODEL=qwen3:4b-instruct
+# ASR_LOCAL_MODEL=kiendt/PhoWhisper-large-ct2
+LLM_LOCAL_PROVIDER=ollama
+LLM_LOCAL_BASE_URL=http://host.docker.internal:11434/v1
+LLM_LOCAL_API_KEY=ollama
+LLM_LOCAL_MODEL=qwen3:4b-instruct
 LLM_REQUEST_TIMEOUT_SECONDS=300
 ```
 
-`host.docker.internal` cho phép worker container gọi Ollama trên host. `LLM_API_KEY=ollama` chỉ là chuỗi giả để đáp ứng adapter hiện tại, không phải khóa cloud. Cả Compose và worker chạy trực tiếp đều đọc một biến `MEETING_LLM_MODEL`. `LLM_REQUEST_TIMEOUT_SECONDS` là thời gian tối đa chờ một lần gọi LLM; tăng giá trị này nếu model local xử lý transcript dài quá chậm. Đừng commit `.env` hoặc khóa thật.
+`host.docker.internal` cho phép worker container gọi Ollama trên host. `LLM_LOCAL_API_KEY=ollama` chỉ là chuỗi giả để đáp ứng adapter hiện tại, không phải khóa cloud. Cả Compose và worker chạy trực tiếp đều đọc một biến `LLM_LOCAL_MODEL`. `LLM_REQUEST_TIMEOUT_SECONDS` là thời gian tối đa chờ một lần gọi LLM; tăng giá trị này nếu model local xử lý transcript dài quá chậm. Đừng commit `.env` hoặc khóa thật.
 
 ### 3. Tải model vào máy chạy dự án
 

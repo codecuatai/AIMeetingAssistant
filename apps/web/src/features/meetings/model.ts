@@ -1,6 +1,6 @@
 /** Định nghĩa các kiểu dữ liệu cuộc họp phía giao diện. */
 import type { MeetingOutput, MeetingStatus, OperationalMode } from "@ai-meeting/contracts";
-import type { ApiPipelineStage } from "../../lib/api-client";
+import type { ApiAiCapabilities, ApiPipelineStage } from "../../lib/api-client";
 
 /** Định nghĩa dữ liệu transcript utterance truyền giữa các thành phần. */
 export interface TranscriptUtterance {
@@ -23,6 +23,7 @@ export interface MeetingFixture {
   status: MeetingStatus;
   pipelineRevision: number;
   pipelineStages?: ApiPipelineStage[];
+  aiCapabilities?: ApiAiCapabilities;
   transcript: TranscriptUtterance[];
   output: MeetingOutput;
   mediaKind?: "AUDIO" | "VIDEO";

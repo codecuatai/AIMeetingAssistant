@@ -7,6 +7,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+COPY packages/ai-runtime /app/packages/ai-runtime
+RUN pip install /app/packages/ai-runtime
+
 COPY services/api/pyproject.toml /app/services/api/pyproject.toml
 COPY services/api/src /app/services/api/src
 

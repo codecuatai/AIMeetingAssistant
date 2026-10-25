@@ -10,13 +10,14 @@ interface SummaryViewProps {
   onSeekTo: (sourceId: string) => void;
   failed?: boolean;
   processing?: boolean;
+  readyToGenerate?: boolean;
   onRetry: () => void;
   retrying?: boolean;
   retryError?: string | null;
 }
 
 /** Trình bày biên bản và bằng chứng để người dùng rà soát. */
-export function SummaryView({ output, onSeekTo, failed, processing, onRetry, retrying, retryError }: SummaryViewProps) {
+export function SummaryView({ output, onSeekTo, failed, processing, readyToGenerate, onRetry, retrying, retryError }: SummaryViewProps) {
   const agreedDecision = output.finalDecisions[0];
   const unresolvedIssue = output.unresolvedIssues[0];
 
@@ -45,6 +46,22 @@ export function SummaryView({ output, onSeekTo, failed, processing, onRetry, ret
         <h2>Đang tạo tóm tắt</h2>
         <p>AI đang phân tích bản ghi để tạo tóm tắt, việc cần làm và quyết định.</p>
         <div className="summary-processing-indicator"><Loader2 size={16} className="animate-spin" /> Đang xử lý bản ghi</div>
+      </div></div>
+    </section>;
+  }
+
+  // Hỗ trợ các cuộc họp cũ đã dừng sau ASR khi tính năng LLM còn bị tắt.
+  if (readyToGenerate) {
+    return <section className="tab-view" role="status">
+      <div className="content-heading"><div>
+        <span className="eyebrow">Phân tích AI</span>
+        <h2>Bản ghi đã sẵn sàng để tạo biên bản</h2>
+        <p>Dùng bản ghi hiện có để tạo tóm tắt, việc cần làm, quyết định và chỉ mục hỏi đáp.</p>
+        <button className="button button-primary" type="button" onClick={onRetry} disabled={retrying}>
+          {retrying ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+          {retrying ? "Đang gửi yêu cầu..." : "Tạo tóm tắt"}
+        </button>
+        {retryError && <p className="summary-retry-error" role="alert">{retryError}</p>}
       </div></div>
     </section>;
   }

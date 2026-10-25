@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from pipelines.intelligence.aliasing import serialize_transcript_for_llm
 from providers.llm.factory import build_llm_provider
+from providers.llm.config import LlmSettings
 
 
 EXTRACTION_PROMPT = """Analyze this Daily Scrum transcript and return one JSON object with exactly these top-level keys:
@@ -29,10 +30,17 @@ Example shape:
 
 class LlmExtractor:
     """Định nghĩa mô hình ngôn ngữ extractor cho thành phần này."""
+    def __init__(self, settings: LlmSettings | None = None) -> None:
+        if settings is None:
+            from core.config import settings as runtime_settings
+
+            settings = LlmSettings.from_runtime(runtime_settings)
+        self.settings = settings
+
     def extract(self, transcript: list[tuple[str, str, float, float]], *, schema_version: str) -> Mapping[str, object]:
         """Tạo kết quả extract từ dữ liệu đầu vào của mô hình ngôn ngữ extractor."""
         serialized = serialize_transcript_for_llm(transcript)
-        return build_llm_provider().generate(
+        return build_llm_provider(self.settings).generate(
             EXTRACTION_PROMPT,
             schema_name=f"meeting-output/{schema_version}",
             context=serialized.splitlines(),

@@ -9,7 +9,7 @@ from .ports import StructuredLlmProvider
 def build_llm_provider(settings: LlmSettings | None = None) -> StructuredLlmProvider:
     """Tạo mô hình ngôn ngữ nhà cung cấp từ dữ liệu đầu vào."""
     config = settings or LlmSettings()
-    if config.provider in {"openai_compatible", "gemini"}:
+    if config.provider in {"ollama", "openai_compatible", "gemini"}:
         base_url = config.base_url
         api_key = config.api_key
         if config.provider == "gemini":
@@ -19,5 +19,8 @@ def build_llm_provider(settings: LlmSettings | None = None) -> StructuredLlmProv
             api_key=api_key,
             model=config.model,
             request_timeout_seconds=config.request_timeout_seconds,
+            temperature=None if config.provider == "gemini" else 0,
         )
-    return HeuristicStructuredLlm()
+    if config.provider == "heuristic":
+        return HeuristicStructuredLlm()
+    raise ValueError(f"Unsupported LLM provider: {config.provider}")

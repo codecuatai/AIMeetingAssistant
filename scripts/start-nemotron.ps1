@@ -8,10 +8,10 @@ $envFile = Join-Path $root '.env'
 if (-not (Test-Path -LiteralPath $exe)) { throw 'NeMo-Speech.cpp is not installed. See docs/tutorial-chay-asr-cho-nguoi-moi.md.' }
 if (-not (Test-Path -LiteralPath $model)) { throw "Missing model: $model" }
 if (-not (Test-Path -LiteralPath $envFile)) { throw 'Missing .env file' }
-$keyLine = Get-Content -LiteralPath $envFile | Where-Object { $_ -match '^NEMOTRON_API_KEY=' } | Select-Object -First 1
-if (-not $keyLine) { throw 'Set NEMOTRON_API_KEY in .env first' }
-$env:NEMO_SPEECH_HTTP_API_KEY = $keyLine.Substring('NEMOTRON_API_KEY='.Length).Trim()
-if (-not $env:NEMO_SPEECH_HTTP_API_KEY) { throw 'NEMOTRON_API_KEY must not be empty' }
+$keyLine = Get-Content -LiteralPath $envFile | Where-Object { $_ -match '^DIARIZATION_LOCAL_API_KEY=' } | Select-Object -First 1
+if (-not $keyLine) { throw 'Set DIARIZATION_LOCAL_API_KEY in .env first' }
+$env:NEMO_SPEECH_HTTP_API_KEY = $keyLine.Substring('DIARIZATION_LOCAL_API_KEY='.Length).Trim().Trim('"').Trim("'")
+if (-not $env:NEMO_SPEECH_HTTP_API_KEY) { throw 'DIARIZATION_LOCAL_API_KEY must not be empty' }
 
 $ready = $null
 try { $ready = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/ready" -TimeoutSec 2 } catch {}

@@ -7,7 +7,6 @@ from infrastructure.storage import ObjectStore
 
 from .openai_compatible import OpenAICompatibleAsrProvider
 from .sidecar import SidecarAsrProvider
-from .faster_whisper import FasterWhisperAsrProvider
 
 
 def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
@@ -18,7 +17,6 @@ def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
         model = settings.asr_model
         if settings.asr_provider == "groq":
             base_url = base_url or "https://api.groq.com/openai/v1"
-            api_key = settings.groq_api_key or api_key
             model = model or "whisper-large-v3-turbo"
         return OpenAICompatibleAsrProvider(
             base_url=base_url,
@@ -29,6 +27,8 @@ def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
             store=store,
         )
     if settings.asr_provider in {"faster_whisper", "local_faster_whisper", "whisper_local"}:
+        from .faster_whisper import FasterWhisperAsrProvider
+
         return FasterWhisperAsrProvider(
             model=settings.asr_model,
             model_dir=settings.asr_model_dir,
@@ -40,4 +40,4 @@ def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
         )
     if settings.asr_provider == "sidecar":
         return SidecarAsrProvider(store)
-    raise ValueError(f"Unsupported ASR_PROVIDER: {settings.asr_provider}")
+    raise ValueError(f"Unsupported ASR provider in AI_MODE profile: {settings.asr_provider}")

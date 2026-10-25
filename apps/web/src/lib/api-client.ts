@@ -12,6 +12,12 @@ export class ApiError extends Error {
   }
 }
 
+/** Backend công bố khả năng thực tế; không chứa credential hoặc endpoint riêng. */
+export interface ApiAiCapabilities {
+  aiMode: "local" | "api_key";
+  diarization: { canRetry: boolean; supportsSpeakerBounds: boolean };
+}
+
 /** Định nghĩa dữ liệu api meeting truyền giữa các thành phần. */
 export interface ApiMeeting {
   meetingId: string;
@@ -156,6 +162,7 @@ export function createApiClient(baseUrl: string) {
 
   return {
     request,
+    getAiCapabilities: () => request<ApiAiCapabilities>("/v1/system/ai-capabilities"),
     listMeetings: () => request<{ items: ApiMeeting[] }>("/v1/meetings"),
     getMeeting: (meetingId: string) => request<ApiMeeting>(`/v1/meetings/${meetingId}`),
     listPipelineStages: (meetingId: string) => request<ApiPipelineStage[]>(`/v1/meetings/${meetingId}/pipeline/stages`),

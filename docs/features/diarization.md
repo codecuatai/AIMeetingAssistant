@@ -47,9 +47,9 @@ Không nên lấy từng câu ASR ngắn làm một mẫu giọng độc lập. 
 
 Diarization trả về các lượt nói theo thời gian; ASR trả về đoạn văn bản kèm timestamp từng từ khi provider hỗ trợ. Pipeline hiện căn chỉnh từng từ với lượt pyannote, tách đoạn ASR khi nhãn speaker đổi và giữ `SPEAKER_UNKNOWN` ở chỗ thiếu bằng chứng. Với provider không có timestamp từng từ, cả đoạn được xét theo thời gian chồng lấp.
 
-API `POST /api/v1/meetings/{meetingId}/diarization/retry` nhận `minSpeakers` và `maxSpeakers` (1–12, min không vượt max). Nó chạy lại pyannote trên audio chuẩn hóa và checkpoint ASR đã lưu, không gọi ASR lần nữa. Giao diện tab bản ghi có hai ô chọn khoảng và nút **Chạy lại**. Để trống `DIARIZATION_NUM_SPEAKERS`, `DIARIZATION_MIN_SPEAKERS`, `DIARIZATION_MAX_SPEAKERS` thì lượt xử lý ban đầu vẫn tự ước lượng. Khoảng 3–6 chỉ nên chọn khi có cơ sở cho rằng video có ít nhất ba giọng; giới hạn này có thể tách nhầm một giọng thành nhiều cụm.
+API `POST /api/v1/meetings/{meetingId}/diarization/retry` nhận `minSpeakers` và `maxSpeakers` (1–12, min không vượt max). Nó chạy lại pyannote trên audio chuẩn hóa và checkpoint ASR đã lưu, không gọi ASR lần nữa. Giao diện tab bản ghi có hai ô chọn khoảng và nút **Chạy lại**. Để trống `DIARIZATION_LOCAL_NUM_SPEAKERS`, `DIARIZATION_LOCAL_MIN_SPEAKERS`, `DIARIZATION_LOCAL_MAX_SPEAKERS` thì lượt xử lý ban đầu vẫn tự ước lượng. Khoảng 3–6 chỉ nên chọn khi có cơ sở cho rằng video có ít nhất ba giọng; giới hạn này có thể tách nhầm một giọng thành nhiều cụm.
 
-`ENABLE_LLM_FEATURES=false` cho phép pipeline dừng ở trạng thái `TRANSCRIPT_READY` sau ASR và diarization. Bốn tab AI tóm tắt, việc cần làm, quyết định, hỏi đáp vẫn hiện nhưng báo tạm tắt; API từ chối các yêu cầu LLM tương ứng. Đặt lại `true` và dựng lại web để bật lại.
+Sau ASR và diarization, pipeline luôn chạy tạo biên bản bằng LLM và lập chỉ mục hỏi đáp. Các tab tóm tắt, việc cần làm, quyết định và hỏi đáp luôn khả dụng; cờ cũ `ENABLE_LLM_FEATURES` không còn được sử dụng. Với cuộc họp cũ ở trạng thái `TRANSCRIPT_READY`, mở tab **AI tóm tắt** và chọn **Tạo tóm tắt** để tiếp tục từ checkpoint đã lưu.
 
 Lộ trình căn chỉnh:
 
@@ -100,7 +100,7 @@ Provider pyannote, cấu hình worker và phép gán nhãn speaker theo lượt 
 3. Cập nhật `services/worker/src/providers/diarization/factory.py` để đọc `settings.diarization_provider`; hỗ trợ `energy` và `pyannote`, đồng thời báo lỗi rõ nếu chọn provider không hợp lệ.
 4. Mở rộng `WorkerSettings` trong `services/worker/src/core/config.py` cho số speaker (tùy chọn), min/max speakers, device, checkpoint và thư mục cache. Giá trị trống phải có nghĩa là tự ước lượng, không ép số lượng.
 5. Thêm dependency tương thích trong `services/worker/pyproject.toml`; cập nhật `infra/docker/worker.Dockerfile` nếu cần thư viện hệ thống hoặc bước cài đặt riêng.
-6. Cập nhật `.env.example` và `docker-compose.yml`. Thêm biến cấu hình vào worker, mount cache model nếu cần; đưa `HF_TOKEN` qua secret/environment cục bộ, không ghi giá trị thật vào repository.
+6. Cập nhật `.env.example` và `docker-compose.yml`. Thêm biến cấu hình vào worker, mount cache model nếu cần; đưa `DIARIZATION_LOCAL_HF_TOKEN` qua secret/environment cục bộ, không ghi giá trị thật vào repository.
 7. Chỉ nạp model một lần theo vòng đời worker (lazy singleton), không khởi tạo lại model cho mỗi task.
 
 **Hoàn thành khi:** cấu hình `energy` vẫn giữ hành vi hiện tại, chọn `pyannote` gọi đúng adapter, model không tải lại mỗi cuộc họp và log không tiết lộ token.
@@ -126,7 +126,7 @@ Provider pyannote, cấu hình worker và phép gán nhãn speaker theo lượt 
 
 **Việc cần làm:**
 
-1. MVP có thể dùng cấu hình worker (`DIARIZATION_NUM_SPEAKERS=2`) cho bộ dữ liệu thử nghiệm có cùng giả định.
+1. MVP có thể dùng cấu hình worker (`DIARIZATION_LOCAL_NUM_SPEAKERS=2`) cho bộ dữ liệu thử nghiệm có cùng giả định.
 2. Trước khi dùng rộng, chuyển số speaker thành tùy chọn theo meeting/job, truyền từ API/task đến `diarize(...)`; bỏ qua tùy chọn thì model tự ước lượng.
 3. Xác nhận API lưu và trả `speakerLabel`, giao diện nhóm/render lượt nói theo nhãn hiện có; chỉ sửa UI nếu response thực tế chưa hiển thị nhãn hoặc cần đánh dấu speaker chưa xác định.
 4. Không dùng `SPEAKER_00` làm cùng một người giữa các meeting. Việc đặt tên thật hoặc speaker enrollment là tính năng riêng.
@@ -144,7 +144,7 @@ Provider pyannote, cấu hình worker và phép gán nhãn speaker theo lượt 
 3. So sánh energy với pyannote trên cùng file, cùng quy tắc và cùng phần cứng; không so số liệu từ các tập khác nhau.
 4. Đo real-time factor (thời gian xử lý / thời lượng audio), RAM/VRAM và thời gian khởi động model trên cấu hình CPU mặc định và GPU nếu có.
 5. Đặt ngưỡng nghiệm thu sau khi có baseline; nếu chất lượng không đạt, giữ provider `energy` làm lựa chọn fallback rõ ràng và chưa bật pyannote mặc định.
-6. Khi chấp nhận, đặt `DIARIZATION_PROVIDER=pyannote` cho môi trường thử nghiệm, recreate worker, chạy lại một meeting mẫu và kiểm tra nhãn trong DB/API/UI.
+6. Khi chấp nhận, đặt `DIARIZATION_LOCAL_PROVIDER=pyannote` cho môi trường thử nghiệm, recreate worker, chạy lại một meeting mẫu và kiểm tra nhãn trong DB/API/UI.
 7. Các meeting đã xử lý cần được chạy lại pipeline/revision mới để thay nhãn cũ; chỉ đổi env không tự cập nhật transcript đã lưu.
 
 **Hoàn thành khi:** có báo cáo DER và tài nguyên, chọn được cấu hình mặc định có lý do, luồng chạy lại meeting hoạt động và cách quay về `energy` đã được ghi rõ.

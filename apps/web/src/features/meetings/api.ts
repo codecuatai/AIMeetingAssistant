@@ -71,17 +71,18 @@ export function toMeetingFixture(
 /** Tải song song các phần dữ liệu cần cho trang chi tiết cuộc họp. */
 export async function loadMeeting(meetingId: string): Promise<MeetingFixture> {
   const meeting = await api.getMeeting(meetingId);
-  const [transcriptResponse, assets, pipelineStages] = await Promise.all([
+  const [transcriptResponse, assets, pipelineStages, aiCapabilities] = await Promise.all([
     api.getTranscript(meetingId).catch(() => ({ meetingId, utterances: [] })),
     api.listAssets(meetingId).catch(() => []),
     api.listPipelineStages(meetingId).catch(() => []),
+    api.getAiCapabilities().catch(() => undefined),
   ]);
   // Extraction and RAG are independent after transcript completion. Expose
   // summary data as soon as extraction persists it, even while RAG indexes.
-  const summary = process.env.NEXT_PUBLIC_ENABLE_LLM_FEATURES !== "false" && (["EXTRACTING_LLM", "VERIFIED_READY", "EXPORTED"].includes(meeting.status) ||
+  const summary = (["EXTRACTING_LLM", "VERIFIED_READY", "EXPORTED"].includes(meeting.status) ||
     pipelineStages.some((stage) => stage.stage === "INTELLIGENCE" && stage.status === "COMPLETED")
   )
     ? await api.getSummary(meetingId).catch(() => undefined)
     : undefined;
-  return toMeetingFixture(meeting, transcriptResponse.utterances, summary, assets, pipelineStages);
+  return { ...toMeetingFixture(meeting, transcriptResponse.utterances, summary, assets, pipelineStages), aiCapabilities };
 }

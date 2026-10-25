@@ -14,6 +14,7 @@ interface TranscriptViewProps {
   progress: "complete" | "processing" | "failed" | "pending" | "blocked";
   pipelineStages?: ApiPipelineStage[];
   onRetryDiarization?: (minSpeakers?: number, maxSpeakers?: number) => Promise<void>;
+  diarizationCapabilities?: { canRetry: boolean; supportsSpeakerBounds: boolean };
   retryingSpeakers?: boolean;
   speakerRetryError?: string | null;
 }
@@ -58,13 +59,13 @@ function formatTime(seconds: number): string {
 }
 
 /** Hiển thị các phát ngôn, lọc theo speaker và tìm kiếm văn bản. */
-function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages, onRetryDiarization, retryingSpeakers, speakerRetryError }: TranscriptViewProps) {
+function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages, diarizationCapabilities, onRetryDiarization, retryingSpeakers, speakerRetryError }: TranscriptViewProps) {
   const [search, setSearch] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("Tất cả");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [minSpeakers, setMinSpeakers] = useState(1);
   const [maxSpeakers, setMaxSpeakers] = useState(6);
-  const isNemotron = process.env.NEXT_PUBLIC_DIARIZATION_PROVIDER === "nemotron";
+  const supportsSpeakerBounds = diarizationCapabilities?.supportsSpeakerBounds ?? false;
   const speakers = useMemo(() => {
     return ["Tất cả", ...Array.from(new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])))];
   }, [transcript]);
@@ -117,12 +118,12 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
         <div data-status={stepStatus("SPEAKER_DIARIZATION")}><strong>Xác định người nói</strong><span>Gắn nhãn người nói cho từng đoạn thoại.</span><em>{stepStatus("SPEAKER_DIARIZATION")}</em></div>
       </div>
 
-      {onRetryDiarization && transcript.length > 0 && (
+      {diarizationCapabilities?.canRetry && onRetryDiarization && transcript.length > 0 && (
         <div className="diarization-retry" role="group" aria-label="Nhận diện lại người nói">
-          <div><strong>Nhận diện lại người nói</strong><span>{isNemotron ? "Nemotron tự ước lượng số người từ audio đã lưu; không chạy lại ASR." : "Chọn khoảng số người dự kiến. Chỉ chạy lại pyannote từ audio và kết quả ASR đã lưu."}</span></div>
-          {!isNemotron && <label>Từ <input type="number" min={1} max={12} value={minSpeakers} onChange={(event) => setMinSpeakers(Number(event.target.value))} aria-label="Số người tối thiểu" /></label>}
-          {!isNemotron && <label>Đến <input type="number" min={1} max={12} value={maxSpeakers} onChange={(event) => setMaxSpeakers(Number(event.target.value))} aria-label="Số người tối đa" /></label>}
-          <button className="button button-ghost" type="button" disabled={Boolean(retryingSpeakers) || (!isNemotron && (minSpeakers < 1 || maxSpeakers > 12 || minSpeakers > maxSpeakers))} onClick={() => void (isNemotron ? onRetryDiarization() : onRetryDiarization(minSpeakers, maxSpeakers))}>{retryingSpeakers ? "Đang xử lý..." : "Chạy lại"}</button>
+          <div><strong>Nhận diện lại người nói</strong><span>{supportsSpeakerBounds ? "Chọn khoảng số người dự kiến. Dùng audio và kết quả ASR đã lưu để phân tách lại người nói." : "Tự ước lượng số người từ audio đã lưu; không chạy lại ASR."}</span></div>
+          {supportsSpeakerBounds && <label>Từ <input type="number" min={1} max={12} value={minSpeakers} onChange={(event) => setMinSpeakers(Number(event.target.value))} aria-label="Số người tối thiểu" /></label>}
+          {supportsSpeakerBounds && <label>Đến <input type="number" min={1} max={12} value={maxSpeakers} onChange={(event) => setMaxSpeakers(Number(event.target.value))} aria-label="Số người tối đa" /></label>}
+          <button className="button button-ghost" type="button" disabled={Boolean(retryingSpeakers) || (supportsSpeakerBounds && (minSpeakers < 1 || maxSpeakers > 12 || minSpeakers > maxSpeakers))} onClick={() => void (supportsSpeakerBounds ? onRetryDiarization(minSpeakers, maxSpeakers) : onRetryDiarization())}>{retryingSpeakers ? "Đang xử lý..." : "Chạy lại"}</button>
           {speakerRetryError && <span role="alert">{speakerRetryError}</span>}
         </div>
       )}
@@ -231,6 +232,7 @@ function transcriptViewPropsAreStable(previous: TranscriptViewProps, next: Trans
     previous.onSeekTo === next.onSeekTo &&
     previous.progress === next.progress &&
     previous.pipelineStages === next.pipelineStages &&
+    previous.diarizationCapabilities === next.diarizationCapabilities &&
     previous.retryingSpeakers === next.retryingSpeakers &&
     previous.speakerRetryError === next.speakerRetryError &&
     previous.onRetryDiarization === next.onRetryDiarization;

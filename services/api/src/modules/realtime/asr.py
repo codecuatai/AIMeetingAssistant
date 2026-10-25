@@ -59,9 +59,10 @@ class RealtimeAsr:
             return RealtimeTranscript(text, segments, duration_seconds)
         if settings.asr_provider not in {"groq", "openai_compatible"}:
             raise RealtimeAsrError(f"unsupported realtime ASR provider: {settings.asr_provider}")
-        api_key = settings.groq_api_key or settings.asr_api_key
+        # Key luôn lấy từ profile đã chọn, không bị GROQ_API_KEY cũ ghi đè.
+        api_key = settings.asr_api_key
         if not api_key:
-            raise RealtimeAsrError("ASR_API_KEY or GROQ_API_KEY is required for realtime transcription")
+            raise RealtimeAsrError("ASR_API_KEY is required for realtime transcription")
 
         boundary = f"----meeting-realtime-{uuid.uuid4().hex}"
         fields = [
@@ -96,10 +97,9 @@ class RealtimeAsr:
             with request.urlopen(req, timeout=30) as response:
                 result = json.loads(response.read().decode("utf-8"))
         except error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace").strip()
-            raise RealtimeAsrError(f"ASR provider returned HTTP {exc.code}: {detail[:300]}") from exc
+            raise RealtimeAsrError(f"ASR provider returned HTTP {exc.code}; kiểm tra key, hạn mức và cấu hình") from exc
         except error.URLError as exc:
-            raise RealtimeAsrError(f"ASR provider request failed: {exc.reason}") from exc
+            raise RealtimeAsrError("Không thể kết nối ASR API") from exc
 
         segments: list[dict[str, object]] = []
         for index, row in enumerate(result.get("segments", []), start=1):

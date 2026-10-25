@@ -10,7 +10,6 @@ import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 /** Định nghĩa dữ liệu meeting header props truyền giữa các thành phần. */
 interface MeetingHeaderProps {
   fixture: MeetingFixture;
-  llmFeaturesEnabled: boolean;
   speakerCount: number;
   setActiveTab: (tab: MeetingTab) => void;
   onApprove: () => Promise<void>;
@@ -20,12 +19,12 @@ interface MeetingHeaderProps {
 }
 
 /** Hiển thị metadata và nút duyệt, xuất, xóa cuộc họp. */
-export function MeetingHeader({ fixture, llmFeaturesEnabled, speakerCount, setActiveTab, onApprove, onExport, onDelete, isSaving }: MeetingHeaderProps) {
+export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, onExport, onDelete, isSaving }: MeetingHeaderProps) {
   const [isApproved, setIsApproved] = useState(fixture.status === "EXPORTED");
   const [isBusy, setIsBusy] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const canReview = llmFeaturesEnabled && ["VERIFIED_READY", "EXPORTED"].includes(fixture.status);
+  const canReview = ["VERIFIED_READY", "EXPORTED"].includes(fixture.status);
   const isLiveMeeting = fixture.operationalMode === "REALTIME_STREAMING";
 
   useEffect(() => {
@@ -94,7 +93,7 @@ export function MeetingHeader({ fixture, llmFeaturesEnabled, speakerCount, setAc
           </Link>
           <div className="title-line">
             <h1>{fixture.title}</h1>
-            {!llmFeaturesEnabled && fixture.status === "TRANSCRIPT_READY" ? (
+            {fixture.status === "TRANSCRIPT_READY" ? (
               <span className="badge badge-success"><CheckCircle2 size={13} /> Bản ghi đã sẵn sàng</span>
             ) : isApproved ? (
               <span className="badge badge-success" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
@@ -181,17 +180,15 @@ export function MeetingHeader({ fixture, llmFeaturesEnabled, speakerCount, setAc
             <Sparkles size={18} />
           </span>
           <div>
-            <strong>{!llmFeaturesEnabled ? "Chế độ chỉ xử lý ASR" : isLiveMeeting && !canReview ? "Cuộc họp trực tiếp đã sẵn sàng" : "Bản ghi và nội dung cuộc họp đã sẵn sàng"}</strong>
+            <strong>{isLiveMeeting && !canReview ? "Cuộc họp trực tiếp đã sẵn sàng" : "Bản ghi và nội dung cuộc họp đã sẵn sàng"}</strong>
             <span>
-              {!llmFeaturesEnabled
-                ? "Bản ghi và nhận diện người nói đang hoạt động. Tóm tắt, việc cần làm, quyết định và hỏi đáp đang tạm tắt."
-                : isLiveMeeting && !canReview
+              {isLiveMeeting && !canReview
                 ? "Mở tab Ghi âm để thu âm cuộc họp. Transcript đầy đủ sẽ được tạo sau khi bạn dừng ghi."
                 : "Hãy xem lại những điều đã thống nhất và giao người phụ trách cho các việc còn thiếu."}
             </span>
           </div>
-          <button className="text-button" type="button" onClick={() => setActiveTab(!llmFeaturesEnabled ? "transcript" : isLiveMeeting && !canReview ? "recording" : "actions")}>
-            {!llmFeaturesEnabled ? "Xem bản ghi →" : isLiveMeeting && !canReview ? "Mở ghi âm →" : "Xem việc cần làm →"}
+          <button className="text-button" type="button" onClick={() => setActiveTab(isLiveMeeting && !canReview ? "recording" : "actions")}>
+            {isLiveMeeting && !canReview ? "Mở ghi âm →" : "Xem việc cần làm →"}
           </button>
         </div>
       )}

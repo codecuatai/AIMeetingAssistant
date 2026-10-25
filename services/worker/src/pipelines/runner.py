@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
+from ai_runtime import diarization_capabilities
 
 from agents.extractor.contract import build_meeting_output
 from agents.extractor.llm_agent import LlmExtractor
@@ -23,6 +24,7 @@ from pipelines.media_ingestion.validator import detect_media_format
 from pipelines.rag.indexing.service import RagIndexer
 from pipelines.speaker_diarization.alignment import split_transcript_at_speaker_turns
 from pipelines.speech_to_text.filters.filters import apply_filters
+from providers.llm.config import LlmSettings
 from providers.asr.factory import build_asr_provider
 from providers.diarization.factory import build_diarization_provider
 from providers.embeddings.factory import build_embedding_provider
@@ -51,7 +53,7 @@ class PipelineRunner:
         self.diarizer = build_diarization_provider(settings, self.objects)
         self.translator = build_translation_provider(settings)
         self.embedder = build_embedding_provider(settings)
-        self.extractor = LlmExtractor()
+        self.extractor = LlmExtractor(LlmSettings.from_runtime(settings))
         self.verifier = GroundingVerifier(settings.quote_threshold)
         self.normalizer = FfmpegNormalizer(max_bytes=settings.media_max_bytes)
 
@@ -66,9 +68,7 @@ class PipelineRunner:
         revision = int(revision or meeting["revision"] or 1)
         media = self.run_media(meeting_id, revision)
         speech = self.run_speech(meeting_id, revision, normalized=media["normalized"])
-        if not self.settings.enable_llm_features:
-            self.meetings.update_status(meeting_id, "TRANSCRIPT_READY", revision)
-            return {"meetingId": meeting_id, "revision": revision, "status": "TRANSCRIPT_READY", "transcriptCount": len(speech["aligned"]["segments"])}
+        # Luôn tạo biên bản và chỉ mục hỏi đáp sau khi có transcript.
         intelligence = self.run_intelligence(meeting_id, revision)
         rag = self.run_rag(meeting_id, revision)
         export = None
@@ -143,14 +143,13 @@ class PipelineRunner:
 
     def rerun_diarization(self, meeting_id: str, revision: int, *, min_speakers: int | None, max_speakers: int | None) -> dict[str, Any]:
         """Recluster speakers from saved ASR words without invoking ASR or LLM again."""
-        from providers.diarization.pyannote import PyannoteDiarizationProvider
-        from providers.diarization.nemotron import NemotronDiarizationProvider
-
-        if isinstance(self.diarizer, PyannoteDiarizationProvider):
-            if min_speakers is not None and max_speakers is not None and max_speakers < min_speakers:
-                raise ValueError("invalid speaker range")
-        elif not isinstance(self.diarizer, NemotronDiarizationProvider) or min_speakers is not None or max_speakers is not None:
-            raise RuntimeError("Nemotron detects speakers automatically and does not accept speaker bounds")
+        capabilities = diarization_capabilities(self.settings.diarization_provider)
+        if not capabilities["canRetry"]:
+            raise RuntimeError("Provider không hỗ trợ chạy lại diarization")
+        if not capabilities["supportsSpeakerBounds"] and (min_speakers is not None or max_speakers is not None):
+            raise ValueError("Provider tự xác định số người, không hỗ trợ giới hạn speaker")
+        if min_speakers is not None and max_speakers is not None and min_speakers > max_speakers:
+            raise ValueError("invalid speaker range")
         self.initialize()
         normalized = self._normalized_output(meeting_id, revision)
         transcript = self.state.get(meeting_id, revision, "SPEECH_TO_TEXT")
@@ -166,6 +165,7 @@ class PipelineRunner:
                 "segments": rows,
                 "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
                 "speakerRange": {"min": min_speakers, "max": max_speakers},
+                "_ai": self._ai_metadata("SPEAKER_DIARIZATION"),
             }
             self.meetings.replace_utterances(meeting_id, rows)
             self.state.complete(meeting_id, revision, "SPEAKER_DIARIZATION", output)
@@ -182,8 +182,6 @@ class PipelineRunner:
 
     def run_intelligence(self, meeting_id: str, revision: int = 1) -> dict[str, Any]:
         """Trích xuất, xác minh và lưu biên bản có bằng chứng."""
-        if not self.settings.enable_llm_features:
-            raise RuntimeError("LLM features are temporarily disabled")
         self.initialize()
         meeting = self.meetings.meeting(meeting_id)
         aligned_state = self.state.get(meeting_id, revision, "SPEAKER_DIARIZATION")
@@ -200,8 +198,6 @@ class PipelineRunner:
 
     def run_rag(self, meeting_id: str, revision: int = 1) -> dict[str, Any]:
         """Tạo chỉ mục tra cứu từ transcript đã căn chỉnh."""
-        if not self.settings.enable_llm_features:
-            raise RuntimeError("LLM features are temporarily disabled")
         self.initialize()
         aligned_state = self.state.get(meeting_id, revision, "SPEAKER_DIARIZATION")
         if aligned_state is None or aligned_state.status != "COMPLETED":
@@ -245,6 +241,16 @@ class PipelineRunner:
         self.meetings.save_asset(meeting_id, asset)
         return asset
 
+    def _ai_metadata(self, stage: str) -> dict[str, str]:
+        """Ghi nguồn xử lý vào checkpoint, không ghi key/endpoint hoặc đường dẫn model."""
+        component = {"SPEECH_TO_TEXT": "asr", "SPEAKER_DIARIZATION": "diarization", "INTELLIGENCE": "llm"}.get(stage)
+        if component is None:
+            return {}
+        model = getattr(self.settings, f"{component}_model")
+        # Model có thể là đường dẫn weights local; metadata chỉ ghi tên cuối đường dẫn.
+        model = model.replace("\\", "/").rsplit("/", 1)[-1]
+        return {"mode": self.settings.ai_mode, "provider": getattr(self.settings, f"{component}_provider"), "model": model}
+
     def _stage(
         self,
         meeting_id: str,
@@ -270,6 +276,9 @@ class PipelineRunner:
             if self.settings.stage_delay_seconds:
                 time.sleep(self.settings.stage_delay_seconds)
             output = operation()
+            metadata = self._ai_metadata(stage)
+            if metadata:
+                output["_ai"] = metadata
             self.state.complete(meeting_id, revision, stage, output)
             self.state.event(meeting_id, revision, "pipeline.stage.completed", {"stage": stage, **output})
             self.events.publish(meeting_id, "pipeline.stage.completed", {"stage": stage, **output})

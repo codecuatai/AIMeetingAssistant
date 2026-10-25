@@ -41,17 +41,23 @@ Các task được dispatch qua `meeting-processing`, `media-processing`,
 `speech-processing`, `llm-extraction`, `rag-indexing` và `exports`. API có thể
 đưa một meeting vào chain bằng `POST /api/v1/meetings/{meetingId}/pipeline`.
 
-`.env.example` đã cấu hình local mode: `ASR_PROVIDER=faster_whisper` với model
+Sau ASR và diarization, worker luôn chạy trích xuất LLM và lập chỉ mục hỏi đáp.
+Tóm tắt, quyết định, việc cần làm và xuất biên bản luôn khả dụng; cờ cũ
+`ENABLE_LLM_FEATURES` đã được bỏ. API hỏi đáp dùng cùng cấu hình LLM với worker.
+Nếu cuộc họp cũ dừng ở `TRANSCRIPT_READY`, chọn **Tạo tóm tắt** trong tab
+**AI tóm tắt** để tiếp tục từ các checkpoint đã lưu.
+
+`.env.example` đã cấu hình local mode: `ASR_LOCAL_PROVIDER=faster_whisper` với model
 `large-v3-turbo`, lượng tử hóa INT8 và thư mục weight `models/asr/`. Model được tải lười ở
 lần chạy ASR đầu tiên. Để thử PhoWhisper-large cho tiếng Việt, đặt
-`ASR_MODEL=kiendt/PhoWhisper-large-ct2`; đây là bản CTranslate2 của
+`ASR_LOCAL_MODEL=kiendt/PhoWhisper-large-ct2`; đây là bản CTranslate2 của
 `vinai/PhoWhisper-large`, tương thích Faster-Whisper. Mọi người chọn model bằng
-`ASR_MODEL` trong `.env` cá nhân; `.env` không commit và weights không nằm trong Git.
+`ASR_LOCAL_MODEL` trong `.env` cá nhân; `.env` không commit và weights không nằm trong Git.
 Sau khi đổi model, tải weights đó trước hoặc để worker tải ở lần nhận dạng đầu, rồi
 chạy `docker compose up -d --force-recreate api worker` để nhận cấu hình mới.
 Các key ASR cloud đã được bỏ khỏi `.env` vì pipeline hiện dùng model local.
-Khi dùng Gemini cho bước tóm tắt, điền `LLM_API_KEY`.
-`DIARIZATION_PROVIDER=energy`
+Muốn chuyển cả ASR, diarization và LLM sang API, điền đủ nhóm API rồi đặt `AI_MODE=api_key`. LLM API chọn Gemini `gemini-3.5-flash-lite`; ASR/diarization API đang để trống. Xem [hướng dẫn AI_MODE](../../docs/07-operations/ai-mode-configuration.md).
+`DIARIZATION_LOCAL_PROVIDER=energy`
 và `EMBEDDING_PROVIDER=hashing` là các bộ xử lý deterministic, không tải model AI
 local; có thể thay bằng provider cloud riêng khi cần speaker diarization hoặc
 semantic embeddings production.
@@ -59,22 +65,22 @@ semantic embeddings production.
 Để dùng Nemotron 3 Diarization thay pyannote, cài NeMo-Speech.cpp trên Windows,
 tải `nemotron-3-diarization`, đặt GGUF tại
 `models/diarization/nemotron-3/Nemotron-3-Diarization.q8_0.gguf`, rồi đặt
-`DIARIZATION_PROVIDER=nemotron`, `NEMOTRON_BASE_URL=http://host.docker.internal:8765`
-và `NEMOTRON_API_KEY` trong `.env`. Chạy `scripts/start-nemotron.ps1` trước worker.
+`DIARIZATION_LOCAL_PROVIDER=nemotron`, `DIARIZATION_LOCAL_BASE_URL=http://host.docker.internal:8765`
+và `DIARIZATION_LOCAL_API_KEY` trong `.env`. Chạy `scripts/start-nemotron.ps1` trước worker.
 Model tự nhận diện số người nói; không hỗ trợ ép khoảng số người. Xem
-[hướng dẫn đầy đủ](../../docs/tutorial-chay-asr-cho-nguoi-moi.md#7-phân-biệt-nhiều-người-nói-bằng-nemotron-3).
+[hướng dẫn đầy đủ](../../docs/07-operations/ai-mode-configuration.md).
 
 Nếu chọn pyannote, chấp nhận điều kiện truy cập tại
 [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1),
 tạo Hugging Face access token, rồi đặt trong `.env` cá nhân:
 
 ```dotenv
-DIARIZATION_PROVIDER=pyannote
-DIARIZATION_NUM_SPEAKERS=2
-HF_TOKEN=your-personal-token
+DIARIZATION_LOCAL_PROVIDER=pyannote
+DIARIZATION_LOCAL_NUM_SPEAKERS=2
+DIARIZATION_LOCAL_HF_TOKEN=your-personal-token
 ```
 
-Để trống `DIARIZATION_NUM_SPEAKERS` nếu không biết trước số người. Model được tải
+Để trống `DIARIZATION_LOCAL_NUM_SPEAKERS` nếu không biết trước số người. Model được tải
 vào `models/diarization/` khi worker xử lý lần đầu. Chạy
 `docker compose up -d --build --force-recreate worker` để worker nhận dependency
 và cấu hình mới. Các meeting đã xử lý phải chạy lại ở revision mới để cập nhật

@@ -12,6 +12,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+COPY packages/ai-runtime /app/packages/ai-runtime
+RUN pip install /app/packages/ai-runtime
+
 COPY services/worker/pyproject.toml /app/services/worker/pyproject.toml
 
 RUN pip install --upgrade pip \

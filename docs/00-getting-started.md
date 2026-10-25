@@ -34,10 +34,10 @@ Bản clone từ Git **không có model weights, không cài Ollama và không t
 | --- | --- | --- |
 | `docker compose up -d --build` lần đầu | Docker registry cho image nền/service; PyPI và npm registry cho dependency | Không phải bước trích xuất cuộc họp. |
 | Tải Faster-Whisper `large-v3-turbo` lần đầu | Hugging Face | Tải weights; audio không được gửi tới Hugging Face bởi adapter local. |
-| Tải PhoWhisper-large CTranslate2 lần đầu (nếu chọn trong `ASR_MODEL`) | Hugging Face | Tải weights; audio không được gửi tới Hugging Face bởi adapter local. |
+| Tải PhoWhisper-large CTranslate2 lần đầu (nếu chọn trong `ASR_LOCAL_MODEL`) | Hugging Face | Tải weights; audio không được gửi tới Hugging Face bởi adapter local. |
 | `ollama pull qwen3:4b-instruct` | Ollama model registry | Tải weights; lệnh này không gửi transcript. |
-| Worker trích xuất với `LLM_PROVIDER=gemini` | Gemini API | **Có gửi nội dung transcript dùng cho trích xuất.** |
-| Worker trích xuất với `LLM_PROVIDER=openai_compatible` và URL Ollama local | Ollama trên máy host | Xử lý trong máy; cấu hình phát triển hiện chưa áp dụng chính sách chặn mọi kết nối ra ngoài. |
+| Worker trích xuất với `AI_MODE=api_key` và Gemini | Gemini API | **Có gửi nội dung transcript dùng cho trích xuất.** |
+| Worker trích xuất với `LLM_LOCAL_PROVIDER=ollama` và URL Ollama local | Ollama trên máy host | Xử lý trong máy; cấu hình phát triển hiện chưa áp dụng chính sách chặn mọi kết nối ra ngoài. |
 
 Vì vậy, “model local” và “hoàn toàn offline” là hai mức khác nhau. Muốn vận hành không có kết nối ra ngoài cần chuẩn bị sẵn image, package, weights, kiểm soát egress và xác minh toàn bộ dependency trước khi chạy; hướng dẫn này chưa triển khai chế độ đó.
 
@@ -64,24 +64,25 @@ Lệnh trên giữ nguyên `.env` có sẵn. Trong `.env`, thay các dòng LLM b
 File mẫu còn có `JWT_SECRET`, `POSTGRES_PASSWORD`, URL web/API/S3 và thông tin LocalStack để chuẩn bị đổi theo môi trường triển khai. Khi chạy local có thể dùng giá trị mẫu; trước khi chuyển máy hoặc tên miền, thay chúng theo [hướng dẫn triển khai](07-operations/self-hosted-deployment.md). Đổi `POSTGRES_PASSWORD` sau khi volume đã khởi tạo cần đổi mật khẩu ngay trong PostgreSQL; đổi `NEXT_PUBLIC_API_BASE_URL` cần build lại web.
 
 ```dotenv
-ASR_MODEL=large-v3-turbo
-LLM_PROVIDER=openai_compatible
-LLM_BASE_URL=http://host.docker.internal:11434/v1
-LLM_API_KEY=ollama
-MEETING_LLM_MODEL=qwen3:4b-instruct
+AI_MODE=local
+ASR_LOCAL_MODEL=large-v3-turbo
+LLM_LOCAL_PROVIDER=ollama
+LLM_LOCAL_BASE_URL=http://host.docker.internal:11434/v1
+LLM_LOCAL_API_KEY=ollama
+LLM_LOCAL_MODEL=qwen3:4b-instruct
 ```
 
-`host.docker.internal` là địa chỉ từ container API/worker tới Ollama trên máy host. `LLM_API_KEY=ollama` là giá trị giả vì adapter hiện yêu cầu chuỗi không rỗng; nó không phải credential cloud. Compose và worker native đều đọc `MEETING_LLM_MODEL`. ASR dùng Faster-Whisper local nên `.env` không cần key Groq hay URL ASR cloud.
+`host.docker.internal` là địa chỉ từ container API/worker tới Ollama trên máy host. `LLM_LOCAL_API_KEY=ollama` là giá trị giả vì adapter hiện yêu cầu chuỗi không rỗng; nó không phải credential cloud. Compose và worker native đều đọc `LLM_LOCAL_MODEL`. ASR dùng Faster-Whisper local nên `.env` không cần key Groq hay URL ASR cloud.
 
-ASR mặc định là `ASR_PROVIDER=faster_whisper` và `ASR_MODEL=large-v3-turbo`. Muốn thử PhoWhisper-large, đổi dòng model trong `.env` thành:
+ASR mặc định là `ASR_LOCAL_PROVIDER=faster_whisper` và `ASR_LOCAL_MODEL=large-v3-turbo`. Muốn thử PhoWhisper-large, đổi dòng model trong `.env` thành:
 
 ```dotenv
-ASR_MODEL=kiendt/PhoWhisper-large-ct2
+ASR_LOCAL_MODEL=kiendt/PhoWhisper-large-ct2
 ```
 
-Đây là bản CTranslate2 cộng đồng chuyển đổi từ [`vinai/PhoWhisper-large`](https://huggingface.co/vinai/PhoWhisper-large), dùng trực tiếp được với Faster-Whisper. Giữ `ASR_COMPUTE_TYPE=int8` để chạy lượng tử hóa INT8. `.env` và model weights đều không commit lên Git; mỗi người clone repo tự chọn model và máy của họ tải/cache weights riêng dưới `models/asr/`.
+Đây là bản CTranslate2 cộng đồng chuyển đổi từ [`vinai/PhoWhisper-large`](https://huggingface.co/vinai/PhoWhisper-large), dùng trực tiếp được với Faster-Whisper. Giữ `ASR_LOCAL_COMPUTE_TYPE=int8` để chạy lượng tử hóa INT8. `.env` và model weights đều không commit lên Git; mỗi người clone repo tự chọn model và máy của họ tải/cache weights riêng dưới `models/asr/`.
 
-Nếu chạy worker native thay vì trong Docker, đổi `LLM_BASE_URL` thành `http://localhost:11434/v1`; trước khi quay lại Docker, đổi về `host.docker.internal`. `.env` chỉ là cấu hình local, không commit file này hoặc API key thật.
+Nếu chạy worker native thay vì trong Docker, đổi `LLM_LOCAL_BASE_URL` thành `http://localhost:11434/v1`; trước khi quay lại Docker, đổi về `host.docker.internal`. `.env` chỉ là cấu hình local, không commit file này hoặc API key thật.
 
 ### 4.2. Chuẩn bị Ollama trên máy host
 
@@ -132,15 +133,15 @@ Sau khi kiểm tra, nhấn `Ctrl+C` để ngừng xem log; worker vẫn chạy. 
 | Triệu chứng | Kiểm tra và xử lý |
 | --- | --- |
 | `docker compose ps` không có đủ service hoặc API readiness `degraded` | Xem `docker compose logs --tail=100 api worker postgres redis storage`; chờ dependency khởi động xong và kiểm tra cổng 3000, 8000, 5432, 6379, 4566 có bị ứng dụng khác chiếm không. |
-| Worker báo không kết nối được Ollama | Xác nhận Ollama đang chạy bằng `/api/tags` trên host, rồi chạy lại lệnh kiểm tra `docker compose exec worker ...` ở trên. Kiểm tra `LLM_BASE_URL` là `host.docker.internal:11434/v1` trong Docker, không phải `localhost`; trên Windows, Docker Desktop phải truy cập được dịch vụ host. |
-| Worker báo `model not found` hoặc JSON lỗi | So khớp `ollama list` với `MEETING_LLM_MODEL`; kiểm tra model hỗ trợ JSON output và xem `docker compose logs worker`. |
+| Worker báo không kết nối được Ollama | Xác nhận Ollama đang chạy bằng `/api/tags` trên host, rồi chạy lại lệnh kiểm tra `docker compose exec worker ...` ở trên. Kiểm tra `LLM_LOCAL_BASE_URL` là `host.docker.internal:11434/v1` trong Docker, không phải `localhost`; trên Windows, Docker Desktop phải truy cập được dịch vụ host. |
+| Worker báo `model not found` hoặc JSON lỗi | So khớp `ollama list` với `LLM_LOCAL_MODEL`; kiểm tra model hỗ trợ JSON output và xem `docker compose logs worker`. |
 | Bước AI tóm tắt báo `timed out` | Model local chưa trả lời trước giới hạn thời gian. Kiểm tra `ollama ps` và log worker; cấu hình `LLM_REQUEST_TIMEOUT_SECONDS` (mặc định 300 giây) trong `.env`, rồi tạo lại worker bằng `docker compose up -d --build worker` và bấm **Tóm tắt lại**. Transcript dài hoặc máy thiếu tài nguyên có thể cần thời gian lớn hơn. |
 | ASR lỗi khi tải model hoặc không ghi được vào cache | Kiểm tra mạng ở lần chạy đầu, dung lượng đĩa, thư mục `models/asr/` và log worker. Model không được đóng gói trong repo/image. |
 | UI mở được nhưng không có bản tóm tắt | Kiểm tra đã upload/ghi âm và dispatch pipeline; xem `docker compose logs worker`, sau đó xác nhận cả ASR và LLM đã sẵn sàng. Trang `/api/health/ready` tự nó chưa kiểm tra model. |
 
 ### 4.5. Cách chạy khác cho phát triển
 
-Nếu muốn dùng Gemini thay cho Ollama, đặt `LLM_PROVIDER=gemini`, `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `MEETING_LLM_MODEL` theo model được cấp, rồi cung cấp `LLM_API_KEY` trong `.env`. Đây là đường cloud: nội dung transcript dùng cho trích xuất được gửi tới provider. Nếu chỉ cần test logic offline, `LLM_PROVIDER=heuristic` dùng bộ trích xuất theo quy tắc, không phải model ngôn ngữ. Sau khi sửa `.env`, chạy `docker compose up -d --force-recreate api worker` để container nhận cấu hình mới.
+Muốn chuyển toàn bộ AI sang API, điền nhóm `ASR_API_*`, `DIARIZATION_API_*` và `LLM_API_*` rồi đặt `AI_MODE=api_key`. LLM API đã chọn Gemini `gemini-3.5-flash-lite`; ASR/diarization API hiện để trống theo yêu cầu. Xem [hướng dẫn cấu hình AI_MODE](07-operations/ai-mode-configuration.md). Nếu chỉ test logic offline, `LLM_LOCAL_PROVIDER=heuristic` trong `AI_MODE=local` dùng quy tắc, không phải model ngôn ngữ.
 
 Để hot reload frontend, cài Node.js/pnpm trên host, chạy `pnpm install`, `docker compose stop web`, rồi `pnpm dev:web`. Để debug API/worker native, cài Node.js 22+, pnpm 9+, Python 3.12+ và FFmpeg (nếu xử lý media). Giữ PostgreSQL, Redis và LocalStack trong Docker; chạy `docker compose stop api` trước khi mở API native. Trong terminal API, từ repo root:
 
@@ -160,7 +161,7 @@ Khi debug worker native, chạy `docker compose stop worker`, rồi mở termina
 .\.venv\Scripts\Activate.ps1
 $env:PYTHONPATH = "services/worker/src"
 $env:DATABASE_URL = 'postgresql://meeting:meeting@localhost:5432/meeting_assistant'
-$env:LLM_BASE_URL = 'http://localhost:11434/v1'
+$env:LLM_LOCAL_BASE_URL = 'http://localhost:11434/v1'
 celery -A celery_app:celery_app worker --loglevel=INFO --queues=meeting-processing,media-processing,speech-processing,llm-extraction,rag-indexing,exports
 ```
 

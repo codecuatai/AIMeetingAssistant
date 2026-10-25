@@ -80,10 +80,9 @@ class OpenAICompatibleAsrProvider:
             with request.urlopen(req, timeout=180) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace").strip()
-            raise RuntimeError(f"ASR provider returned HTTP {exc.code}: {detail[:500]}") from exc
+            raise RuntimeError(f"ASR provider returned HTTP {exc.code}; kiểm tra key, hạn mức và cấu hình") from exc
         except error.URLError as exc:
-            raise RuntimeError(f"ASR provider request failed: {exc.reason}") from exc
+            raise RuntimeError("Không thể kết nối ASR API") from exc
         rows = data.get("segments", [])
         segments = [
             TranscriptSegment(

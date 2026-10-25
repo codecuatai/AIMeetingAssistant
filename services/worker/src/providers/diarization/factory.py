@@ -5,7 +5,6 @@ from infrastructure.storage import ObjectStore
 
 from .energy import EnergyDiarizationProvider
 from .nemotron import NemotronDiarizationProvider
-from .pyannote import PyannoteDiarizationProvider
 
 
 def build_diarization_provider(settings: WorkerSettings, store: ObjectStore):
@@ -15,10 +14,12 @@ def build_diarization_provider(settings: WorkerSettings, store: ObjectStore):
     if settings.diarization_provider == "nemotron":
         return NemotronDiarizationProvider(
             store=store,
-            base_url=settings.nemotron_base_url,
-            api_key=settings.nemotron_api_key,
+            base_url=settings.diarization_base_url,
+            api_key=settings.diarization_api_key,
         )
     if settings.diarization_provider == "pyannote":
+        from .pyannote import PyannoteDiarizationProvider
+
         return PyannoteDiarizationProvider(
             store=store,
             model=settings.diarization_model,
@@ -28,5 +29,14 @@ def build_diarization_provider(settings: WorkerSettings, store: ObjectStore):
             max_speakers=settings.diarization_max_speakers,
             model_dir=settings.diarization_model_dir,
             token=settings.hf_token,
+        )
+    if settings.diarization_provider == "pyannoteai":
+        from .pyannoteai import PyannoteAiDiarizationProvider
+
+        return PyannoteAiDiarizationProvider(
+            store=store, base_url=settings.diarization_base_url, api_key=settings.diarization_api_key,
+            model=settings.diarization_model, timeout=settings.diarization_timeout_seconds,
+            poll_seconds=settings.diarization_poll_seconds, num_speakers=settings.diarization_num_speakers,
+            min_speakers=settings.diarization_min_speakers, max_speakers=settings.diarization_max_speakers,
         )
     raise ValueError(f"Unsupported diarization provider: {settings.diarization_provider}")
