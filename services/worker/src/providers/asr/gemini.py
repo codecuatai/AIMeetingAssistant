@@ -73,19 +73,25 @@ class GeminiSpeechProvider:
             labels: dict[str, str] = {}
             group: list[dict] = []
             current_label = ""
+            valid_word_count = 0
             for item in words:
                 try:
                     start = offset + self._seconds(item["start_offset"])
                     end = offset + self._seconds(item["end_offset"])
                     speaker = str(item["speaker"])
                     text = str(item["text"])
-                except (KeyError, TypeError, ValueError) as exc:
-                    raise RuntimeError("Gemini trả word_info thiếu speaker hoặc timestamp") from exc
+                except (KeyError, TypeError, ValueError):
+                    # Gemini đôi lúc chèn một annotation thiếu timestamp. Bỏ
+                    # riêng annotation đó để không làm hỏng cả bản ghi dài.
+                    continue
                 if not speaker or not text.strip() or end < start:
-                    raise RuntimeError("Gemini trả word_info không hợp lệ")
+                    # Một số từ rất ngắn có thể có mốc đảo hoặc rỗng; các từ
+                    # hợp lệ xung quanh vẫn đủ để tạo transcript và speaker turn.
+                    continue
                 if end == start:
                     # Gemini đôi khi làm tròn từ rất ngắn (ví dụ "I") về 0 giây.
                     end = start + 0.01
+                valid_word_count += 1
                 if speaker not in labels:
                     labels[speaker] = f"SPEAKER_{next_speaker:02d}"
                     next_speaker += 1
@@ -97,6 +103,8 @@ class GeminiSpeechProvider:
                 current_label = label
             if group:
                 self._append_group(segments, turns, group, current_label)
+            if valid_word_count == 0:
+                raise RuntimeError("Gemini trả phản hồi nhưng không có word_info hợp lệ")
         result = {"segments": segments, "turns": turns}
         self.store.put(cache_key, json.dumps(result, ensure_ascii=False).encode(),
                        content_type="application/json")

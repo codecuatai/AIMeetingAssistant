@@ -25,6 +25,8 @@ def test_gemini_uses_one_recognition_for_transcript_and_speakers(monkeypatch):
     def recognize(_audio):
         calls.append(1)
         return {"steps": [{"content": [{"annotations": [
+            {"type": "word_info", "text": "bad", "speaker": "spk:0",
+             "start_offset": "not-a-timestamp", "end_offset": "0.050s"},
             {"type": "word_info", "text": "Hello", "speaker": "spk:0",
              "start_offset": "0.100s", "end_offset": "0.300s"},
             {"type": "word_info", "text": "I", "speaker": "spk:1",
