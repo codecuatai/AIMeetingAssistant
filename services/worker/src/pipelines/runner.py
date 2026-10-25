@@ -50,7 +50,9 @@ class PipelineRunner:
         self.meetings = meetings or MeetingStore(settings.database_url)
         self.events = events or ProgressPublisher(settings.redis_url)
         self.asr = build_asr_provider(settings, self.objects)
-        self.diarizer = build_diarization_provider(settings, self.objects)
+        # Gemini trả transcript và speaker trong một request; hai stage dùng một adapter.
+        self.diarizer = (self.asr if settings.asr_provider == settings.diarization_provider == "gemini"
+                         else build_diarization_provider(settings, self.objects))
         self.translator = build_translation_provider(settings)
         self.embedder = build_embedding_provider(settings)
         self.extractor = LlmExtractor(LlmSettings.from_runtime(settings))

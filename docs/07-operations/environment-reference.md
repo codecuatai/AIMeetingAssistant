@@ -58,8 +58,8 @@ Chỉ dùng khi `AI_MODE=api_key`.
 
 | Biến | Mặc định | Ý nghĩa |
 | --- | --- | --- |
-| `ASR_API_MAX_FILE_BYTES` | `24000000` | Giới hạn mỗi phần audio gửi đến ASR API, tính bằng byte. |
-| `DIARIZATION_API_MODEL` | Trống | Dùng model mặc định của dịch vụ; có thể điền model được nhà cung cấp hỗ trợ. |
+| `ASR_API_MAX_FILE_BYTES` | `24000000` | Giới hạn của adapter ASR tương thích OpenAI; Gemini dùng giới hạn riêng của Files API. |
+| `DIARIZATION_API_MODEL` | `gemini-3.5-transcribe` khi chọn Gemini | Phải trùng `ASR_API_MODEL` khi cả hai bước dùng Gemini. |
 | `DIARIZATION_API_NUM_SPEAKERS` | Trống | Số người cố định nếu dịch vụ hỗ trợ. |
 | `DIARIZATION_API_MIN_SPEAKERS` | Trống | Giới hạn dưới của số người nói. |
 | `DIARIZATION_API_MAX_SPEAKERS` | Trống | Giới hạn trên của số người nói. |
@@ -67,8 +67,10 @@ Chỉ dùng khi `AI_MODE=api_key`.
 | `DIARIZATION_API_POLL_SECONDS` | `5` | Khoảng cách giữa các lần hỏi trạng thái job, tính bằng giây. |
 
 Các lựa chọn số speaker tuân theo cùng quy tắc số cố định hoặc khoảng min/max.
-Hiện adapter cloud được triển khai là `pyannoteai`; nhóm API của ASR/diarization
-trong file mẫu vẫn để trống để người vận hành chọn dịch vụ.
+Gemini tự xác định số người nói nên ba biến giới hạn speaker phải để trống.
+File mẫu dùng Gemini cho ASR, diarization và LLM với chung `GEMINI_API_KEY`.
+Adapter `groq`, `openai_compatible` và `pyannoteai` vẫn dùng được khi chọn provider
+tương ứng và điền key riêng.
 
 ## Phân biệt hai file env
 

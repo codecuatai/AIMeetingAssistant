@@ -36,7 +36,7 @@ def load_environment(env_file: str | Path | None = DEFAULT_ENV_FILE) -> dict[str
 def diarization_capabilities(provider: str) -> dict[str, bool]:
     """API và giao diện dùng khả năng thực tế thay vì kiểm tra tên model lúc build."""
     return {
-        "canRetry": provider in {"nemotron", "pyannote", "pyannoteai"},
+        "canRetry": provider in {"nemotron", "pyannote", "pyannoteai", "gemini"},
         "supportsSpeakerBounds": provider in {"pyannote", "pyannoteai"},
     }
 
@@ -123,22 +123,23 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
     diarizer = read(f"DIARIZATION_{group}_PROVIDER", "energy" if local else "")
     llm_provider = read(f"LLM_{group}_PROVIDER", "ollama" if local else "gemini")
     allowed = {
-        f"ASR_{group}_PROVIDER": ({"faster_whisper", "local_faster_whisper", "whisper_local", "sidecar"} if local else {"groq", "openai_compatible"}, asr_provider),
-        f"DIARIZATION_{group}_PROVIDER": ({"energy", "pyannote", "nemotron"} if local else {"pyannoteai"}, diarizer),
+        f"ASR_{group}_PROVIDER": ({"faster_whisper", "local_faster_whisper", "whisper_local", "sidecar"} if local else {"groq", "openai_compatible", "gemini"}, asr_provider),
+        f"DIARIZATION_{group}_PROVIDER": ({"energy", "pyannote", "nemotron"} if local else {"pyannoteai", "gemini"}, diarizer),
         f"LLM_{group}_PROVIDER": ({"ollama", "openai_compatible", "heuristic"} if local else {"gemini", "openai_compatible"}, llm_provider),
     }
     for name, (choices, selected) in allowed.items():
         if selected not in choices:
             issues.append(f"{name} cần một trong: {', '.join(sorted(choices))}")
 
-    api_asr_url = "https://api.groq.com/openai/v1" if asr_provider == "groq" else ""
+    gemini_url = "https://generativelanguage.googleapis.com"
+    api_asr_url = "https://api.groq.com/openai/v1" if asr_provider == "groq" else (gemini_url if asr_provider == "gemini" else "")
     llm_url = "http://localhost:11434/v1" if local else ("https://generativelanguage.googleapis.com/v1beta/openai" if llm_provider == "gemini" else "")
     selected = AiProfile(
         ai_mode=mode,
         asr_provider=asr_provider,
-        asr_model=read(f"ASR_{group}_MODEL", "large-v3-turbo" if local else ""),
+        asr_model=read(f"ASR_{group}_MODEL", "large-v3-turbo" if local else ("gemini-3.5-transcribe" if asr_provider == "gemini" else "")),
         asr_base_url=read(f"ASR_{group}_BASE_URL", "" if local else api_asr_url),
-        asr_api_key="" if local else read("ASR_API_KEY"),
+        asr_api_key="" if local else (read("ASR_API_KEY") or (read("GEMINI_API_KEY") if asr_provider == "gemini" else "")),
         asr_device=read("ASR_LOCAL_DEVICE", "auto") if local else "auto",
         asr_compute_type=read("ASR_LOCAL_COMPUTE_TYPE", "int8") if local else "int8",
         asr_model_dir=local_directory("ASR_LOCAL_MODEL_DIR", "models/asr") if local else "",
@@ -146,9 +147,9 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
         asr_language=read("ASR_LANGUAGE", "vi"),
         asr_max_file_bytes=int(number("ASR_API_MAX_FILE_BYTES", 24_000_000, True)) if not local else 24_000_000,
         diarization_provider=diarizer,
-        diarization_model=read(f"DIARIZATION_{group}_MODEL", "pyannote/speaker-diarization-community-1" if local else ""),
-        diarization_base_url=read(f"DIARIZATION_{group}_BASE_URL", "http://localhost:8765" if local else ""),
-        diarization_api_key=read("DIARIZATION_LOCAL_API_KEY" if local else "DIARIZATION_API_KEY"),
+        diarization_model=read(f"DIARIZATION_{group}_MODEL", "pyannote/speaker-diarization-community-1" if local else ("gemini-3.5-transcribe" if diarizer == "gemini" else "")),
+        diarization_base_url=read(f"DIARIZATION_{group}_BASE_URL", "http://localhost:8765" if local else (gemini_url if diarizer == "gemini" else "")),
+        diarization_api_key=read("DIARIZATION_LOCAL_API_KEY") if local else (read("DIARIZATION_API_KEY") or (read("GEMINI_API_KEY") if diarizer == "gemini" else "")),
         diarization_device=read("DIARIZATION_LOCAL_DEVICE", "auto") if local else "auto",
         diarization_model_dir=local_directory("DIARIZATION_LOCAL_MODEL_DIR", "models/diarization") if local else "",
         diarization_num_speakers=optional_count(f"DIARIZATION_{group}_NUM_SPEAKERS"),
@@ -160,7 +161,7 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
         llm_provider=llm_provider,
         llm_model=read(f"LLM_{group}_MODEL", "qwen3:4b-instruct" if local else "gemini-3.5-flash-lite"),
         llm_base_url=read(f"LLM_{group}_BASE_URL", llm_url),
-        llm_api_key=read("LLM_LOCAL_API_KEY", "ollama") if local else read("LLM_API_KEY"),
+        llm_api_key=read("LLM_LOCAL_API_KEY", "ollama") if local else (read("LLM_API_KEY") or (read("GEMINI_API_KEY") if llm_provider == "gemini" else "")),
         llm_request_timeout_seconds=float(number("LLM_REQUEST_TIMEOUT_SECONDS", 300)),
     )
     required = {f"ASR_{group}_MODEL": selected.asr_model, f"LLM_{group}_MODEL": selected.llm_model}
@@ -182,8 +183,14 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
     lo, hi, exact = selected.diarization_min_speakers, selected.diarization_max_speakers, selected.diarization_num_speakers
     if (exact and (lo or hi)) or (lo and hi and lo > hi):
         issues.append(f"DIARIZATION_{group}: dùng số speaker cố định hoặc khoảng min <= max")
-    if diarizer in {"nemotron", "energy"} and (lo or hi or exact):
+    if diarizer in {"nemotron", "energy", "gemini"} and (lo or hi or exact):
         issues.append(f"DIARIZATION_{group}: provider đã chọn không hỗ trợ giới hạn speaker")
+    if not local and asr_provider == diarizer == "gemini" and (
+        selected.asr_model != selected.diarization_model
+        or selected.asr_api_key != selected.diarization_api_key
+        or selected.asr_base_url != selected.diarization_base_url
+    ):
+        issues.append("ASR/DIARIZATION Gemini phải dùng cùng model, key và BASE_URL")
     if issues:
         raise AiConfigurationError(f"Cấu hình AI_MODE={mode} chưa hợp lệ: " + "; ".join(issues))
     return selected

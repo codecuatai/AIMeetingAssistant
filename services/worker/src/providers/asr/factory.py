@@ -11,6 +11,12 @@ from .sidecar import SidecarAsrProvider
 
 def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
     """Tạo asr nhà cung cấp từ dữ liệu đầu vào."""
+    if settings.asr_provider == "gemini":
+        from .gemini import GeminiSpeechProvider
+
+        return GeminiSpeechProvider(store=store, base_url=settings.asr_base_url,
+                                    api_key=settings.asr_api_key, model=settings.asr_model,
+                                    timeout=settings.diarization_timeout_seconds)
     if settings.asr_provider in {"groq", "openai_compatible"}:
         base_url = settings.asr_base_url
         api_key = settings.asr_api_key

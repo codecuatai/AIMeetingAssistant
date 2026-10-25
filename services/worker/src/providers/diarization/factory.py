@@ -9,6 +9,13 @@ from .nemotron import NemotronDiarizationProvider
 
 def build_diarization_provider(settings: WorkerSettings, store: ObjectStore):
     """Tạo diarization nhà cung cấp từ dữ liệu đầu vào."""
+    if settings.diarization_provider == "gemini":
+        from providers.asr.gemini import GeminiSpeechProvider
+
+        return GeminiSpeechProvider(store=store, base_url=settings.diarization_base_url,
+                                    api_key=settings.diarization_api_key,
+                                    model=settings.diarization_model,
+                                    timeout=settings.diarization_timeout_seconds)
     if settings.diarization_provider == "energy":
         return EnergyDiarizationProvider(store)
     if settings.diarization_provider == "nemotron":

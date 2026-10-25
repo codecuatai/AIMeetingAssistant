@@ -26,6 +26,29 @@ def test_one_switch_selects_all_components_and_ignores_legacy_values():
     assert remote.hf_token == ""
 
 
+def test_one_gemini_key_configures_all_three_cloud_components():
+    config = resolve_profile({
+        "AI_MODE": "api_key", "GEMINI_API_KEY": "shared-secret",
+        "ASR_API_PROVIDER": "gemini", "DIARIZATION_API_PROVIDER": "gemini",
+        "LLM_API_PROVIDER": "gemini",
+    })
+    assert config.asr_model == config.diarization_model == "gemini-3.5-transcribe"
+    assert config.asr_api_key == config.diarization_api_key == config.llm_api_key == "shared-secret"
+    assert config.public_capabilities()["diarization"] == {
+        "canRetry": True, "supportsSpeakerBounds": False,
+    }
+    assert "shared-secret" not in repr(config)
+
+
+def test_gemini_asr_and_diarization_must_share_model_and_endpoint():
+    with pytest.raises(AiConfigurationError, match="cùng model"):
+        resolve_profile({
+            "AI_MODE": "api_key", "GEMINI_API_KEY": "shared-secret",
+            "ASR_API_PROVIDER": "gemini", "DIARIZATION_API_PROVIDER": "gemini",
+            "DIARIZATION_API_MODEL": "different-transcriber",
+        })
+
+
 def test_inactive_api_profile_may_be_empty_or_invalid():
     result = resolve_profile({"AI_MODE": "local", "ASR_API_PROVIDER": "", "DIARIZATION_API_PROVIDER": "invalid", "DIARIZATION_API_TIMEOUT_SECONDS": "not-a-number"})
     assert result.ai_mode == "local"

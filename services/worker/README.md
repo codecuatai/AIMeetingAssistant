@@ -55,8 +55,10 @@ lần chạy ASR đầu tiên. Để thử PhoWhisper-large cho tiếng Việt, 
 `ASR_LOCAL_MODEL` trong `.env` cá nhân; `.env` không commit và weights không nằm trong Git.
 Sau khi đổi model, tải weights đó trước hoặc để worker tải ở lần nhận dạng đầu, rồi
 chạy `docker compose up -d --force-recreate api worker` để nhận cấu hình mới.
-Các key ASR cloud đã được bỏ khỏi `.env` vì pipeline hiện dùng model local.
-Muốn chuyển cả ASR, diarization và LLM sang API, điền đủ nhóm API rồi đặt `AI_MODE=api_key`. LLM API chọn Gemini `gemini-3.5-flash-lite`; ASR/diarization API đang để trống. Xem [hướng dẫn AI_MODE](../../docs/07-operations/ai-mode-configuration.md).
+Muốn chuyển cả ASR, diarization và LLM sang Gemini API, đặt `AI_MODE=api_key`
+và điền `GEMINI_API_KEY` trong `.env` cá nhân. Gemini `gemini-3.5-transcribe`
+trả transcript kèm speaker trong cùng yêu cầu; LLM dùng
+`gemini-3.5-flash-lite`. Xem [hướng dẫn AI_MODE](../../docs/07-operations/ai-mode-configuration.md).
 `DIARIZATION_LOCAL_PROVIDER=energy`
 và `EMBEDDING_PROVIDER=hashing` là các bộ xử lý deterministic, không tải model AI
 local; có thể thay bằng provider cloud riêng khi cần speaker diarization hoặc
