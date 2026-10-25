@@ -17,6 +17,7 @@ def build_llm_provider(settings: LlmSettings | None = None) -> StructuredLlmProv
         return OpenAICompatibleStructuredLlm(
             base_url=base_url,
             api_key=api_key,
+            api_keys=config.api_keys,
             model=config.model,
             request_timeout_seconds=config.request_timeout_seconds,
             temperature=None if config.provider == "gemini" else 0,

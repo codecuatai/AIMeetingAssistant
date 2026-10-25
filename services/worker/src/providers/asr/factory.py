@@ -16,7 +16,8 @@ def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
 
         return GeminiSpeechProvider(store=store, base_url=settings.asr_base_url,
                                     api_key=settings.asr_api_key, model=settings.asr_model,
-                                    timeout=settings.diarization_timeout_seconds)
+                                    timeout=settings.diarization_timeout_seconds,
+                                    api_keys=settings.gemini_api_keys)
     if settings.asr_provider in {"groq", "openai_compatible"}:
         base_url = settings.asr_base_url
         api_key = settings.asr_api_key

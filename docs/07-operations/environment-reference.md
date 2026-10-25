@@ -68,7 +68,10 @@ Chỉ dùng khi `AI_MODE=api_key`.
 
 Các lựa chọn số speaker tuân theo cùng quy tắc số cố định hoặc khoảng min/max.
 Gemini tự xác định số người nói nên ba biến giới hạn speaker phải để trống.
-File mẫu dùng Gemini cho ASR, diarization và LLM với chung `GEMINI_API_KEY`.
+File mẫu dùng Gemini cho ASR, diarization và LLM với pool `GEMINI_API_KEYS`.
+Các key phân cách bằng dấu phẩy hoặc xuống dòng; `GEMINI_API_KEY` vẫn được giữ
+lại để tương thích cấu hình một key. Pool chỉ xoay vòng request, còn key cùng
+Google Cloud project vẫn chia sẻ quota.
 Adapter `groq`, `openai_compatible` và `pyannoteai` vẫn dùng được khi chọn provider
 tương ứng và điền key riêng.
 

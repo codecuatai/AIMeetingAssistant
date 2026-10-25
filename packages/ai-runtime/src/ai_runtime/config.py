@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -49,6 +50,7 @@ class AiProfile:
     asr_model: str
     asr_base_url: str = ""
     asr_api_key: str = field(default="", repr=False)
+    gemini_api_keys: tuple[str, ...] = field(default=(), repr=False)
     asr_device: str = "auto"
     asr_compute_type: str = "int8"
     asr_model_dir: str = "models/asr"
@@ -93,12 +95,17 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
     def read(name: str, default: str = "") -> str:
         return str(values.get(name, default)).strip()
 
+    def key_list(name: str) -> tuple[str, ...]:
+        """Đọc danh sách key bằng dấu phẩy, chấm phẩy hoặc xuống dòng."""
+        return tuple(dict.fromkeys(part for part in re.split(r"[,;\s]+", read(name)) if part))
+
     mode = read("AI_MODE", "local")
     if mode not in {"local", "api_key"}:
         raise AiConfigurationError("AI_MODE chỉ chấp nhận local hoặc api_key")
     local = mode == "local"
     group = "LOCAL" if local else "API"
     issues: list[str] = []
+    gemini_api_keys = () if local else (key_list("GEMINI_API_KEYS") or key_list("GEMINI_API_KEY"))
 
     def number(name: str, default: float, integer: bool = False) -> float | int:
         raw = read(name, str(default))
@@ -139,7 +146,8 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
         asr_provider=asr_provider,
         asr_model=read(f"ASR_{group}_MODEL", "large-v3-turbo" if local else ("gemini-3.5-transcribe" if asr_provider == "gemini" else "")),
         asr_base_url=read(f"ASR_{group}_BASE_URL", "" if local else api_asr_url),
-        asr_api_key="" if local else (read("ASR_API_KEY") or (read("GEMINI_API_KEY") if asr_provider == "gemini" else "")),
+        asr_api_key="" if local else (read("ASR_API_KEY") or (gemini_api_keys[0] if asr_provider == "gemini" and gemini_api_keys else "")),
+        gemini_api_keys=gemini_api_keys,
         asr_device=read("ASR_LOCAL_DEVICE", "auto") if local else "auto",
         asr_compute_type=read("ASR_LOCAL_COMPUTE_TYPE", "int8") if local else "int8",
         asr_model_dir=local_directory("ASR_LOCAL_MODEL_DIR", "models/asr") if local else "",
@@ -149,7 +157,7 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
         diarization_provider=diarizer,
         diarization_model=read(f"DIARIZATION_{group}_MODEL", "pyannote/speaker-diarization-community-1" if local else ("gemini-3.5-transcribe" if diarizer == "gemini" else "")),
         diarization_base_url=read(f"DIARIZATION_{group}_BASE_URL", "http://localhost:8765" if local else (gemini_url if diarizer == "gemini" else "")),
-        diarization_api_key=read("DIARIZATION_LOCAL_API_KEY") if local else (read("DIARIZATION_API_KEY") or (read("GEMINI_API_KEY") if diarizer == "gemini" else "")),
+        diarization_api_key=read("DIARIZATION_LOCAL_API_KEY") if local else (read("DIARIZATION_API_KEY") or (gemini_api_keys[0] if diarizer == "gemini" and gemini_api_keys else "")),
         diarization_device=read("DIARIZATION_LOCAL_DEVICE", "auto") if local else "auto",
         diarization_model_dir=local_directory("DIARIZATION_LOCAL_MODEL_DIR", "models/diarization") if local else "",
         diarization_num_speakers=optional_count(f"DIARIZATION_{group}_NUM_SPEAKERS"),
@@ -161,7 +169,7 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
         llm_provider=llm_provider,
         llm_model=read(f"LLM_{group}_MODEL", "qwen3:4b-instruct" if local else "gemini-3.5-flash-lite"),
         llm_base_url=read(f"LLM_{group}_BASE_URL", llm_url),
-        llm_api_key=read("LLM_LOCAL_API_KEY", "ollama") if local else (read("LLM_API_KEY") or (read("GEMINI_API_KEY") if llm_provider == "gemini" else "")),
+        llm_api_key=read("LLM_LOCAL_API_KEY", "ollama") if local else (read("LLM_API_KEY") or (gemini_api_keys[0] if llm_provider == "gemini" and gemini_api_keys else "")),
         llm_request_timeout_seconds=float(number("LLM_REQUEST_TIMEOUT_SECONDS", 300)),
     )
     required = {f"ASR_{group}_MODEL": selected.asr_model, f"LLM_{group}_MODEL": selected.llm_model}

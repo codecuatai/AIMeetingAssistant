@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from urllib import error, request
 
+from ai_runtime import ApiKeyPool
 from core.config import Settings
 
 
@@ -21,6 +23,12 @@ Nếu không đủ bằng chứng, trả citations là mảng rỗng."""
 
 class ChatLlmError(RuntimeError):
     """Lỗi cấu hình, kết nối hoặc kết quả hỏi đáp không có bằng chứng hợp lệ."""
+
+
+@lru_cache(maxsize=8)
+def _key_pool(keys: tuple[str, ...]) -> ApiKeyPool:
+    """Cache pool theo snapshot settings, không lưu key trong log hoặc response."""
+    return ApiKeyPool(keys)
 
 
 def answer_from_evidence(
@@ -57,11 +65,13 @@ def answer_from_evidence(
     }
     if settings.llm_provider != "gemini":
         payload["temperature"] = 0
+    key_values = settings.gemini_api_keys if settings.llm_provider == "gemini" else (settings.llm_api_key,)
+    api_key = _key_pool(key_values or (settings.llm_api_key,)).next_key()
     req = request.Request(
         f"{settings.llm_base_url.rstrip('/')}/chat/completions",
         data=json.dumps(payload).encode("utf-8"),
         headers={
-            "Authorization": f"Bearer {settings.llm_api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         },
         method="POST",

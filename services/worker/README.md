@@ -56,7 +56,8 @@ lần chạy ASR đầu tiên. Để thử PhoWhisper-large cho tiếng Việt, 
 Sau khi đổi model, tải weights đó trước hoặc để worker tải ở lần nhận dạng đầu, rồi
 chạy `docker compose up -d --force-recreate api worker` để nhận cấu hình mới.
 Muốn chuyển cả ASR, diarization và LLM sang Gemini API, đặt `AI_MODE=api_key`
-và điền `GEMINI_API_KEY` trong `.env` cá nhân. Gemini `gemini-3.5-transcribe`
+và điền `GEMINI_API_KEYS` (các key phân cách bằng dấu phẩy) trong `.env` cá nhân.
+`GEMINI_API_KEY` vẫn dùng được khi chỉ có một key. Gemini `gemini-3.5-transcribe`
 trả transcript kèm speaker trong cùng yêu cầu; LLM dùng
 `gemini-3.5-flash-lite`. Xem [hướng dẫn AI_MODE](../../docs/07-operations/ai-mode-configuration.md).
 `DIARIZATION_LOCAL_PROVIDER=energy`

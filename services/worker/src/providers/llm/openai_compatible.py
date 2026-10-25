@@ -6,10 +6,14 @@ import json
 from collections.abc import Mapping, Sequence
 from urllib import request
 
+from ai_runtime import ApiKeyPool
+
 
 class OpenAICompatibleStructuredLlm:
     """Định nghĩa open aicompatible structured mô hình ngôn ngữ cho thành phần này."""
-    def __init__(self, *, base_url: str, api_key: str, model: str, request_timeout_seconds: float = 300, temperature: float | None = 0) -> None:
+    def __init__(self, *, base_url: str, api_key: str, model: str,
+                 request_timeout_seconds: float = 300, temperature: float | None = 0,
+                 api_keys: tuple[str, ...] = ()) -> None:
         """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         if not api_key:
             raise ValueError("LLM_API_KEY is required for the openai_compatible provider")
@@ -17,6 +21,7 @@ class OpenAICompatibleStructuredLlm:
             raise ValueError("LLM_REQUEST_TIMEOUT_SECONDS must be positive")
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
+        self._key_pool = ApiKeyPool(api_keys or (api_key,))
         self.model = model
         self.request_timeout_seconds = request_timeout_seconds
         self.temperature = temperature
@@ -35,10 +40,11 @@ class OpenAICompatibleStructuredLlm:
         if self.temperature is not None:
             payload["temperature"] = self.temperature
         body = json.dumps(payload).encode("utf-8")
+        api_key = self._key_pool.next_key()
         req = request.Request(
             f"{self.base_url}/chat/completions",
             data=body,
-            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             method="POST",
         )
         with request.urlopen(req, timeout=self.request_timeout_seconds) as response:

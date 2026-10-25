@@ -15,6 +15,7 @@ import wave
 from urllib import error, request
 from urllib.parse import urlsplit
 
+from ai_runtime import ApiKeyPool
 from pipelines.speaker_diarization.models import SpeakerTurn
 from pipelines.speech_to_text.models import TranscriptSegment, TranscriptWord
 
@@ -25,12 +26,13 @@ class GeminiSpeechProvider:
     max_chunk_seconds = 25 * 60  # Giới hạn Gemini là 30 phút khi bật diarization.
 
     def __init__(self, *, store, base_url: str, api_key: str, model: str,
-                 timeout: float = 1800) -> None:
+                 timeout: float = 1800, api_keys: tuple[str, ...] = ()) -> None:
         if not api_key or not model or not base_url:
             raise ValueError("Gemini cần model, BASE_URL và API key")
         self.store = store
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
+        self._key_pool = ApiKeyPool(api_keys or (api_key,))
         self.model = model
         self.timeout = timeout
 
@@ -149,7 +151,9 @@ class GeminiSpeechProvider:
 
     def _recognize(self, audio: bytes) -> dict:
         """Upload WAV bằng Files API, rồi gọi Interactions API một lần."""
-        headers = {"x-goog-api-key": self.api_key}
+        # Chọn một key cho toàn bộ request để upload, interaction và polling
+        # luôn thuộc cùng một credential; request kế tiếp sẽ xoay sang key khác.
+        headers = {"x-goog-api-key": self._key_pool.next_key()}
         start = request.Request(
             f"{self.base_url}/upload/v1beta/files", data=b'{"file":{}}', method="POST",
             headers={**headers, "Content-Type": "application/json",

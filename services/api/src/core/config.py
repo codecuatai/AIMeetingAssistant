@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     llm_provider: str = "ollama"
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: str = Field(default="", repr=False)
+    gemini_api_keys: tuple[str, ...] = Field(default=(), repr=False)
     llm_model: str = "qwen3:4b-instruct"
     llm_request_timeout_seconds: float = Field(default=300, gt=0)
     diarization_provider: str = "energy"

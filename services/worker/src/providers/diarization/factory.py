@@ -15,7 +15,8 @@ def build_diarization_provider(settings: WorkerSettings, store: ObjectStore):
         return GeminiSpeechProvider(store=store, base_url=settings.diarization_base_url,
                                     api_key=settings.diarization_api_key,
                                     model=settings.diarization_model,
-                                    timeout=settings.diarization_timeout_seconds)
+                                    timeout=settings.diarization_timeout_seconds,
+                                    api_keys=settings.gemini_api_keys)
     if settings.diarization_provider == "energy":
         return EnergyDiarizationProvider(store)
     if settings.diarization_provider == "nemotron":

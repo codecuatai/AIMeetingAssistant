@@ -21,7 +21,10 @@ Git ignore; chỉ điền key thật vào file đó. Không gửi key vào issue
 
 ```dotenv
 AI_MODE=api_key
-GEMINI_API_KEY=key-cua-ban
+# Nhiều key: phân cách bằng dấu phẩy hoặc xuống dòng.
+GEMINI_API_KEYS=key-1,key-2,key-3
+# Hoặc chỉ một key (tương thích cấu hình cũ):
+GEMINI_API_KEY=
 
 ASR_API_PROVIDER=gemini
 ASR_API_MODEL=gemini-3.5-transcribe
@@ -39,7 +42,10 @@ LLM_API_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
 LLM_API_KEY=
 ```
 
-Ba biến key riêng để trống sẽ lấy `GEMINI_API_KEY`. Nếu một nhóm dùng dịch vụ
+Ba biến key riêng để trống sẽ lấy key đầu tiên trong `GEMINI_API_KEYS` (hoặc
+`GEMINI_API_KEY` nếu danh sách trống). Pool xoay vòng key giữa các request; một
+request nhận dạng dài dùng cùng một key cho upload, interaction và polling.
+Nếu một nhóm dùng dịch vụ
 khác, điền key của nhóm đó vào biến riêng và chọn provider tương ứng. Khi cả
 ASR và diarization là Gemini, model, key và base URL phải khớp để dùng chung
 kết quả, tránh gọi API hai lần. Local mode vẫn đọc riêng nhóm `*_LOCAL_*` trong
@@ -71,6 +77,11 @@ Tải audio và chạy pipeline cho một cuộc họp mới để kiểm tra b�
 người nói, tóm tắt, việc cần làm và hỏi đáp. Cuộc họp cũ không tự xử lý lại;
 chạy lại endpoint `/pipeline` để tạo revision mới. Endpoint `/summary/retry`
 chỉ chạy lại LLM trên transcript đã lưu.
+
+Các key thuộc cùng một Google Cloud project vẫn chia sẻ quota TPM/RPM/RPD của
+project; nhiều key chỉ giúp phân phối request, không tự tăng hạn mức. Muốn có
+quota độc lập, gán key từ các project khác nhau và kiểm tra điều khoản/quota của
+Google trước khi dùng production.
 
 Embedding hiện dùng hashing và translation là identity, không tải model học máy.
 Các bước này không cần API key. Xem [tùy chọn env](environment-reference.md).
