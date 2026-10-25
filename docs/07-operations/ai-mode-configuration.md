@@ -26,7 +26,11 @@ Do hai dịch vụ API còn trống, hãy dùng `AI_MODE=local` trong lúc chu�
 sang `api_key` bây giờ sẽ báo danh sách các biến còn thiếu và từ chối khởi động xử
 lý AI. Đây là kiểm tra cấu hình, không phải lỗi model tự chuyển về local.
 
-`.env.example` có comment tiếng Việt và đầy đủ hai nhóm biến. Không commit `.env`.
+`.env.example` được rút gọn thành bốn phần: chọn chế độ, local, API và hạ tầng.
+Các biến thường cần sửa nằm trong file mẫu; thiết bị, timeout, giới hạn speaker
+và thư mục cache dùng mặc định, có thể thêm vào `.env` theo
+[bảng tùy chọn nâng cao](environment-reference.md). `.env` cá nhân được Git ignore;
+file mẫu không chứa key thật được đưa lên Git để cả nhóm sử dụng.
 Các biến cũ `ASR_PROVIDER`, `ASR_MODEL`, `DIARIZATION_PROVIDER`, `LLM_PROVIDER`,
 `MEETING_LLM_MODEL`, `LLM_MODEL`, `GROQ_API_KEY`, `NEMOTRON_API_KEY` không còn được
 dùng để chọn provider runtime; cập nhật cấu hình triển khai sang tên mới.

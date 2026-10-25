@@ -1,6 +1,6 @@
 # Bắt đầu với dự án
 
-Trang này hướng dẫn vòng lặp **phát triển local bằng dữ liệu thử** sau khi clone repo. Nếu chỉ muốn chạy ASR mà chưa quen kỹ thuật, bắt đầu bằng [tutorial Windows từng bước](tutorial-chay-asr-cho-nguoi-moi.md), không cần Ollama. README có [các bước khởi động toàn bộ stack](../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển); trang này bổ sung cách chạy native, kiểm tra và xử lý lỗi. Nếu mục tiêu là mỗi doanh nghiệp tự host một bản riêng, đọc [thiết kế triển khai doanh nghiệp và các gate còn thiếu](07-operations/self-hosted-deployment.md). Chưa có profile production chạy được bằng một lệnh trong repo.
+Trang này hướng dẫn vòng lặp **phát triển local bằng dữ liệu thử** sau khi clone repo. README có [các bước khởi động toàn bộ stack trên Windows](../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển); trang này bổ sung cách chạy native, kiểm tra và xử lý lỗi. Xem [hướng dẫn AI_MODE](07-operations/ai-mode-configuration.md) để chuyển local/API và [tra cứu env](07-operations/environment-reference.md) để chỉnh tùy chọn nâng cao. Nếu mục tiêu là mỗi doanh nghiệp tự host một bản riêng, đọc [thiết kế triển khai doanh nghiệp và các gate còn thiếu](07-operations/self-hosted-deployment.md). Chưa có profile production chạy được bằng một lệnh trong repo.
 
 ## 1. Repository này là gì
 

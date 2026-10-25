@@ -1,5 +1,7 @@
 # Báo cáo: phân biệt người nói trong cuộc họp (speaker diarization)
 
+Phần gán tên thật và nhận diện cùng một người qua các cuộc họp được mô tả riêng trong [báo cáo tính năng nhận diện người nói](speaker-identification.md).
+
 ## 1. Mục tiêu
 
 Gán từng đoạn lời nói vào một nhãn người nói nhất quán trong cùng một bản ghi, ví dụ `SPEAKER_00` và `SPEAKER_01`. Hệ thống cần phát hiện khoảng thời gian mỗi người nói, nhận ra khi đổi lượt, rồi gắn nhãn đó vào transcript do ASR tạo ra.

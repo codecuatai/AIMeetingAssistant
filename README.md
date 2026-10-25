@@ -6,6 +6,8 @@
 
 **Trạng thái dự án:** backend MVP end-to-end đang phát triển. Web/API, PostgreSQL, Redis, Celery và LocalStack S3 chạy được bằng Compose. Tóm tắt, việc cần làm, quyết định, hỏi đáp và xuất biên bản luôn được bật. Cần cấu hình LLM hợp lệ cho API và worker (Ollama local hoặc Gemini có key); heuristic là chế độ quy tắc dành cho phát triển offline. Model và chất lượng production vẫn cần đánh giá riêng.
 
+**Cấu hình nhanh:** sao chép `.env.example` thành `.env` nếu chưa có, chuẩn bị hai nhóm local/API rồi chọn bằng `AI_MODE` ở đầu file. File mẫu chỉ giữ cấu hình thường dùng; các tùy chọn khác xem [tra cứu env nâng cao](docs/07-operations/environment-reference.md). `.env` chứa thông tin thật của từng máy nên được Git ignore.
+
 Đây là monorepo baseline theo định hướng production cho trợ lý họp kỹ thuật tiếng Việt, hỗ trợ thu âm realtime, audit sau cuộc họp ở chế độ offline, biên bản dựa trên bằng chứng và quy trình human-in-the-loop.
 
 Repository chuyển đặc tả nguồn `docs/source/AI_Meeting_Assistant_v3.docx` thành một baseline kỹ thuật có thể chạy được. Bản Markdown chuẩn để cập nhật nằm trong `docs/01-product/master-prd.md`. Sản phẩm bắt đầu dưới dạng modular monolith kết hợp boundary worker bất đồng bộ. Cách này giúp một team nhỏ vận hành được bản phát hành đầu tiên, đồng thời giữ các ranh giới rõ ràng để tách service về sau.
