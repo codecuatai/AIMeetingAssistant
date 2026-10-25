@@ -1,11 +1,12 @@
 """Cấu hình và bảo mật cốt lõi của API; đọc và chuẩn hóa biến môi trường."""
 
 from functools import lru_cache
+import re
 
-from typing import Any, Callable, Literal
+from typing import Annotated, Any, Callable, Literal
 
-from pydantic import AliasChoices, Field
-from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic import AliasChoices, Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, PydanticBaseSettingsSource, SettingsConfigDict
 from ai_runtime import DEFAULT_ENV_FILE, load_environment, resolve_profile
 
 
@@ -40,7 +41,7 @@ class Settings(BaseSettings):
     llm_provider: str = "ollama"
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: str = Field(default="", repr=False)
-    gemini_api_keys: tuple[str, ...] = Field(default=(), repr=False)
+    gemini_api_keys: Annotated[tuple[str, ...], NoDecode] = Field(default=(), repr=False)
     llm_model: str = "qwen3:4b-instruct"
     llm_request_timeout_seconds: float = Field(default=300, gt=0)
     diarization_provider: str = "energy"
@@ -62,6 +63,16 @@ class Settings(BaseSettings):
     default_user_name: str = "Local Owner"
 
     model_config = SettingsConfigDict(env_file=str(DEFAULT_ENV_FILE), env_file_encoding="utf-8", extra="ignore")
+
+    @field_validator("gemini_api_keys", mode="before")
+    @classmethod
+    def parse_gemini_api_keys(cls, value: object) -> tuple[str, ...]:
+        """Cho phép .env dùng key1,key2 thay vì bắt buộc JSON array."""
+        if isinstance(value, str):
+            return tuple(dict.fromkeys(part for part in re.split(r"[,;\s]+", value.strip()) if part))
+        if isinstance(value, (tuple, list)):
+            return tuple(dict.fromkeys(str(part).strip() for part in value if str(part).strip()))
+        return ()
 
     @classmethod
     def settings_customise_sources(
