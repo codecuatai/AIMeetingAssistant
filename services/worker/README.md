@@ -22,7 +22,7 @@ ASR/LLM trên dataset nghiên cứu hoặc độ ổn định production:
 
 ```text
 media ingestion → decode PCM → giảm vọng/âm phòng → khử nhiễu → voice gate/VAD (phân tích)
-→ normalize audio sau khử nhiễu 16 kHz/peaks → Faster-Whisper local (mặc định `small`, INT8)
+→ normalize audio sau khử nhiễu 16 kHz/peaks → Faster-Whisper local (mặc định `large-v3-turbo`, INT8)
 → energy diarization → grounded LLM extraction/verification
 → hashing embedding + pgvector RAG → Markdown/JSON/PDF export
 ```

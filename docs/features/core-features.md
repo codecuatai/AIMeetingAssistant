@@ -1,6 +1,8 @@
 # Các tính năng chính
 
-Tài liệu kỹ thuật cho sáu tính năng cốt lõi. Để hiểu sản phẩm bằng ngôn ngữ thông thường, đọc [trang giới thiệu](../README.md).
+Tài liệu kỹ thuật cho sáu tính năng cốt lõi. Mỗi mục nêu trạng thái, luồng hiện tại, phần đã kiểm tra và giới hạn còn lại. Để hiểu sản phẩm bằng ngôn ngữ thông thường, đọc [trang giới thiệu](../README.md).
+
+**Chọn tính năng:** [tạo cuộc họp và upload](#upload) · [ghi âm và transcript](#ghi-am) · [phân biệt người nói](#nguoi-noi) · [tóm tắt có bằng chứng](#bang-chung) · [hỏi đáp](#hoi-dap) · [xem lại và xuất biên bản](#xem-lai).
 
 <a id="upload"></a>
 

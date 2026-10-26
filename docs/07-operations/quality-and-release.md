@@ -31,7 +31,7 @@ docker compose config --quiet
 
 `pnpm typecheck` phải được xử lý lỗi trước khi gọi frontend release-ready. Test Python và lint không thay thế benchmark model hoặc security review.
 
-Lệnh khởi động, tải trước ASR model và kiểm tra Ollama từ worker nằm trong [README](../../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển). `/api/health/ready` và `scripts/e2e_smoke.py` kiểm tra phạm vi service/contract tương ứng; chúng không xác nhận chất lượng ASR/LLM, quyền truy cập trên mọi route hoặc chế độ offline. Cấu hình Compose hiện là development baseline; không xem việc `docker compose ps` hiển thị `Up` là release gate cho doanh nghiệp. Xem [điều kiện tự host](self-hosted-deployment.md) và [ranh giới bảo mật](../06-security/security-privacy.md).
+Lệnh khởi động, tải trước ASR model và kiểm tra Ollama từ worker nằm trong [hướng dẫn bắt đầu](../00-getting-started.md#4-chạy-toàn-bộ-dự-án-với-asr-và-llm-local). `/api/health/ready` và `scripts/e2e_smoke.py` kiểm tra phạm vi service/contract tương ứng; chúng không xác nhận chất lượng ASR/LLM, quyền truy cập trên mọi route hoặc chế độ offline. Cấu hình Compose hiện là development baseline; không xem việc `docker compose ps` hiển thị `Up` là release gate cho doanh nghiệp. Xem [điều kiện tự host](self-hosted-deployment.md) và [ranh giới bảo mật](../06-security/security-privacy.md).
 
 Lần kiểm tra tài liệu ngày **2026-10-20** đã chạy lại: API **23 passed** và worker
 **21 passed**. Live E2E smoke, `pnpm typecheck` và `pnpm lint:web` chưa được chạy

@@ -1,34 +1,42 @@
-# AI Meeting Assistant — bắt đầu ở đây
+# Tài liệu AI Meeting Assistant
 
-**Dự án làm gì?** Bạn tải file họp hoặc ghi âm trên trình duyệt. Hệ thống tạo bản ghi lời nói và dùng LLM để gợi ý bản tóm tắt, quyết định, việc cần làm và trả lời câu hỏi. Chọn model local hoặc dịch vụ API bằng `AI_MODE`. Khi cần kiểm tra một ý, bạn có thể mở lại đoạn âm thanh liên quan.
+AI Meeting Assistant nhận audio cuộc họp, tạo transcript và gợi ý nội dung có nguồn dẫn để người dùng kiểm tra. Bắt đầu ở [README repository](../README.md) nếu bạn muốn chạy thử ngay.
 
-```text
-Ghi âm / tải file → Xử lý âm thanh → Bản ghi → AI gợi ý → Người dùng xem lại
-```
+**Hiện trạng:** đây là MVP cho môi trường phát triển. Các tài liệu PRD, lộ trình và kiến trúc đích mô tả cả phần chưa triển khai. Khi cần xác định hành vi hiện tại, đối chiếu code, test và [bảng trạng thái](00-getting-started.md#2-trạng-thái-hiện-tại). Không dùng cấu hình Compose hiện tại cho dữ liệu họp nhạy cảm.
 
-**Hiện trạng:** đây là bản chạy thử trên máy cá nhân. Có thể tạo cuộc họp, tải hoặc ghi âm, xử lý bản ghi, xem gợi ý và hỏi đáp cơ bản. Độ chính xác của nhận dạng giọng nói, phân biệt người nói và tóm tắt chưa được đo trên bộ dữ liệu họp thực tế. Nội dung AI tạo ra cần người dùng kiểm tra trước khi chia sẻ.
+## Đọc theo nhu cầu
 
-**Dữ liệu thật:** bản cài hiện tại chưa có đủ phân quyền, bảo vệ dữ liệu và hạ tầng để dùng nguyên trạng cho cuộc họp nhạy cảm. Xem [điều kiện cần trước khi triển khai](07-operations/self-hosted-deployment.md).
-
-## Bạn muốn làm gì?
-
-| Nhu cầu | Đọc trang này |
+| Bạn cần | Bắt đầu từ |
 | --- | --- |
-| Chạy hệ thống trên Windows | [Hướng dẫn chạy toàn bộ hệ thống](../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển) |
-| Chuyển toàn bộ AI giữa local và API | [Hướng dẫn AI_MODE](07-operations/ai-mode-configuration.md) |
-| Hiểu các biến env và chỉnh tùy chọn nâng cao | [Tra cứu cấu hình env](07-operations/environment-reference.md) |
-| Gặp lỗi khi cài hoặc muốn chạy từng service | [Hướng dẫn chi tiết](00-getting-started.md) |
-| Chuẩn bị đưa lên máy chủ | [Điều kiện triển khai](07-operations/self-hosted-deployment.md) |
-| Bắt đầu sửa code | [Bản đồ code](02-architecture/codebase-guide.md) |
+| Chạy toàn bộ hệ thống hoặc xử lý lỗi | [Hướng dẫn bắt đầu](00-getting-started.md) |
+| Chọn model local hay Gemini API | [Cấu hình `AI_MODE`](07-operations/ai-mode-configuration.md) và [tra cứu biến môi trường](07-operations/environment-reference.md) |
+| Hiểu luồng xử lý và ranh giới service | [Kiến trúc hệ thống](02-architecture/system-architecture.md) và [ranh giới pipeline](02-architecture/pipeline-boundaries.md) |
+| Tìm chỗ sửa code | [Hướng dẫn codebase](02-architecture/codebase-guide.md) và [hướng dẫn đóng góp](../CONTRIBUTING.md) |
+| Xem điều kiện triển khai và chất lượng | [Tự host](07-operations/self-hosted-deployment.md) và [chất lượng, phát hành](07-operations/quality-and-release.md) |
 
-## Tài liệu chuyên sâu
+## Danh mục tài liệu
 
-Chỉ mở phần bạn đang cần. Những tài liệu này dành cho người phát triển hoặc người đánh giá dự án:
+### Sản phẩm và tính năng
 
-- **Sản phẩm:** [Mục tiêu và phạm vi trong PRD](01-product/master-prd.md); [các kiểu cuộc họp Agile](features/agile-meeting-summaries.md). PRD mô tả mục tiêu, không phải tất cả đã chạy được.
-- **Cách hệ thống hoạt động:** [Kiến trúc](02-architecture/system-architecture.md), [các tính năng chính](features/core-features.md), [từng bước xử lý âm thanh](features/audio-processing-flow.md), [đề xuất gán tên và nhận diện người nói](features/speaker-identification.md).
-- **Xây dựng và vận hành:** [API](04-api/api-contract.md), [dữ liệu](05-data/data-model.md), [bảo mật](06-security/security-privacy.md), [chất lượng và phát hành](07-operations/quality-and-release.md).
-- **Quyết định và nghiên cứu:** [quyết định kiến trúc đã chấp nhận](02-architecture/accepted-decisions.md), [thí nghiệm cần làm](08-research/experiments.md).
-- **Báo cáo:** [Daily Scrum ngày 24/10/2026](report/report1.md); [đánh giá diarization video 11](report/video-11-diarization-evaluation.md). Báo cáo ghi nhận tình trạng tại thời điểm lập.
+- [Master PRD](01-product/master-prd.md): yêu cầu và kiến trúc mục tiêu, không phải danh sách tính năng đã hoàn thành.
+- [Bản đồ quyết định kiến trúc](01-product/architecture-decision-map.md): liên kết quyết định D-01 đến D-12.
+- [Các tính năng chính](features/core-features.md): phạm vi và tình trạng theo tính năng.
+- [Quy trình xử lý âm thanh](features/audio-processing-flow.md): các bước từ ghi âm đến transcript.
+- [Định hướng Audio → Text](features/audio-to-text-roadmap.md), [phân biệt người nói](features/diarization.md) và [gán tên người nói](features/speaker-identification.md): hướng phát triển và giới hạn.
+- [Tóm tắt cuộc họp Agile](features/agile-meeting-summaries.md): khái niệm nghiệp vụ và cách áp dụng.
 
-Bản đặc tả gốc nằm tại [source/AI_Meeting_Assistant_v3.docx](source/AI_Meeting_Assistant_v3.docx); hình minh họa nằm trong `asset/`. Khi tài liệu mục tiêu và hành vi hiện tại khác nhau, code và test xác định trạng thái đã triển khai.
+### Thiết kế kỹ thuật
+
+- [Quyết định kiến trúc đã chấp nhận](02-architecture/accepted-decisions.md) và [kế hoạch chuyển `AI_MODE`](02-architecture/ai-mode-migration-plan.md).
+- [Công nghệ và trạng thái triển khai](02-architecture/technology-stack.md), [kiến trúc hệ thống](02-architecture/system-architecture.md), [ranh giới pipeline](02-architecture/pipeline-boundaries.md) và [hướng dẫn codebase](02-architecture/codebase-guide.md).
+- [Mô hình domain](03-domain/domain-model.md), [API contract](04-api/api-contract.md), [mô hình dữ liệu](05-data/data-model.md) và [bảo mật, quyền riêng tư](06-security/security-privacy.md).
+- [Thiết kế giao diện](09-frontend/ui-design.md).
+
+### Vận hành, nghiên cứu và báo cáo
+
+- [Cấu hình local/API](07-operations/ai-mode-configuration.md), [biến môi trường](07-operations/environment-reference.md), [tự host](07-operations/self-hosted-deployment.md) và [chất lượng, phát hành](07-operations/quality-and-release.md).
+- [Kế hoạch thí nghiệm](08-research/experiments.md): cách đo chất lượng trước khi công bố kết quả.
+- [Báo cáo triển khai diarization](report/diarization-implementation.md), [thử Nemotron 3](report/nemotron-3-diarization.md), [đánh giá video 11](report/video-11-diarization-evaluation.md) và [báo cáo Daily Scrum 24/10/2026](report/report1.md): kết quả tại thời điểm ghi nhận.
+- [Tài liệu nguồn](source/README.md): bản DOCX gốc và vai trò của nó.
+
+Các hình minh họa nằm trong `asset/`. [Tài liệu nguồn DOCX](source/AI_Meeting_Assistant_v3.docx) được giữ để đối chiếu; tài liệu Markdown và code là nơi cập nhật thiết kế và triển khai hiện tại.

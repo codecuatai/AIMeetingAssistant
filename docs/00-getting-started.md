@@ -1,6 +1,8 @@
 # Bắt đầu với dự án
 
-Trang này hướng dẫn vòng lặp **phát triển local bằng dữ liệu thử** sau khi clone repo. README có [các bước khởi động toàn bộ stack trên Windows](../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển); trang này bổ sung cách chạy native, kiểm tra và xử lý lỗi. Xem [hướng dẫn AI_MODE](07-operations/ai-mode-configuration.md) để chuyển local/API và [tra cứu env](07-operations/environment-reference.md) để chỉnh tùy chọn nâng cao. Nếu mục tiêu là mỗi doanh nghiệp tự host một bản riêng, đọc [thiết kế triển khai doanh nghiệp và các gate còn thiếu](07-operations/self-hosted-deployment.md). Chưa có profile production chạy được bằng một lệnh trong repo.
+Trang này là hướng dẫn đầy đủ để **chạy và phát triển local bằng dữ liệu thử**. [README repository](../README.md) có lệnh chạy nhanh; các bước bên dưới giải thích cấu hình, cách kiểm tra, chạy native và xử lý lỗi. Xem [cấu hình `AI_MODE`](07-operations/ai-mode-configuration.md) khi muốn đổi giữa local/API và [tra cứu biến môi trường](07-operations/environment-reference.md) khi cần tùy chỉnh. Bản triển khai cho dữ liệu thật còn thiếu các điều kiện trong [hướng dẫn tự host](07-operations/self-hosted-deployment.md).
+
+**Đi thẳng đến phần cần đọc:** [điều kiện cần](#3-điều-kiện-cần-và-những-gì-clone-repo-không-mang-theo) · [chạy Docker](#4-chạy-toàn-bộ-dự-án-với-asr-và-llm-local) · [xử lý lỗi](#44-khi-có-lỗi) · [chạy native](#45-cách-chạy-khác-cho-phát-triển) · [kiểm tra](#5-lệnh-kiểm-tra) · [vị trí sửa code](#7-nên-thay-đổi-ở-đâu).
 
 ## 1. Repository này là gì
 
@@ -141,7 +143,7 @@ Sau khi kiểm tra, nhấn `Ctrl+C` để ngừng xem log; worker vẫn chạy. 
 
 ### 4.5. Cách chạy khác cho phát triển
 
-Muốn chuyển toàn bộ AI sang API, điền nhóm `ASR_API_*`, `DIARIZATION_API_*` và `LLM_API_*` rồi đặt `AI_MODE=api_key`. LLM API đã chọn Gemini `gemini-3.5-flash-lite`; ASR/diarization API hiện để trống theo yêu cầu. Xem [hướng dẫn cấu hình AI_MODE](07-operations/ai-mode-configuration.md). Nếu chỉ test logic offline, `LLM_LOCAL_PROVIDER=heuristic` trong `AI_MODE=local` dùng quy tắc, không phải model ngôn ngữ.
+Muốn chuyển toàn bộ AI sang Gemini API, điền `GEMINI_API_KEYS` hoặc `GEMINI_API_KEY` trong `.env` và đặt `AI_MODE=api_key`. File mẫu đã chọn provider và model Gemini cho ASR, diarization và LLM; xem [hướng dẫn cấu hình `AI_MODE`](07-operations/ai-mode-configuration.md) trước khi chuyển. Nếu chỉ test logic offline, `LLM_LOCAL_PROVIDER=heuristic` trong `AI_MODE=local` dùng quy tắc, không phải model ngôn ngữ.
 
 Để hot reload frontend, cài Node.js/pnpm trên host, chạy `pnpm install`, `docker compose stop web`, rồi `pnpm dev:web`. Để debug API/worker native, cài Node.js 22+, pnpm 9+, Python 3.12+ và FFmpeg (nếu xử lý media). Giữ PostgreSQL, Redis và LocalStack trong Docker; chạy `docker compose stop api` trước khi mở API native. Trong terminal API, từ repo root:
 

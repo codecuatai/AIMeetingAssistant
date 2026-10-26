@@ -1,6 +1,6 @@
 # Tự host một bản triển khai cho mỗi doanh nghiệp
 
-Tài liệu này mô tả **mô hình triển khai mục tiêu và điều kiện cần hoàn thành**, không phải lệnh cài production đã sẵn sàng. Với hiện trạng ngày 2026-10-20, repository chỉ có [Compose cho phát triển](../../docker-compose.yml). Dùng [README](../../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển) để chạy thử bằng dữ liệu mẫu; chưa đưa bản ghi họp mật vào stack đó.
+Tài liệu này mô tả **mô hình triển khai mục tiêu và điều kiện cần hoàn thành**, không phải lệnh cài production đã sẵn sàng. Với hiện trạng ngày 2026-10-20, repository chỉ có [Compose cho phát triển](../../docker-compose.yml). Dùng [hướng dẫn bắt đầu](../00-getting-started.md#4-chạy-toàn-bộ-dự-án-với-asr-và-llm-local) để chạy thử bằng dữ liệu mẫu; chưa đưa bản ghi họp mật vào stack đó.
 
 ## 1. Ranh giới của mỗi bản cài
 

@@ -5,6 +5,8 @@
 | Dành cho | Product, Frontend, Backend, AI/audio, Research |
 | Bằng chứng | Code frontend/API/worker và component tests; chưa có benchmark WER/DER/latency |
 
+**Cách đọc:** [sơ đồ tổng thể](#1-sơ-đồ-quy-trình-tổng-thể) → [đường xử lý batch](#4-đường-offlinebatch-chi-tiết) → [kỹ thuật từng bước](#5-phân-tích-từng-kỹ-thuật) → [input/output](#6-inputoutput-và-nơi-lưu-dữ-liệu). Các mục đánh giá là kế hoạch đo, chưa phải kết quả benchmark.
+
 ## Tóm tắt cho người dùng
 
 Hệ thống nhận audio từ microphone, system audio hoặc file video/audio. Khi người dùng dừng ghi, file audio gốc được lưu trước và phát lại ngay từ trình duyệt. Worker sau đó chạy tuần tự các bước media/audio và transcript; mỗi artifact audio đã hoàn tất được lưu riêng để người dùng nghe lại trong lúc bước tiếp theo đang chạy. Sau khi transcript hoàn tất, nhánh tóm tắt/việc cần làm/quyết định và nhánh lập chỉ mục cho Hỏi đáp chạy độc lập.
