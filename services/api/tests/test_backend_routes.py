@@ -1,5 +1,7 @@
 """Kiểm thử hành vi API và miền: backend routes."""
 
+from urllib.parse import quote
+
 from fastapi.testclient import TestClient
 
 from main import app
@@ -78,6 +80,20 @@ def test_backend_validates_and_stores_audio_upload() -> None:
             f"/api/v1/meetings/{meeting_id}/assets",
             content=data,
             headers={"X-Filename": "meeting.wav", "Content-Type": "audio/wav"},
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["kind"] == "ORIGINAL_MEDIA"
+
+
+def test_backend_accepts_percent_encoded_utf8_filename() -> None:
+    """Tên tệp tiếng Việt được mã hóa an toàn trong HTTP header."""
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        filename = "Kỹ năng tổ chức 100% cuộc họp.mp4"
+        response = client.post(
+            f"/api/v1/meetings/{meeting_id}/assets",
+            content=b"\x00" * 4 + b"ftyp" + b"\x00" * 20,
+            headers={"X-Filename": f"UTF-8''{quote(filename)}", "Content-Type": "video/mp4"},
         )
         assert response.status_code == 201, response.text
         assert response.json()["kind"] == "ORIGINAL_MEDIA"
