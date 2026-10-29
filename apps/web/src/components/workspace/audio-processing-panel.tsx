@@ -1,5 +1,7 @@
 /** Hiển thị tiến trình và tài sản âm thanh từng giai đoạn. */
 import type { MeetingFixture } from "../../features/meetings/model";
+import { api } from "../../features/meetings/api";
+import { AudioPlayerBar } from "./audio-player-bar";
 import { AlertTriangle, Check, Clock, FileAudio, Users, CheckCircle2, Loader2, Play, Volume2 } from "lucide-react";
 
 const commonAudioSteps = [
@@ -121,7 +123,16 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
                 {asset?.downloadUrl && step.assetKind !== "PEAKS" && (
                   <div className="processing-audio-result">
                     <div className="processing-audio-label"><Volume2 size={14} /> Nghe audio sau bước này</div>
-                    <audio controls preload="metadata" src={asset.downloadUrl} aria-label={`Audio sau bước ${step.number}`} />
+                    <AudioPlayerBar
+                      playerId={`meeting-audio-${step.assetKind.toLowerCase()}`}
+                      preload="none"
+                      audioUrl={asset.downloadUrl}
+                      label={step.title}
+                      onRetryAudio={async () => {
+                        const refreshed = await api.listAssets(fixture.id);
+                        return refreshed.find((item) => item.objectKey === asset.objectKey)?.downloadUrl ?? undefined;
+                      }}
+                    />
                   </div>
                 )}
                 {!asset && isActive && (

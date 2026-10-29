@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "testMeetingId": "d6f82847-c4c0-4924-ab52-6ee157361835",
+  "sourceMeetingId": "dbef710d-d6e5-4ba4-b522-ac4a7e54d5a7",
+  "audit": {
+    "method": "independent_local_diarization",
+    "status": "applied",
+    "aliases": {
+      "SPEAKER_01": "SPEAKER_02"
+    },
+    "evidence": [
+      {
+        "sourceSpeaker": "SPEAKER_01",
+        "targetSpeaker": "SPEAKER_02",
+        "sourceAgreement": 1.0,
+        "targetAgreement": 0.9886,
+        "referenceSpeaker": "SPEAKER_01"
+      }
+    ],
+    "referenceProvider": "nemotron"
+  },
+  "utteranceCount": 34,
+  "manualMappingUsed": false,
+  "evidencePreserved": true,
+  "localModel": "Nemotron-3-Diarization",
+  "freshReferenceInference": true,
+  "httpTranscriptVerified": true,
+  "elapsedSeconds": 7.56
+}

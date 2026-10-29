@@ -9,7 +9,7 @@ AI Meeting Assistant nhận audio cuộc họp, tạo transcript và gợi ý n�
 | Bạn cần | Bắt đầu từ |
 | --- | --- |
 | Chạy toàn bộ hệ thống hoặc xử lý lỗi | [Hướng dẫn bắt đầu](00-getting-started.md) |
-| Chọn model local hay Gemini API | [Cấu hình `AI_MODE`](07-operations/ai-mode-configuration.md) và [tra cứu biến môi trường](07-operations/environment-reference.md) |
+| Chọn API, local hoặc auto và tự gộp nhãn giọng | [Cấu hình `AI_MODE`](07-operations/ai-mode-configuration.md) và [tra cứu biến môi trường](07-operations/environment-reference.md) |
 | Hiểu luồng xử lý và ranh giới service | [Kiến trúc hệ thống](02-architecture/system-architecture.md) và [ranh giới pipeline](02-architecture/pipeline-boundaries.md) |
 | Tìm chỗ sửa code | [Hướng dẫn codebase](02-architecture/codebase-guide.md) và [hướng dẫn đóng góp](../CONTRIBUTING.md) |
 | Xem điều kiện triển khai và chất lượng | [Tự host](07-operations/self-hosted-deployment.md) và [chất lượng, phát hành](07-operations/quality-and-release.md) |
@@ -34,7 +34,8 @@ AI Meeting Assistant nhận audio cuộc họp, tạo transcript và gợi ý n�
 
 ### Vận hành, nghiên cứu và báo cáo
 
-- [Cấu hình local/API](07-operations/ai-mode-configuration.md), [biến môi trường](07-operations/environment-reference.md), [tự host](07-operations/self-hosted-deployment.md) và [chất lượng, phát hành](07-operations/quality-and-release.md).
+- [Cấu hình API/local/auto và đối chiếu người nói](07-operations/ai-mode-configuration.md), [biến môi trường](07-operations/environment-reference.md), [tự host](07-operations/self-hosted-deployment.md) và [chất lượng, phát hành](07-operations/quality-and-release.md).
+- [Báo cáo cập nhật ngày 29/10/2026](report/ai-auto-and-speaker-corrections-2026-10-29.md): quota fallback, sửa câu ngắn, tự động/thủ công gộp nhãn và kết quả E2E với model local thật.
 - [Kế hoạch thí nghiệm](08-research/experiments.md): cách đo chất lượng trước khi công bố kết quả.
 - [Báo cáo triển khai diarization](report/diarization-implementation.md), [thử Nemotron 3](report/nemotron-3-diarization.md), [đánh giá video 11](report/video-11-diarization-evaluation.md) và [báo cáo Daily Scrum 24/10/2026](report/report1.md): kết quả tại thời điểm ghi nhận.
 - [Tài liệu nguồn](source/README.md): bản DOCX gốc và vai trò của nó.

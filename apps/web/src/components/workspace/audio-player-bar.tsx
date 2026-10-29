@@ -1,102 +1,129 @@
-/** Điều khiển phát audio và điều hướng theo thời gian. */
+/** Điều khiển một nguồn audio độc lập; các nguồn khác tự dừng khi phát nguồn này. */
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import { Play, Pause, Volume2, RotateCcw } from "lucide-react";
 
-/** Định nghĩa dữ liệu audio player bar props truyền giữa các thành phần. */
 interface AudioPlayerBarProps {
-  isPlaying: boolean;
-  onTogglePlay: () => void;
-  currentTime: number;
-  duration: number;
-  onSeek: (seconds: number) => void;
   audioUrl?: string;
-  onDurationChange?: (seconds: number) => void;
+  label?: string;
   disabled?: boolean;
+  playerId?: string;
+  preload?: "auto" | "metadata" | "none";
+  onDurationChange?: (seconds: number) => void;
+  onRetryAudio?: () => Promise<string | undefined>;
 }
 
-/** Định dạng số giây thành mốc thời gian dễ đọc. */
 function formatTime(seconds: number): string {
-  const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
-  const remaining = Math.floor(seconds % 60).toString().padStart(2, "0");
+  const safeSeconds = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const minutes = Math.floor(safeSeconds / 60).toString().padStart(2, "0");
+  const remaining = Math.floor(safeSeconds % 60).toString().padStart(2, "0");
   return `${minutes}:${remaining}`;
 }
 
-/** Điều khiển audio, tốc độ phát và vị trí nghe. */
+/** Mỗi instance sở hữu nguồn, tiến độ và điều khiển riêng; phát sẽ dừng các nguồn còn lại. */
 export function AudioPlayerBar({
-  isPlaying,
-  onTogglePlay,
-  currentTime,
-  duration,
-  onSeek,
   audioUrl,
-  onDurationChange,
+  label = "Audio gốc",
   disabled = false,
+  playerId,
+  preload = "auto",
+  onDurationChange,
+  onRetryAudio,
 }: AudioPlayerBarProps) {
   const [playbackRate, setPlaybackRate] = useState<1 | 1.25 | 1.5>(1);
   const [audioError, setAudioError] = useState(false);
+  const [isRetryingAudio, setIsRetryingAudio] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [refreshedAudioUrl, setRefreshedAudioUrl] = useState<string>();
   const audioRef = useRef<HTMLAudioElement>(null);
+  const retryAttemptedUrlRef = useRef<string | undefined>(undefined);
+  const sourceUrl = refreshedAudioUrl ?? audioUrl;
 
   useEffect(() => {
     setAudioError(false);
-    const audio = audioRef.current;
-    if (!audio || !audioUrl || disabled) return;
-    audio.playbackRate = playbackRate;
-    if (isPlaying) void audio.play().catch(() => undefined);
-    else audio.pause();
-  }, [audioUrl, disabled, isPlaying, playbackRate]);
+    setCurrentTime(0);
+    setDuration(0);
+    setRefreshedAudioUrl(undefined);
+  }, [audioUrl]);
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !audioUrl || disabled || !Number.isFinite(currentTime)) return;
-    // Timeupdate is emitted while playback is running. Only seek when the
-    // requested position differs materially; otherwise setting currentTime on
-    // every event makes the browser fight its own playback clock.
-    if (Math.abs(audio.currentTime - currentTime) > 0.25) {
-      audio.currentTime = Math.max(0, currentTime);
+    if (!audio) return;
+    if (!sourceUrl || disabled) {
+      audio.pause();
+      return;
     }
-  }, [audioUrl, currentTime, disabled]);
+    audio.playbackRate = playbackRate;
+    if (isPlaying) void audio.play().catch(() => setIsPlaying(false));
+    else audio.pause();
+  }, [sourceUrl, disabled, isPlaying, playbackRate]);
 
-  /** Chuyển lần lượt qua các tốc độ phát audio. */
-  const cycleRate = () => {
-    if (playbackRate === 1) setPlaybackRate(1.25);
-    else if (playbackRate === 1.25) setPlaybackRate(1.5);
-    else setPlaybackRate(1);
-  };
-
-  /** Phát hoặc tạm dừng audio hiện tại. */
-  const togglePlayback = () => {
-    if (disabled) return;
-    if (audioUrl && audioRef.current) {
-      if (isPlaying) audioRef.current.pause();
-      else void audioRef.current.play().catch(() => undefined);
+  async function handleAudioError() {
+    const resumeAfterRefresh = isPlaying;
+    setIsPlaying(false);
+    if (sourceUrl && onRetryAudio && retryAttemptedUrlRef.current !== sourceUrl) {
+      retryAttemptedUrlRef.current = sourceUrl;
+      setIsRetryingAudio(true);
+      try {
+        const freshUrl = await onRetryAudio();
+        if (freshUrl && freshUrl !== sourceUrl) {
+          retryAttemptedUrlRef.current = freshUrl;
+          setRefreshedAudioUrl(freshUrl);
+          setIsPlaying(resumeAfterRefresh);
+          return;
+        }
+      } catch {
+        // Keep the error visible if the source cannot be refreshed.
+      } finally {
+        setIsRetryingAudio(false);
+      }
     }
-    onTogglePlay();
-  };
+    setAudioError(true);
+  }
 
-  /** Tua audio đến vị trí được chọn trên dạng sóng. */
-  const handleWaveformClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+  function pauseOtherPlayers(current: HTMLAudioElement) {
+    document.querySelectorAll<HTMLAudioElement>("audio[data-meeting-audio]").forEach((audio) => {
+      if (audio !== current) audio.pause();
+    });
+  }
+
+  function togglePlayback() {
+    const audio = audioRef.current;
+    if (!audio || disabled) return;
+    if (audio.paused) void audio.play().catch(() => setIsPlaying(false));
+    else audio.pause();
+  }
+
+  function seekTo(seconds: number) {
+    const audio = audioRef.current;
+    if (!audio || disabled || !Number.isFinite(seconds)) return;
+    const next = Math.max(0, Math.min(duration || seconds, seconds));
+    audio.currentTime = next;
+    setCurrentTime(next);
+  }
+
+  function handleWaveformClick(event: React.MouseEvent<HTMLButtonElement>) {
     if (disabled || duration <= 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    onSeek(Math.floor(ratio * duration));
-  };
+    seekTo(ratio * duration);
+  }
 
-  /** Tua lùi audio 10 giây. */
-  const rewind10 = () => {
-    if (disabled) return;
-    onSeek(Math.max(0, currentTime - 10));
-  };
+  function cycleRate() {
+    setPlaybackRate((rate) => rate === 1 ? 1.25 : rate === 1.25 ? 1.5 : 1);
+  }
 
   return (
-    <footer className="audio-player panel-surface" aria-label="Thanh phát ghi âm">
+    <footer className="audio-player panel-surface" aria-label={`Điều khiển ${label}`}>
       <button
         className="play-button"
         onClick={togglePlayback}
-        aria-label={isPlaying ? "Tạm dừng ghi âm" : "Phát ghi âm"}
+        aria-label={isPlaying ? `Tạm dừng ${label}` : `Phát ${label}`}
         type="button"
-        disabled={disabled}
+        disabled={disabled || !sourceUrl}
       >
         {isPlaying ? <Pause size={18} /> : <Play size={18} style={{ marginLeft: "2px" }} />}
       </button>
@@ -104,9 +131,10 @@ export function AudioPlayerBar({
       <button
         className="rewind-button"
         type="button"
-        onClick={rewind10}
+        onClick={() => seekTo(currentTime - 10)}
         title="Tua lại 10 giây"
-        disabled={disabled}
+        aria-label={`Tua lại ${label} 10 giây`}
+        disabled={disabled || !sourceUrl}
       >
         <RotateCcw size={14} />
       </button>
@@ -115,58 +143,55 @@ export function AudioPlayerBar({
         <div className="audio-track-top">
           <strong className="audio-track-title">
             <Volume2 size={13} color={disabled ? "var(--muted)" : "var(--brand)"} />
-            {disabled ? "Chưa có tệp audio để phát" : isPlaying ? "Đang phát audio gốc" : "Audio gốc"}
+            {disabled ? "Chưa sẵn sàng phát audio" : isPlaying ? `Đang phát · ${label}` : label}
           </strong>
-          <span>
-            {formatTime(currentTime)} / {formatTime(duration)}
-          </span>
+          <span>{formatTime(currentTime)} / {formatTime(duration)}</span>
         </div>
 
         <button
-          className={`waveform ${disabled ? "disabled" : ""}`}
+          className={`waveform ${disabled || !sourceUrl ? "disabled" : ""}`}
           onClick={handleWaveformClick}
-          aria-label="Chọn vị trí trong bản ghi âm"
+          aria-label={`Chọn vị trí trong ${label}`}
           type="button"
-          disabled={disabled}
+          disabled={disabled || !sourceUrl}
         >
-          {duration > 0 && Array.from({ length: 96 }, (_, index) => {
-            const played = index / 96 < currentTime / duration;
-            // Generate a natural-looking audio waveform height pattern
-            const barHeight = 10 + ((index * 23 + (index % 5) * 11) % 22);
-            return (
-              <span
-                key={index}
-                className={played ? "played" : ""}
-                style={{ height: `${barHeight}px` }}
-              />
-            );
-          })}
+          {duration > 0 && Array.from({ length: 96 }, (_, index) => (
+            <span
+              key={index}
+              className={index / 96 < currentTime / duration ? "played" : ""}
+              style={{ height: `${10 + ((index * 23 + (index % 5) * 11) % 22)}px` }}
+            />
+          ))}
         </button>
       </div>
 
-      {audioUrl && (
+      {sourceUrl && (
         <audio
           ref={audioRef}
-          src={audioUrl}
-          preload="auto"
+          id={playerId}
+          data-meeting-audio="true"
+          src={sourceUrl}
+          preload={preload}
           onLoadedMetadata={(event) => {
             const loadedDuration = event.currentTarget.duration;
-            onDurationChange?.(loadedDuration);
-            if (Number.isFinite(loadedDuration) && currentTime > loadedDuration) onSeek(0);
-          }}
-          onError={() => setAudioError(true)}
-          onTimeUpdate={(event) => {
-            const nextTime = event.currentTarget.currentTime;
-            if (Number.isFinite(nextTime)) {
-              const cappedTime = duration > 0 ? Math.min(nextTime, duration) : nextTime;
-              onSeek(cappedTime);
+            if (Number.isFinite(loadedDuration) && loadedDuration > 0) {
+              setDuration(loadedDuration);
+              onDurationChange?.(loadedDuration);
             }
           }}
-          onEnded={() => {
-            onSeek(0);
-            if (isPlaying) onTogglePlay();
+          onError={() => { void handleAudioError(); }}
+          onPlay={(event) => {
+            pauseOtherPlayers(event.currentTarget);
+            setIsPlaying(true);
+            retryAttemptedUrlRef.current = undefined;
           }}
-          aria-label="Audio cuộc họp"
+          onPause={() => setIsPlaying(false)}
+          onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+          onEnded={() => {
+            setCurrentTime(0);
+            setIsPlaying(false);
+          }}
+          aria-label={`Audio ${label}`}
         />
       )}
 
@@ -175,13 +200,13 @@ export function AudioPlayerBar({
         onClick={cycleRate}
         title="Tốc độ phát"
         className="playback-rate-button"
-        disabled={disabled}
+        disabled={disabled || !sourceUrl}
       >
         {playbackRate}x
       </button>
 
       <span className={`audio-status ${disabled || audioError ? "unavailable" : ""}`}>
-        <i /> {audioError ? "Không thể tải audio" : audioUrl ? (audioUrl.startsWith("blob:") ? "Audio vừa ghi" : "Audio từ kho lưu trữ") : "Chưa có audio"}
+        <i /> {isRetryingAudio ? "Đang tải lại audio…" : audioError ? "Không thể tải audio" : sourceUrl ? (sourceUrl.startsWith("blob:") ? "Audio vừa ghi" : "Audio đã sẵn sàng") : "Chưa có audio"}
       </span>
     </footer>
   );

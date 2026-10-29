@@ -13,6 +13,15 @@ class InMemoryMeetingRepository:
     def __init__(self) -> None:
         """Lưu cấu hình kết nối và chuẩn bị repository cho các thao tác dữ liệu."""
         self._records: dict[str, MeetingRecord] = {}
+        self._previews: dict[tuple[str, int], dict] = {}
+
+    def transcript_preview(self, meeting_id, revision):
+        return self._previews.get((meeting_id, revision), {})
+
+    def save_recording_preview(self, meeting_id, revision, preview):
+        record = self.get(meeting_id)
+        if record and record.status.value == "RECORDING" and record.pipeline_revision == revision:
+            self._previews[(meeting_id, revision)] = preview
 
     def add(self, record: MeetingRecord) -> MeetingRecord:
         """Thêm bản ghi vào repository để các bước sau truy xuất được tại bộ nhớ."""
@@ -47,6 +56,22 @@ class InMemoryMeetingRepository:
         """Trả về utterances từ in memory cuộc họp repository."""
         record = self._records.get(meeting_id)
         return list(record.utterances) if record else []
+
+    def merge_speakers(self, meeting_id: str, revision: int, source: str, target: str) -> int:
+        record = self._records[meeting_id]
+        labels = {row.get("speakerLabel") for row in record.utterances}
+        if source not in labels or target not in labels:
+            raise ValueError("Nhãn người nói không có trong bản ghi hiện tại.")
+        count = 0
+        for row in record.utterances:
+            if row.get("speakerLabel") == source:
+                row["speakerLabel"] = target
+                count += 1
+        record.speaker_corrections = {
+            key: target if value == source else value for key, value in record.speaker_corrections.items()
+        }
+        record.speaker_corrections[source] = target
+        return count
 
     def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
         """Lưu tài sản trong kho dữ liệu của thành phần."""

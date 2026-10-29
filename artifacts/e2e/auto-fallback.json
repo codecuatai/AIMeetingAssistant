@@ -1,0 +1,51 @@
+{
+  "status": "passed",
+  "cloudResponse": 429,
+  "localModels": "real",
+  "audioLanguage": "en",
+  "restWebsocketSmoke": "passed",
+  "realAudioPipeline": "passed",
+  "meetingId": "f4be8218-afaf-4ee4-a2c0-a2f58b0e74d0",
+  "metadata": {
+    "SPEECH_TO_TEXT": {
+      "mode": "auto",
+      "model": "large-v3-turbo",
+      "provider": "faster_whisper",
+      "executionMode": "local"
+    },
+    "SPEAKER_DIARIZATION": {
+      "mode": "auto",
+      "model": "speaker-diarization-community-1",
+      "provider": "nemotron",
+      "executionMode": "local"
+    },
+    "INTELLIGENCE": {
+      "mode": "auto",
+      "model": "qwen3:4b-instruct",
+      "provider": "ollama",
+      "executionMode": "local"
+    }
+  },
+  "transcript": [
+    "Meeting update",
+    "LAN will update the API tomorrow",
+    "We decided to keep PostgreSQL",
+    "MEN will test the release on Friday",
+    "These are the agreed action items"
+  ],
+  "quotaRequests": {
+    "/v1/chat/completions": 3,
+    "/upload/v1beta/files": 1
+  },
+  "elapsedSeconds": 82.53,
+  "liveApplicationSmoke": {
+    "status": "passed",
+    "initialAttempt": {
+      "stage": "chat",
+      "status": "client_timeout",
+      "requestTimeoutSeconds": 20
+    },
+    "baseUrl": "http://localhost:8000",
+    "requestTimeoutSeconds": 360
+  }
+}

@@ -6,7 +6,7 @@ Sau khi xử lý một cuộc họp, hệ thống hiện có thể chia lời n�
 
 Tính năng đề xuất hoạt động như sau: lúc đầu hệ thống **chưa biết người nói là ai**; nó chỉ chia âm thanh thành `SPEAKER_00`, `SPEAKER_01`... Người quản lý cuộc họp (manager hoặc host) nghe và gán tên thật cho từng nhãn. Hệ thống lưu đặc điểm giọng nói gắn với tên đó vào cơ sở dữ liệu. Từ cuộc họp sau, khi giọng mới khớp đủ chắc chắn với hồ sơ đã lưu, hệ thống **tự gán tên người đó vào bản ghi**. Chỉ khi không nhận diện đủ chắc chắn, hệ thống mới để **Chưa xác định** cho manager xử lý.
 
-**Trạng thái ngày 24/10/2026:** dự án đã có ASR, diarization và transcript hiển thị nhãn speaker. Chức năng manager gán tên, lưu hồ sơ giọng và tự nhận diện tên giữa các cuộc họp **chưa được triển khai**. Đây là đề xuất phát triển, không phải kết quả đã đạt.
+**Trạng thái ngày 29/10/2026:** đã có ASR, diarization, gộp nhãn thủ công và tự đối chiếu bằng Nemotron local để gộp nhãn giọng ngắn bị tách lẻ **trong cùng bản ghi**. Chức năng manager gán tên thật, lưu hồ sơ giọng và tự nhận diện tên giữa các cuộc họp **chưa được triển khai**. Các phần đăng ký/nhận diện giọng bên dưới vẫn là đề xuất; xem [báo cáo cập nhật](../report/ai-auto-and-speaker-corrections-2026-10-29.md) cho phạm vi đã làm.
 
 ## 2. Ví dụ dễ hình dung
 

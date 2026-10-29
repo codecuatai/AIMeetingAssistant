@@ -1,5 +1,7 @@
 """Adapter xác định người nói; chọn adapter theo cấu hình runtime."""
 
+from dataclasses import replace
+
 from core.config import WorkerSettings
 from infrastructure.storage import ObjectStore
 
@@ -9,6 +11,14 @@ from .nemotron import NemotronDiarizationProvider
 
 def build_diarization_provider(settings: WorkerSettings, store: ObjectStore):
     """Tạo diarization nhà cung cấp từ dữ liệu đầu vào."""
+    if settings.ai_mode == "auto" and settings.local_fallback is not None:
+        from providers.auto import AutoProvider
+
+        primary = replace(settings, ai_mode="api_key", local_fallback=None)
+        local = replace(settings, **settings.local_fallback.as_settings())
+        return AutoProvider(build_diarization_provider(primary, store), {
+            "diarize": lambda: build_diarization_provider(local, store),
+        }, primary, local)
     if settings.diarization_provider == "gemini":
         from providers.asr.gemini import GeminiSpeechProvider
 

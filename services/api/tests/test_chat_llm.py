@@ -2,7 +2,7 @@
 
 import io
 import json
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -95,3 +95,52 @@ def test_chat_reports_provider_failure_without_exposing_details(monkeypatch, con
     with pytest.raises(chat.ChatLlmError, match="Không thể kết nối") as failure:
         chat.answer_from_evidence("Ai phụ trách?", citations, config)
     assert "private-provider-detail" not in str(failure.value)
+
+
+@pytest.mark.parametrize("mode,status,should_fallback", [("auto", 429, True), ("auto", 402, True),
+                                                        ("api_key", 429, False), ("auto", 401, False),
+                                                        ("auto", 500, False)])
+def test_chat_auto_fallback_calls_local_model_and_keeps_evidence_validation(monkeypatch, config, citations, mode, status, should_fallback):
+    from ai_runtime import resolve_profile
+
+    local = resolve_profile({"AI_MODE": "local", "LLM_LOCAL_PROVIDER": "ollama", "LLM_LOCAL_MODEL": "local-model"})
+    config = config.model_copy(update={"ai_mode": mode, "local_fallback": local if mode == "auto" else None})
+    calls = []
+
+    def respond(req, timeout):
+        calls.append(req.full_url)
+        if len(calls) == 1:
+            raise HTTPError(req.full_url, status, "private-provider-detail", {}, None)
+        assert req.full_url == "http://localhost:11434/v1/chat/completions"
+        assert json.loads(req.data)["model"] == "local-model"
+        result = {"answer": "Lan phụ trách API.", "citations": [{"sourceId": "s1", "exactQuote": "Lan sẽ cập nhật API."}]}
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps(result)}}]}).encode())
+
+    monkeypatch.setattr(chat.request, "urlopen", respond)
+    if should_fallback:
+        assert chat.answer_from_evidence("Ai phụ trách?", citations, config) == ("Lan phụ trách API.", citations)
+        assert len(calls) == 2
+    else:
+        with pytest.raises(chat.ChatLlmError) as failure:
+            chat.answer_from_evidence("Ai phụ trách?", citations, config)
+        assert len(calls) == 1
+        assert "private-provider-detail" not in str(failure.value)
+
+
+def test_local_fallback_cannot_bypass_evidence_verification(monkeypatch, config, citations):
+    from ai_runtime import resolve_profile
+
+    local = resolve_profile({"AI_MODE": "local"})
+    config = config.model_copy(update={"ai_mode": "auto", "local_fallback": local})
+    calls = []
+
+    def respond(req, timeout):
+        calls.append(1)
+        if len(calls) == 1:
+            raise HTTPError(req.full_url, 429, "quota", {}, None)
+        result = {"answer": "Unsupported", "citations": [{"sourceId": "s99", "exactQuote": "invented"}]}
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps(result)}}]}).encode())
+
+    monkeypatch.setattr(chat.request, "urlopen", respond)
+    with pytest.raises(chat.ChatLlmError, match="nguồn dẫn hợp lệ"):
+        chat.answer_from_evidence("Ai phụ trách?", citations, config)

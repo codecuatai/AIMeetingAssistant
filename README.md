@@ -10,20 +10,20 @@ Ghi âm / tải file → Xử lý âm thanh → Transcript → AI gợi ý → N
 
 ## Chạy thử trên Windows
 
-Cần Git, Docker Desktop (Linux containers và Compose) và Ollama chạy trên Windows. Lần đầu cần mạng để tải image, package và model. Nếu chưa có checkout, chạy hai lệnh đầu từ thư mục muốn đặt repository. Các lệnh còn lại chạy tại thư mục gốc repository:
+Cần Git và Docker Desktop (Linux containers và Compose). Mặc định `auto` ưu tiên Gemini API: điền `GEMINI_API_KEYS` trong `.env` và chuẩn bị model local để hệ thống tự chạy tiếp khi API hết quota. Phần local cần Ollama và model/dịch vụ local tương ứng. Nếu chưa có checkout, chạy hai lệnh đầu từ thư mục muốn đặt repository. Các lệnh còn lại chạy tại thư mục gốc repository:
 
 ```powershell
 git clone https://github.com/codecuatai/AIMeetingAssistant.git
 Set-Location .\AIMeetingAssistant
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-ollama pull qwen3:4b-instruct
+# Điền GEMINI_API_KEYS trong .env (AI_MODE=auto mặc định, ưu tiên API).
 docker compose config --quiet
 docker compose up -d --build
 docker compose ps
 Invoke-RestMethod http://localhost:8000/api/health/ready
 ```
 
-Nếu đã clone repository, bắt đầu từ lệnh tạo `.env`. File mẫu chọn `AI_MODE=local`, Faster-Whisper `large-v3-turbo` và Ollama `qwen3:4b-instruct`. Ollama chạy trên host; Compose chạy web, API, worker, PostgreSQL, Redis và LocalStack. Model ASR tải khi xử lý audio đầu tiên, nên lần chạy đầu có thể lâu. `.env` và model weights không được lưu trong Git.
+Nếu đã clone repository, bắt đầu từ lệnh tạo `.env`. File mẫu chọn `AI_MODE=auto`: Gemini xử lý speech/người nói và LLM trước, hệ thống tự chuyển bước đang xử lý sang local khi API hết quota (HTTP 429/402). Không cần đổi cấu hình hoặc bấm chạy lại khi fallback. Có thể chọn `AI_MODE=api_key` để chỉ dùng API, hoặc `AI_MODE=local` để chỉ dùng local. Nhóm local chọn Faster-Whisper `large-v3-turbo`, energy diarization và Ollama `qwen3:4b-instruct`; cần chuẩn bị model local trước khi dùng local/auto. Compose chạy web, API, worker, PostgreSQL, Redis và LocalStack; Ollama chạy riêng trên host. `.env` và model weights không được lưu trong Git.
 
 Mở [trang tạo cuộc họp](http://localhost:3000/meetings/new), tải audio thử hoặc ghi âm, rồi bắt đầu xử lý trên giao diện. [Danh sách cuộc họp](http://localhost:3000/meetings) và [API docs](http://localhost:8000/docs) giúp kiểm tra kết quả. Nếu gặp lỗi, xem [hướng dẫn từng bước và bảng xử lý sự cố](docs/00-getting-started.md#44-khi-có-lỗi).
 

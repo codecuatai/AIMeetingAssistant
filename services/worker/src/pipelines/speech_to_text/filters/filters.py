@@ -1,6 +1,7 @@
 """Lọc kết quả nhận dạng giọng nói; loại đoạn ASR lặp, bất thường hoặc không có nội dung."""
 
 import re
+import math
 from collections.abc import Iterable
 
 from ..models import TranscriptSegment
@@ -24,9 +25,13 @@ def is_repetitive(text: str) -> bool:
 
 def is_implausibly_fast(text: str, duration_seconds: float) -> bool:
     """Xác định liệu implausibly fast có thỏa điều kiện hay không."""
-    if duration_seconds <= 0:
+    if not math.isfinite(duration_seconds) or duration_seconds <= 0:
         return True
-    return len(text.split()) / duration_seconds > 6.0 or len(text) / duration_seconds > 32.0
+    # Word timestamps may round a short interjection down to less than a second.
+    # Use a one-second floor so five valid Vietnamese syllables in 0.8s survive,
+    # while long bursts and invalid/non-positive timestamps remain rejected.
+    effective_duration = max(1.0, duration_seconds)
+    return len(text.split()) / effective_duration > 6.0 or len(text) / effective_duration > 32.0
 
 
 def is_hallucination_signature(text: str) -> bool:

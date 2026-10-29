@@ -23,3 +23,4 @@ class MeetingRecord:
     review_status: str = "DRAFT"
     utterances: list[dict[str, object]] = field(default_factory=list)
     assets: list[dict[str, object]] = field(default_factory=list)
+    speaker_corrections: dict[str, str] = field(default_factory=dict)

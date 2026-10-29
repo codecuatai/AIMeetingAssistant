@@ -9,7 +9,7 @@
 
 ## Tóm tắt cho người dùng
 
-Hệ thống nhận audio từ microphone, system audio hoặc file video/audio. Khi người dùng dừng ghi, file audio gốc được lưu trước và phát lại ngay từ trình duyệt. Worker sau đó chạy tuần tự các bước media/audio và transcript; mỗi artifact audio đã hoàn tất được lưu riêng để người dùng nghe lại trong lúc bước tiếp theo đang chạy. Sau khi transcript hoàn tất, nhánh tóm tắt/việc cần làm/quyết định và nhánh lập chỉ mục cho Hỏi đáp chạy độc lập.
+Hệ thống nhận audio từ microphone, system audio hoặc file video/audio. Trong lúc worker chạy ASR, UI hiển thị phần chữ tạm tăng dần; với ghi âm, browser gửi các đoạn audio khoảng 10 giây để tạo preview trong tab ASR ngay cả khi người dùng chuyển tab. Khi người dùng dừng ghi, file audio gốc được lưu và pipeline batch tạo transcript chính thức cùng người nói. Mỗi artifact audio có player riêng trong bước tương ứng; phát một nguồn sẽ tự dừng các nguồn khác. Player audio gốc giữ vị trí ở cuối workspace khi chuyển tab. Sau khi transcript hoàn tất, nhánh tóm tắt/việc cần làm/quyết định và nhánh lập chỉ mục cho Hỏi đáp chạy độc lập.
 
 ## 1. Sơ đồ quy trình tổng thể
 
@@ -39,8 +39,8 @@ Ba bước đầu bắt buộc theo thứ tự: lưu bản ghi → xử lý audi
 
 | Đường xử lý | Dùng khi nào | Kết quả hiện tại |
 | --- | --- | --- |
-| Ghi và lưu | Người dùng đang thu âm | Browser giữ Blob, tạo audio URL phát lại ngay, sau đó upload `ORIGINAL_MEDIA` |
-| Offline/batch | Sau khi file đã lưu | FFmpeg artifacts, normalized WAV, peaks, ASR, filters, diarization và transcript |
+| Ghi và lưu | Người dùng đang thu âm | Browser giữ Blob; cứ khoảng 10 giây gửi một đoạn riêng để nhận dạng preview. Khi dừng, file đầy đủ được upload thành `ORIGINAL_MEDIA` và chạy batch |
+| Offline/batch | Sau khi file đã lưu hoặc video/audio được tải lên | FFmpeg artifacts, normalized WAV, peaks, ASR preview, filters, diarization và transcript chính thức |
 | Hậu xử lý | Sau transcript | Extraction summary/action/decision song song với RAG indexing cho Hỏi đáp |
 
 ## 3. Ghi âm và lưu bản gốc
@@ -58,7 +58,7 @@ Frontend dùng:
 
 **Thực tế hiện tại:** browser trộn thành một track trước khi gửi. Đây chưa phải hai kênh độc lập để làm acoustic echo cancellation chính xác.
 
-Khi người dùng bấm dừng, frontend ghép các `MediaRecorder` chunk thành một `File`. `URL.createObjectURL(file)` được đưa ngay vào audio player để phát lại cục bộ. Song song sau đó, file được upload vào `ORIGINAL_MEDIA`; pipeline chỉ được dispatch sau khi API lưu file thành công.
+Trong lúc ghi, một `MediaRecorder` riêng tạo đoạn khoảng 10 giây và gửi qua WebSocket tới API; API nhận dạng từng đoạn và lưu phần chữ tạm theo revision. `MediaRecorder` chính vẫn giữ file đầy đủ. Người dùng có thể đổi tab trong khi thu âm; component vẫn được giữ mounted và preview đọc được ở tab ASR. Khi bấm dừng, frontend ghép chunk thành `File`, phát từ thanh audio dùng chung và upload `ORIGINAL_MEDIA`; pipeline batch chỉ được dispatch sau khi API lưu file thành công. Kết quả batch là transcript chính thức và có thể sửa preview.
 
 ## 4. Đường offline/batch chi tiết
 
@@ -71,9 +71,10 @@ Khi người dùng bấm dừng, frontend ghép các `MediaRecorder` chunk thàn
 | 5. Voice activity artifact | Audio đã khử nhiễu | giảm mức khoảng lặng, giữ timeline | `VOICE_ACTIVITY_AUDIO` | Implemented locally |
 | 6. Chuẩn hóa ASR | Audio đã khử nhiễu | mono, 16-bit PCM WAV, 16 kHz | `NORMALIZED_AUDIO` | Implemented locally |
 | 7. Waveform | normalized WAV | gom biên độ vào 2.048 bucket | `PEAKS` JSON | Implemented locally; UI chưa dùng WaveSurfer |
-| 8. ASR | normalized WAV | Faster-Whisper local mặc định theo cấu hình runtime (`large-v3-turbo`, INT8) hoặc provider adapter + transcript filters | transcript segments | Implemented; chất lượng model chưa benchmark |
+| 8. ASR | normalized WAV | API trước trong `auto`; Faster-Whisper local khi fallback quota hoặc chọn `local`; transcript filters | transcript segments | Implemented; chất lượng model chưa benchmark |
 | 9. Voice spans | normalized WAV | RMS energy VAD, frame 30 ms | voice spans | Prototype |
-| 10. Speaker alignment | voice spans + transcript segments | majority-overlap alignment | speaker label trên utterance | Prototype / Partial |
+| 10. Speaker alignment | normalized WAV + transcript segments | Gemini/Pyannote/Nemotron theo profile, hoặc energy một nhãn; căn chỉnh theo overlap/word timestamps khi có | speaker label trên utterance | Implemented; chất lượng cần benchmark |
+| 11. Đối chiếu nhãn ngắn | speaker turns + trích đoạn audio | Nemotron độc lập trong `auto` với local fallback phù hợp; áp dụng chỉnh nhãn thủ công đã lưu | nhãn đã đối chiếu, audit theo revision | Implemented; giữ nguyên khi thiếu bằng chứng |
 
 ### Lưu ý về audio đưa vào ASR
 
@@ -129,19 +130,27 @@ Pipeline tạo `VOICE_ACTIVITY_AUDIO` để kiểm tra và hiển thị artifact
 
 **Batch filters hiện tại:** normalize khoảng trắng/thuật ngữ, loại câu lặp, loại tốc độ nói bất khả thi, loại một số hallucination signature và deduplicate segment trùng nhau.
 
-**Giới hạn:** chưa có glossary versioning đầy đủ, chưa benchmark WER/technical-term recall và realtime chưa chạy toàn bộ filter chain.
+**Giới hạn:** chưa có glossary versioning đầy đủ hoặc benchmark WER/technical-term recall. Preview ghi âm nhận dạng các đoạn độc lập nên chưa nối ngữ cảnh giữa đoạn; batch cuối chạy lại toàn bộ file với filter chain và diarization.
+
+### 5.5.1 ASR preview trong lúc xử lý
+
+Worker phát bản text tích lũy theo revision vào `ASR_PREVIEW`; UI lấy preview định kỳ và thay bằng transcript chính thức khi pipeline hoàn tất. Faster-Whisper có thể cập nhật theo segment; provider API chỉ cập nhật khi trả kết quả từng phần. Nếu provider chỉ trả response cuối, preview xuất hiện sau response đó. Preview không chứa diarization cuối và không thay thế transcript batch.
+
+Khi ghi âm, API nhận các đoạn audio độc lập khoảng 10 giây từ WebSocket, nhận dạng đoạn rồi nối text tạm. Đây là near-real-time theo từng đoạn, không phải streaming PCM liên tục hoặc streaming token từ model. Khi dừng ghi âm, pipeline chạy batch trên file hoàn chỉnh để chốt nội dung và nhãn speaker.
+
+Mỗi artifact có player riêng trong thẻ bước xử lý; các player vẫn được mount khi ẩn tab để audio đang phát không bị ngắt khi đổi tab. Player audio gốc luôn nằm dưới nội dung workspace. Bắt đầu phát một nguồn sẽ tự dừng mọi nguồn khác. Nếu URL ký trước hết hạn, player tương ứng tự xin URL mới một lần rồi thử lại.
 
 **Code chính:** `services/worker/src/pipelines/speech_to_text/` và `services/worker/src/providers/asr/`.
 
-### 5.6 Energy diarization và majority-overlap alignment
+### 5.6 Diarization, căn chỉnh và sửa nhãn
 
 **Mục đích:** gắn một speaker label tạm vào transcript segment.
 
-**Cách làm hiện tại:** energy provider tạo một turn `SPEAKER_00` cho mỗi voice span; alignment chọn speaker turn có thời gian giao nhau lớn nhất với transcript segment.
+**Cách làm hiện tại:** profile API/local/auto chọn provider diarization. Gemini trả transcript và speaker cùng request; local có Pyannote/Nemotron. Energy chỉ tạo `SPEAKER_00` cho các voice span. Alignment xét overlap và tách đoạn tại ranh giới speaker khi ASR có timestamp từng từ. Trong `auto` với Nemotron dự phòng, worker có thể trích audio đối chiếu nhãn ngắn rồi tự gộp; gộp tay đã lưu được ưu tiên.
 
-**Giới hạn:** provider hiện tại chưa phân biệt nhiều người nói thật sự. Pyannote/server diarization, voice sample và speaker rename là target.
+**Giới hạn:** tự gộp hiện tập trung nhãn 0,5–3 giây có giọng tham chiếu đủ dài, không sửa mọi lỗi phân cụm. Chưa có đăng ký giọng/tên thật xuyên meeting hoặc DER benchmark. ASR preview cho upload hiển thị text tạm; speaker diarization chỉ hoàn tất trong batch. Xem [báo cáo 29/10](../report/ai-auto-and-speaker-corrections-2026-10-29.md).
 
-**Code chính:** `services/worker/src/providers/diarization/energy.py` và `services/worker/src/pipelines/speaker_diarization/alignment.py`.
+**Code chính:** `services/worker/src/providers/diarization/`, `services/worker/src/pipelines/speaker_diarization/alignment.py`, `services/worker/src/pipelines/speaker_diarization/auto_merge.py` và `services/worker/src/pipelines/runner.py`.
 
 ### 5.7 EchoGate và TranscriptEcho
 

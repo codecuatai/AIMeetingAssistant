@@ -29,8 +29,6 @@ import {
   Loader2,
   AlertCircle,
   Clock3,
-  Play,
-  Pause,
   ArrowRight,
 } from "lucide-react";
 
@@ -166,10 +164,9 @@ export function MeetingWorkspace({
   // explicit deep link to another tab.
   const [activeTab, setActiveTab] = useState<MeetingTab>(tabFromHash("recording"));
   const [activeSource, setActiveSource] = useState("s2");
-  const [currentTime, setCurrentTime] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDuration, setMediaDuration] = useState(0);
   const [localAudioUrl, setLocalAudioUrl] = useState<string>();
+  const [recordingActive, setRecordingActive] = useState(false);
   const [isRetryingSummary, setIsRetryingSummary] = useState(false);
   const [summaryRetryError, setSummaryRetryError] = useState<string | null>(null);
   const [speakerRetryError, setSpeakerRetryError] = useState<string | null>(null);
@@ -186,9 +183,8 @@ export function MeetingWorkspace({
     const isNewMeeting = meetingIdRef.current !== fixture.id;
     setCurrentFixture((previous) => keepStableAssetUrls(previous, fixture));
     if (isNewMeeting) {
-      setCurrentTime(0);
       setActiveSource("s2");
-      setIsPlaying(false);
+      setLocalAudioUrl(undefined);
       setMediaDuration(fixture.transcript.at(-1)?.endTime ?? 0);
       setActiveTab(tabFromHash("recording"));
     }
@@ -198,7 +194,7 @@ export function MeetingWorkspace({
   const output = currentFixture.output.executiveSummary8Groups;
   const transcript = currentFixture.transcript;
   const duration = mediaDuration || transcript.at(-1)?.endTime || 0;
-  const audioUrl = localAudioUrl ?? currentFixture.audioUrl;
+  const originalAudioUrl = localAudioUrl ?? currentFixture.audioUrl;
   const speakerCount = new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0]).filter((label) => label !== "SPEAKER_UNKNOWN")).size;
   const uploadedMedia = [...(currentFixture.assets ?? [])].reverse().find((asset) => asset.kind === "ORIGINAL_MEDIA");
   const isUploadedMeeting = currentFixture.operationalMode !== "REALTIME_STREAMING";
@@ -219,12 +215,12 @@ export function MeetingWorkspace({
     const source = transcript.find((row) => row.sourceId === sourceId);
     if (!source) return;
     setActiveSource(sourceId);
-    setCurrentTime(source.startTime);
-    if (audioUrl) {
-      if (activeTab !== "recording") changeTab("recording");
-      setIsPlaying(true);
+    const audio = document.getElementById("original-meeting-audio") as HTMLAudioElement | null;
+    if (audio && originalAudioUrl) {
+      audio.currentTime = source.startTime;
+      void audio.play().catch(() => undefined);
     }
-  }, [activeTab, audioUrl, transcript]);
+  }, [originalAudioUrl, transcript]);
 
   /** Chuyển tab và cập nhật URL hash. */
   function changeTab(tab: MeetingTab) {
@@ -267,6 +263,15 @@ export function MeetingWorkspace({
     } finally {
       setIsRetryingSpeakers(false);
     }
+  }
+
+  async function mergeSpeakers(source: string, target: string) {
+    await api.mergeSpeakers(currentFixture.id, source, target);
+    setCurrentFixture((previous) => ({
+      ...previous,
+      transcript: previous.transcript.map((row) => row.speakerLabel === source ? { ...row, speakerLabel: target } : row),
+    }));
+    await onRefresh?.();
   }
 
   /** Tạo và tải xuống bản xuất cuộc họp. */
@@ -382,18 +387,22 @@ export function MeetingWorkspace({
         </div>
 
         <main className="meeting-content panel-surface">
-          {activeTab === "recording" && (
-            currentFixture.operationalMode === "REALTIME_STREAMING" ? (
+          {recordingActive && activeTab !== "recording" && <div className="processing-banner" role="status"><strong>Đang ghi âm · Bản ghi tạm cập nhật trong tab ASR</strong><button type="button" className="button button-ghost" onClick={() => changeTab("recording")}>Về điều khiển ghi âm</button></div>}
+          {currentFixture.operationalMode === "REALTIME_STREAMING" && <div hidden={activeTab !== "recording"}>
               <LiveRecordingPanel
+                key={currentFixture.id}
                 meetingId={currentFixture.id}
                 meetingStatus={currentFixture.status}
                 onRefresh={onRefresh}
+                onRecordingChange={setRecordingActive}
+                previewText={currentFixture.transcriptPreview?.text}
                 onAudioReady={(file, recordedDuration) => {
                   setLocalAudioUrl(URL.createObjectURL(file));
                   if (recordedDuration > 0) setMediaDuration(recordedDuration);
                 }}
               />
-            ) : (
+            </div>}
+          {activeTab === "recording" && currentFixture.operationalMode !== "REALTIME_STREAMING" && (
               <section className="tab-view recording-upload-view" aria-label="Tệp cuộc họp đã tải lên">
                 <div className="uploaded-media-card">
                   <div className="uploaded-media-icon" aria-hidden="true">
@@ -415,10 +424,6 @@ export function MeetingWorkspace({
                       {mediaDetails.map((detail) => <span key={detail}>{detail}</span>)}
                     </div>}
                     <div className="uploaded-media-actions">
-                      <button className="button button-primary" type="button" onClick={() => setIsPlaying((playing) => !playing)} disabled={!audioUrl}>
-                        {isPlaying ? <Pause size={15} /> : <Play size={15} />}
-                        {isPlaying ? "Tạm dừng" : "Nghe tệp gốc"}
-                      </button>
                       <button className="button button-ghost" type="button" onClick={() => changeTab(transcript.length > 0 ? "transcript" : "audio")}>
                         {transcript.length > 0 ? "Xem bản ghi" : "Xem tiến trình xử lý"} <ArrowRight size={15} />
                       </button>
@@ -426,13 +431,14 @@ export function MeetingWorkspace({
                   </div>
                 </div>
               </section>
-            )
           )}
 
-          {activeTab === "audio" && <AudioProcessingPanel fixture={currentFixture} duration={duration} />}
+          <div hidden={activeTab !== "audio"}>
+            <AudioProcessingPanel fixture={currentFixture} duration={duration} />
+          </div>
 
           {activeTab === "transcript" && (
-            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} progress={tabProgress.transcript} pipelineStages={currentFixture.pipelineStages} diarizationCapabilities={currentFixture.aiCapabilities?.diarization} onRetryDiarization={retryDiarization} retryingSpeakers={isRetryingSpeakers || currentFixture.status === "ALIGNING_SPEAKERS"} speakerRetryError={speakerRetryError} />
+            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} progress={tabProgress.transcript} pipelineStages={currentFixture.pipelineStages} diarizationCapabilities={currentFixture.aiCapabilities?.diarization} onRetryDiarization={retryDiarization} retryingSpeakers={isRetryingSpeakers || currentFixture.status === "ALIGNING_SPEAKERS"} speakerRetryError={speakerRetryError} onMergeSpeakers={["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status) ? mergeSpeakers : undefined} autoMergeSpeakers={currentFixture.aiCapabilities?.speakerAutoMerge} previewText={currentFixture.transcriptPreview?.revision === currentFixture.pipelineRevision ? currentFixture.transcriptPreview.text : undefined} />
           )}
 
           {activeTab === "summary" && (
@@ -469,22 +475,20 @@ export function MeetingWorkspace({
           {activeTab === "chat" && <ChatView meetingId={currentFixture.id} onSeekTo={seekTo} />}
         </main>
 
-        {activeTab === "recording" && (
           <AudioPlayerBar
-            isPlaying={isPlaying}
-            onTogglePlay={() => {
-              if (audioUrl) setIsPlaying((v) => !v);
+            playerId="original-meeting-audio"
+            label="Audio gốc"
+            audioUrl={originalAudioUrl}
+            onRetryAudio={async () => {
+              if (!uploadedMedia?.objectKey) return undefined;
+              const refreshed = await api.listAssets(currentFixture.id);
+              return refreshed.find((item) => item.objectKey === uploadedMedia.objectKey)?.downloadUrl ?? undefined;
             }}
-            currentTime={currentTime}
-            duration={duration}
-            onSeek={(sec) => setCurrentTime(sec)}
-            audioUrl={audioUrl}
-            disabled={!audioUrl}
+            disabled={!originalAudioUrl || recordingActive}
             onDurationChange={(seconds) => {
               if (Number.isFinite(seconds) && seconds > 0) setMediaDuration(seconds);
             }}
           />
-        )}
       </div>
     </AppShell>
   );

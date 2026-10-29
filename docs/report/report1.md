@@ -1,5 +1,7 @@
 # Báo cáo Daily Scrum — 24/10/2026
 
+**Cập nhật ngày 29/10/2026:** đã triển khai ba chế độ API/local/auto, tự chuyển local khi API hết quota và đối chiếu tự động để gộp nhãn giọng ngắn trong cùng bản ghi. Xem [báo cáo triển khai và kiểm thử mới](ai-auto-and-speaker-corrections-2026-10-29.md). Nội dung bên dưới giữ nguyên vấn đề tại buổi Scrum 24/10; nhận diện tên thật xuyên cuộc họp và benchmark WER/DER vẫn chưa hoàn thành.
+
 ## Vấn đề 1: Chưa có dữ liệu offline cho cuộc họp Daily Scrum
 
 **Mô tả:** Hiện chưa có dữ liệu offline để sử dụng hoặc tham khảo trong cuộc họp Daily Scrum, chỉ có dữ liệu từ cuộc họp online vì vậy rất khó đánh giá chính xác được chất lượng xử lý âm thanh.

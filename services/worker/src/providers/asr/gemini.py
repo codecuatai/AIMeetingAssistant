@@ -15,7 +15,7 @@ import wave
 from urllib import error, request
 from urllib.parse import urlsplit
 
-from ai_runtime import ApiKeyPool
+from ai_runtime import ApiKeyPool, ApiQuotaError, is_quota_error
 from pipelines.speaker_diarization.models import SpeakerTurn
 from pipelines.speech_to_text.models import TranscriptSegment, TranscriptWord
 
@@ -35,6 +35,20 @@ class GeminiSpeechProvider:
         self._key_pool = ApiKeyPool(api_keys or (api_key,))
         self.model = model
         self.timeout = timeout
+        self._on_progress = None
+        self._prefix_text = ""
+
+    def transcribe_with_progress(self, audio_object_key, glossary=(), *, on_progress):
+        """Stream the same recognition request; retain one global speaker context."""
+        self._on_progress = on_progress
+        self._prefix_text = ""
+        try:
+            result = self.transcribe(audio_object_key, glossary)
+            on_progress(" ".join(row.text for row in result))
+            return result
+        finally:
+            self._on_progress = None
+            self._prefix_text = ""
 
     def transcribe(self, audio_object_key: str, glossary=()) -> list[TranscriptSegment]:
         """Lấy đoạn lời nói có mốc thời gian từ cùng kết quả Gemini."""
@@ -60,6 +74,7 @@ class GeminiSpeechProvider:
         segments, turns = [], []
         next_speaker = 0
         for offset, chunk in self._chunks(audio):
+            self._prefix_text = " ".join(row["text"] for row in segments)
             data = self._recognize(chunk)
             words = []
             for step in data.get("steps", []):
@@ -182,10 +197,14 @@ class GeminiSpeechProvider:
                 "timestamp_granularities": ["word"],
             }}},
         }
+        if self._on_progress is not None:
+            payload["stream"] = True
         call = request.Request(f"{self.base_url}/v1beta/interactions", method="POST",
                                data=json.dumps(payload).encode(),
                                headers={**headers, "Content-Type": "application/json"})
         with self._open(call) as response:
+            if self._on_progress is not None and "text/event-stream" in response.headers.get("Content-Type", ""):
+                return self._stream_result(response)
             result = json.load(response)
         deadline = time.monotonic() + self.timeout
         while result.get("status") == "in_progress":
@@ -203,11 +222,68 @@ class GeminiSpeechProvider:
             raise RuntimeError(f"Gemini transcribe kết thúc với trạng thái {result.get('status', 'unknown')}")
         return result
 
+    def _stream_result(self, response):
+        """Assemble documented Interactions SSE without exposing reasoning deltas."""
+        steps, completed, final = {}, False, None
+        data = []
+        last_emit = 0.0
+
+        def consume(lines):
+            nonlocal completed, final, last_emit
+            raw = "\n".join(lines)
+            if not raw or raw == "[DONE]":
+                return
+            event = json.loads(raw)
+            kind = event.get("event_type", "")
+            index = event.get("index", 0)
+            if kind == "step.start":
+                steps[index] = {"type": event.get("step", {}).get("type"), "text": "", "annotations": []}
+            elif kind == "step.delta":
+                step = steps.get(index)
+                if not step or step["type"] != "model_output":
+                    return
+                delta = event.get("delta", {})
+                if delta.get("type") == "text":
+                    step["text"] += delta.get("text", "")
+                elif delta.get("type") == "text_annotation_delta":
+                    step["annotations"].extend(delta.get("annotations", []))
+                now = time.monotonic()
+                if now - last_emit >= 0.5:
+                    self._on_progress(" ".join([self._prefix_text, *[row["text"] for row in steps.values() if row["type"] == "model_output"]]).strip())
+                    last_emit = now
+            elif kind == "interaction.completed":
+                completed = True
+                final = event.get("interaction", {})
+            elif kind in {"error", "interaction.failed"}:
+                failure = event.get("error", {})
+                if str(failure.get("code", "")) in {"429", "402"}:
+                    raise ApiQuotaError("Gemini API đã đạt hạn mức")
+                raise RuntimeError("Gemini transcription stream failed")
+
+        for line in response:
+            line = line.decode("utf-8").rstrip("\r\n")
+            if not line:
+                consume(data)
+                data = []
+            elif line.startswith("data:"):
+                data.append(line[5:].lstrip(" "))
+        consume(data)
+        if not completed:
+            raise RuntimeError("Gemini transcription stream disconnected before completion")
+        if final and final.get("steps"):
+            return final
+        return {"status": "completed", "steps": [
+            {"content": [{"text": step["text"], "annotations": step["annotations"]}]}
+            for step in steps.values() if step["type"] == "model_output"
+        ]}
+
     @staticmethod
     def _open(req: request.Request):
         try:
             return request.urlopen(req, timeout=180)
         except error.HTTPError as exc:
+            if is_quota_error(exc):
+                raise ApiQuotaError("Gemini API đã đạt hạn mức") from None
             # Không đưa body/header phản hồi vào log để tránh lộ key hoặc URI upload.
             raise RuntimeError(f"Gemini API trả HTTP {exc.code}; kiểm tra key, quota và model") from None
         except error.URLError:

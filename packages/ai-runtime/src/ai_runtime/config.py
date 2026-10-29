@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -74,13 +74,18 @@ class AiProfile:
     llm_base_url: str = "http://localhost:11434/v1"
     llm_api_key: str = field(default="ollama", repr=False)
     llm_request_timeout_seconds: float = 300
+    local_fallback: AiProfile | None = field(default=None, repr=False)
 
     def as_settings(self) -> dict[str, object]:
         """Chỉ dùng nội bộ để đưa cấu hình đã chọn vào settings của service."""
-        return asdict(self)
+        return {item.name: getattr(self, item.name) for item in fields(self)}
 
     def public_capabilities(self) -> dict[str, object]:
-        return {"aiMode": self.ai_mode, "diarization": diarization_capabilities(self.diarization_provider)}
+        capabilities = diarization_capabilities(self.diarization_provider)
+        if self.local_fallback is not None:
+            local = diarization_capabilities(self.local_fallback.diarization_provider)
+            capabilities = {key: value and local[key] for key, value in capabilities.items()}
+        return {"aiMode": self.ai_mode, "diarization": capabilities}
 
     def metadata(self) -> dict[str, str]:
         """Metadata checkpoint không chứa key, endpoint hay đường dẫn riêng tư."""
@@ -99,9 +104,13 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
         """Đọc danh sách key bằng dấu phẩy, chấm phẩy hoặc xuống dòng."""
         return tuple(dict.fromkeys(part for part in re.split(r"[,;\s]+", read(name)) if part))
 
-    mode = read("AI_MODE", "local")
-    if mode not in {"local", "api_key"}:
-        raise AiConfigurationError("AI_MODE chỉ chấp nhận local hoặc api_key")
+    mode = read("AI_MODE", "auto")
+    if mode not in {"local", "api_key", "auto"}:
+        raise AiConfigurationError("AI_MODE chỉ chấp nhận local, api_key hoặc auto")
+    if mode == "auto":
+        primary = resolve_profile({**values, "AI_MODE": "api_key"})
+        fallback = resolve_profile({**values, "AI_MODE": "local"})
+        return replace(primary, ai_mode="auto", local_fallback=fallback)
     local = mode == "local"
     group = "LOCAL" if local else "API"
     issues: list[str] = []

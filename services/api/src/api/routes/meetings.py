@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import UTC, datetime, timedelta
 import asyncio
 from uuid import uuid4
@@ -27,6 +28,8 @@ from modules.meetings.schemas import (
     CitationResponse,
     CreateMeetingRequest,
     DiarizationRetryRequest,
+    SpeakerMergeRequest,
+    SpeakerMergeResponse,
     ExportRequest,
     ExportResponse,
     MeetingListResponse,
@@ -253,6 +256,13 @@ async def get_summary(meeting_id: str) -> dict[str, object]:
     return record.summary
 
 
+@router.get("/{meeting_id}/transcript/preview")
+async def transcript_preview(meeting_id: str) -> dict:
+    """Provisional ASR text, separate from citeable diarized utterances."""
+    await _record(meeting_id)
+    return await meeting_service.transcript_preview(meeting_id)
+
+
 @router.get("/{meeting_id}/transcript", response_model=TranscriptResponse)
 async def get_transcript(meeting_id: str) -> TranscriptResponse:
     """Trả các phát ngôn đã nhận dạng cùng mốc thời gian và speaker."""
@@ -271,6 +281,23 @@ async def get_transcript(meeting_id: str) -> TranscriptResponse:
             for row in rows
         ],
     )
+
+
+@router.post("/{meeting_id}/speakers/merge", response_model=SpeakerMergeResponse)
+async def merge_speakers(meeting_id: str, request: SpeakerMergeRequest) -> SpeakerMergeResponse:
+    await _record(meeting_id)
+    try:
+        count = await meeting_service.merge_speakers(meeting_id, request.source_speaker, request.target_speaker)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    await event_hub.publish(meeting_id, "transcript.speakers.merged", {
+        "sourceSpeaker": request.source_speaker, "targetSpeaker": request.target_speaker,
+        "updatedUtterances": count,
+    })
+    return SpeakerMergeResponse(meeting_id=meeting_id, source_speaker=request.source_speaker,
+                                target_speaker=request.target_speaker, updated_utterances=count)
 
 
 @router.get("/{meeting_id}/assets", response_model=list[AssetResponse])
@@ -589,6 +616,10 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
     audio_buffer = bytearray()
     chunk_count = 0
     latest_duration_seconds = 0.0
+    pending_segment = None
+    preview = await meeting_service.transcript_preview(meeting_id)
+    preview_text = str(preview.get("text", "")) if preview.get("source") == "recording" else ""
+    preview_end = float(preview.get("endSeconds", 0)) if preview.get("source") == "recording" else 0.0
 
     async def publish_live_transcript(*, final: bool) -> None:
         """Phát sự kiện tiến trình tới người theo dõi cuộc họp."""
@@ -625,6 +656,30 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
             message = await websocket.receive()
             binary_payload = message.get("bytes")
             if binary_payload:
+                if pending_segment is not None:
+                    offset, duration, sequence = pending_segment
+                    pending_segment = None
+                    if len(binary_payload) > 4_000_000:
+                        await websocket.send_json({"eventType": "realtime.error", "payload": {"message": "Đoạn ghi âm xem trước quá lớn."}})
+                        continue
+                    record = await meeting_service.get(meeting_id)
+                    if record.status != MeetingStatus.RECORDING or offset < preview_end - 0.2:
+                        await websocket.send_json({"type": "audio.ack", "sequence": sequence})
+                        continue
+                    try:
+                        result = await realtime_asr.transcribe(binary_payload, duration_seconds=duration)
+                        preview_text = " ".join(filter(None, [preview_text, result.text]))
+                        preview_end = offset + duration
+                        snapshot = {"text": preview_text, "isFinal": False, "source": "recording", "endSeconds": preview_end}
+                        await meeting_service.save_recording_preview(meeting_id, snapshot)
+                        await event_hub.publish(meeting_id, "transcript.preview", snapshot)
+                    except RealtimeAsrError:
+                        await event_hub.publish(meeting_id, "realtime.error", {"message": "Chưa nhận dạng được đoạn mới. Bản thu đầy đủ vẫn được giữ để xử lý khi dừng."})
+                    await websocket.send_json({"type": "audio.ack", "sequence": sequence})
+                    continue
+                if len(audio_buffer) + len(binary_payload) > 20_000_000:
+                    await websocket.close(code=1009)
+                    break
                 audio_buffer.extend(binary_payload)
                 chunk_count += 1
                 # The first two MediaRecorder chunks establish a valid WebM
@@ -638,7 +693,13 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
                 continue
             message = json.loads(raw_text)
             message_type = message.get("type")
-            if message_type == "audio.chunk":
+            if message_type == "audio.segment":
+                offset, duration = float(message.get("offsetSeconds", 0)), float(message.get("durationSeconds", 0))
+                if not math.isfinite(offset) or not math.isfinite(duration) or offset < 0 or not 0 < duration <= 60:
+                    await websocket.close(code=1003)
+                    break
+                pending_segment = (offset, duration, message.get("sequence"))
+            elif message_type == "audio.chunk":
                 latest_duration_seconds = max(
                     latest_duration_seconds,
                     float(message.get("durationSeconds", 0.0) or 0.0),
@@ -650,7 +711,7 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
                 await publish_live_transcript(final=True)
                 await event_hub.publish(meeting_id, "meeting.recording.stop.requested", {})
                 break
-    except (WebSocketDisconnect, RuntimeError):
+    except (WebSocketDisconnect, RuntimeError, ValueError, TypeError):
         pass
     finally:
         forwarder.cancel()

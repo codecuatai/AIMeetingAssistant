@@ -52,3 +52,55 @@ def test_capabilities_change_at_runtime_without_frontend_build_or_secrets(monkey
         assert "key" not in response.text.replace("api_key", "")
         monkeypatch.setattr(system, "settings", config.model_copy(update={"ai_mode": "local", "diarization_provider": "nemotron"}))
         assert client.get("/api/v1/system/ai-capabilities").json()["diarization"] == {"canRetry": True, "supportsSpeakerBounds": False}
+
+
+def test_auto_settings_preserve_both_profiles_and_publish_safe_capabilities(monkeypatch):
+    set_api_environment(monkeypatch)
+    monkeypatch.setenv("AI_MODE", "auto")
+    config = Settings(_env_file=None)
+    assert config.ai_mode == "auto"
+    assert config.local_fallback.ai_mode == "local"
+    assert config.local_fallback.llm_provider == "heuristic"
+    monkeypatch.setattr(system, "settings", config)
+    with TestClient(app) as client:
+        payload = client.get("/api/v1/system/ai-capabilities").json()
+    assert payload == {"aiMode": "auto", "diarization": {"canRetry": False, "supportsSpeakerBounds": False}, "speakerAutoMerge": False}
+    assert "llm-key" not in str(payload)
+    assert "local_fallback" not in config.model_dump()
+
+
+def test_realtime_auto_falls_back_to_local_on_quota(monkeypatch):
+    from urllib.error import HTTPError
+
+    set_api_environment(monkeypatch)
+    monkeypatch.setenv("AI_MODE", "auto")
+    config = Settings(_env_file=None)
+    monkeypatch.setattr(asr, "settings", config)
+
+    def quota(req, timeout):
+        raise HTTPError(req.full_url, 429, "quota", {}, None)
+
+    class Local:
+        def __init__(self, config):
+            assert config.ai_mode == "local"
+            assert config.asr_model == "large-v3-turbo"
+
+        def transcribe(self, audio):
+            assert audio == b"audio"
+            return "Local transcript", []
+
+    monkeypatch.setattr(asr.request, "urlopen", quota)
+    monkeypatch.setattr(asr, "LocalFasterWhisperRealtime", Local)
+    assert asr.RealtimeAsr()._transcribe_sync(b"audio", 2).text == "Local transcript"
+
+
+def test_speaker_auto_merge_capability_requires_local_reference_and_respects_switch(monkeypatch):
+    set_api_environment(monkeypatch)
+    monkeypatch.setenv("AI_MODE", "auto")
+    monkeypatch.setenv("DIARIZATION_LOCAL_PROVIDER", "nemotron")
+    monkeypatch.setenv("SPEAKER_AUTO_MERGE", "true")
+    monkeypatch.setattr(system, "settings", Settings(_env_file=None))
+    assert system.ai_capabilities()["speakerAutoMerge"] is True
+    monkeypatch.setenv("SPEAKER_AUTO_MERGE", "false")
+    monkeypatch.setattr(system, "settings", Settings(_env_file=None))
+    assert system.ai_capabilities()["speakerAutoMerge"] is False

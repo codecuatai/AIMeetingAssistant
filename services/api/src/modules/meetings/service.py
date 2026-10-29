@@ -116,6 +116,17 @@ class MeetingApplicationService:
         await self.get(meeting_id)
         return await self._call(self.repository.get_utterances, meeting_id)
 
+    async def merge_speakers(self, meeting_id: str, source: str, target: str) -> int:
+        """Giữ nguyên nội dung, source ID và timestamp khi gộp nhãn đã xác nhận."""
+        record = await self.get(meeting_id)
+        if record.status not in {MeetingStatus.TRANSCRIPT_READY, MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED}:
+            raise RuntimeError("Hãy đợi bản ghi hoàn tất trước khi gộp người nói.")
+        if source == target:
+            raise ValueError("Hãy chọn hai nhãn người nói khác nhau.")
+        if "SPEAKER_UNKNOWN" in {source, target}:
+            raise ValueError("Không thể gộp toàn bộ các đoạn chưa xác định người nói.")
+        return await self._call(self.repository.merge_speakers, meeting_id, record.pipeline_revision, source, target)
+
     async def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
         """Lưu tài sản trong kho dữ liệu của thành phần."""
         await self.get(meeting_id)
@@ -135,6 +146,15 @@ class MeetingApplicationService:
         """Liệt kê trạng thái các giai đoạn pipeline của cuộc họp."""
         record = await self.get(meeting_id)
         return await self._call(self.repository.stage_runs, meeting_id, record.pipeline_revision)
+
+    async def transcript_preview(self, meeting_id: str) -> dict:
+        record = await self.get(meeting_id)
+        snapshot = await self._call(self.repository.transcript_preview, meeting_id, record.pipeline_revision)
+        return {**snapshot, "revision": record.pipeline_revision, "status": record.status.value}
+
+    async def save_recording_preview(self, meeting_id: str, preview: dict) -> None:
+        record = await self.get(meeting_id)
+        await self._call(self.repository.save_recording_preview, meeting_id, record.pipeline_revision, preview)
 
     async def update_asset_sha256(self, meeting_id: str, asset_id: str, sha256: str) -> dict[str, object] | None:
         """Lưu tài sản sha256 trong kho dữ liệu của thành phần."""

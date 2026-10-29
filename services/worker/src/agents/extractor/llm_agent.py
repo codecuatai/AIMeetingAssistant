@@ -36,11 +36,12 @@ class LlmExtractor:
 
             settings = LlmSettings.from_runtime(runtime_settings)
         self.settings = settings
+        self.provider = build_llm_provider(self.settings)
 
     def extract(self, transcript: list[tuple[str, str, float, float]], *, schema_version: str) -> Mapping[str, object]:
         """Tạo kết quả extract từ dữ liệu đầu vào của mô hình ngôn ngữ extractor."""
         serialized = serialize_transcript_for_llm(transcript)
-        return build_llm_provider(self.settings).generate(
+        return self.provider.generate(
             EXTRACTION_PROMPT,
             schema_name=f"meeting-output/{schema_version}",
             context=serialized.splitlines(),

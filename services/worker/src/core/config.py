@@ -31,6 +31,7 @@ class WorkerSettings(AiProfile):
     media_max_bytes: int = field(default_factory=lambda: int(_env("MAX_MEDIA_BYTES", "209715200")))
     workspace_dir: str = field(default_factory=lambda: _env("WORKER_WORKSPACE", "/tmp/meeting-worker"))
     stage_delay_seconds: float = field(default_factory=lambda: max(0.0, float(_env("WORKER_STAGE_DELAY_SECONDS", "0.0"))))
+    auto_merge_speakers: bool = field(default_factory=lambda: _env("SPEAKER_AUTO_MERGE", "true").lower() in {"1", "true", "yes"})
 
     def __init__(self, **overrides) -> None:
         """Chụp một profile lúc khởi tạo; constructor cho phép tiêm adapter giả trong test."""

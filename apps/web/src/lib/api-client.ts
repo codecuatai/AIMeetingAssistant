@@ -14,8 +14,18 @@ export class ApiError extends Error {
 
 /** Backend công bố khả năng thực tế; không chứa credential hoặc endpoint riêng. */
 export interface ApiAiCapabilities {
-  aiMode: "local" | "api_key";
+  aiMode: "local" | "api_key" | "auto";
+  speakerAutoMerge?: boolean;
   diarization: { canRetry: boolean; supportsSpeakerBounds: boolean };
+}
+
+export interface ApiTranscriptPreview {
+  text?: string;
+  isFinal?: boolean;
+  revision: number;
+  status: string;
+  source?: "batch" | "recording";
+  endSeconds?: number;
 }
 
 /** Định nghĩa dữ liệu api meeting truyền giữa các thành phần. */
@@ -195,6 +205,11 @@ export function createApiClient(baseUrl: string) {
       ),
     getTranscript: (meetingId: string) =>
       request<{ meetingId: string; utterances: ApiUtterance[] }>(`/v1/meetings/${meetingId}/transcript`),
+    getTranscriptPreview: (meetingId: string) => request<ApiTranscriptPreview>(`/v1/meetings/${meetingId}/transcript/preview`),
+    mergeSpeakers: (meetingId: string, sourceSpeaker: string, targetSpeaker: string) =>
+      request<{ updatedUtterances: number }>(`/v1/meetings/${meetingId}/speakers/merge`, {
+        method: "POST", body: JSON.stringify({ sourceSpeaker, targetSpeaker }),
+      }),
     getSummary: (meetingId: string) => request<Record<string, unknown>>(`/v1/meetings/${meetingId}/summary`),
     updateAction: (meetingId: string, taskId: string, payload: { status?: string; assignee?: string }) =>
       request<Record<string, unknown>>(`/v1/meetings/${meetingId}/actions/${taskId}`, {

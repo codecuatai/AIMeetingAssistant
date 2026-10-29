@@ -46,6 +46,15 @@ Chỉ lưu object metadata: object key, content type, size, SHA-256 và retentio
 
 `source_id` là duy nhất trong mỗi meeting. `start_time_seconds` và `end_time_seconds` là giá trị decimal có độ chính xác mili-giây để giữ seek contract ổn định. Schema có cờ `is_retracted`, nhưng runtime hiện chưa có producer `transcript_retract` hoặc quy trình audit retraction đầy đủ.
 
+### Checkpoint AI và sửa nhãn trong `pipeline_stage_runs`
+
+Checkpoint được phân biệt bằng meeting, `pipeline_revision` và stage. Metadata `_ai` của các stage AI có thể ghi `mode=auto`, `executionMode=api_key|local` và provider/model đã chọn. Không lưu API key vào metadata này.
+
+- `SPEAKER_AUTO_MERGE`: kết quả đối chiếu audio độc lập, gồm method, reference provider, trạng thái `applied|no_confident_match|unavailable`, `aliases` và evidence độ phủ theo thời gian. Không tạo stage này nếu bỏ qua bước đối chiếu vì không đủ điều kiện.
+- `SPEAKER_CORRECTIONS`: mapping `aliases` người dùng đã gộp, phạm vi revision hiện tại; API cập nhật nhãn utterance và checkpoint diarization trong transaction. Retry cùng revision áp dụng lại mapping, ưu tiên hơn kết quả tự động.
+
+Hai stage sử dụng JSON checkpoint hiện có, không thêm bảng enrollment/vector giọng hoặc danh tính xuyên meeting. Cache đối chiếu lưu ở object storage với key dựa trên normalized audio và SHA-256 audio trích đoạn, không phải hồ sơ giọng lâu dài. Xem [báo cáo cập nhật](../report/ai-auto-and-speaker-corrections-2026-10-29.md).
+
 ### `summary_documents`
 
 Lưu contract version và JSON output hiện tại. API PostgreSQL repository lưu JSON cùng decision/action row đã normalize trong một transaction. Worker batch hiện upsert JSON summary nhưng chưa ghi decision/action row đã normalize. Việc giữ lịch sử document đã review qua nhiều lần chạy và đồng bộ mọi write path còn cần triển khai.

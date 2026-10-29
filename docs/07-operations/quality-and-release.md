@@ -10,6 +10,8 @@ Tài liệu này tách rõ chất lượng đã kiểm tra trong repository kh�
 | JWT register/login/me | Verified locally | `services/api/tests/test_auth_api.py` |
 | Upload magic bytes/size policy | Verified locally | `test_media_policy.py`, `test_backend_routes.py` |
 | Worker media/checkpoint/ASR/filter/diarization/RAG/export | Implemented locally; component/fixture tests, chưa phải full production integration | `services/worker/tests/` |
+| Auto fallback khi hết quota | E2E qua với cloud giả lập HTTP 429 và local model thật; không phải kiểm thử quota cloud thật | `scripts/e2e_auto_fallback.py` |
+| Gộp nhãn speaker tự động/thủ công | E2E qua trên mẫu đã chọn; evidence giữ nguyên, gộp tay giữ sau retry; chưa đo tỷ lệ gộp nhầm trên dataset | `scripts/e2e_speaker_auto_merge.py`, `scripts/e2e_speaker_merge.py` |
 | Frontend production build | Verified locally | `pnpm build:web` và Docker web build |
 | Recording and batch transcription | Implemented locally: MediaRecorder WebM buffer, upload sau khi dừng và worker ASR | API recording lifecycle và frontend recording panel |
 | EchoGate/TranscriptEcho | Prototype / Partial: primitive + unit test; chưa nối suppression runtime đầy đủ | `audio_preprocessing/` |
@@ -33,7 +35,9 @@ docker compose config --quiet
 
 Lệnh khởi động, tải trước ASR model và kiểm tra Ollama từ worker nằm trong [hướng dẫn bắt đầu](../00-getting-started.md#4-chạy-toàn-bộ-dự-án-với-asr-và-llm-local). `/api/health/ready` và `scripts/e2e_smoke.py` kiểm tra phạm vi service/contract tương ứng; chúng không xác nhận chất lượng ASR/LLM, quyền truy cập trên mọi route hoặc chế độ offline. Cấu hình Compose hiện là development baseline; không xem việc `docker compose ps` hiển thị `Up` là release gate cho doanh nghiệp. Xem [điều kiện tự host](self-hosted-deployment.md) và [ranh giới bảo mật](../06-security/security-privacy.md).
 
-Lần kiểm tra tài liệu ngày **2026-10-20** đã chạy lại: API **23 passed** và worker
+Đợt triển khai ngày **2026-10-29** đã ghi nhận API **56 passed**, worker **70 passed** (tổng **126**), Ruff, `pnpm typecheck`, `pnpm lint:web` và Docker web build qua. E2E quota fallback qua trong **82,53 giây** với endpoint giả lập 429 và Faster-Whisper/Nemotron/Ollama thật; E2E tự gộp nhãn qua trong **7,56 giây** với ASR cache và suy luận Nemotron mới. Không xem hai số thời gian này là benchmark cho video mới. Xem [báo cáo 29/10](../report/ai-auto-and-speaker-corrections-2026-10-29.md) để biết phạm vi, artifact và cách tái kiểm tra. Đây là kết quả đợt triển khai, không phải chạy lại test trong lần chỉ sửa tài liệu.
+
+Mốc lịch sử ngày **2026-10-20** đã chạy lại: API **23 passed** và worker
 **21 passed**. Live E2E smoke, `pnpm typecheck` và `pnpm lint:web` chưa được chạy
 lại trong lần rà soát này; các kết quả pass trước đó không xác nhận trạng thái
 hiện tại. E2E smoke cũng không đo chất lượng ASR/diarization/LLM trên dataset
@@ -92,7 +96,8 @@ Các AT dưới đây là target backlog, không phải tuyên bố đã pass to
 
 | Rủi ro | Mitigation hiện tại | Việc còn thiếu |
 | --- | --- | --- |
-| Provider outage/credential thiếu | sidecar/heuristic/identity fallback trong local path | retry policy và provider policy production |
+| Provider hết quota hoặc lỗi | `auto` fallback local với 429/402; lỗi key/quyền, mạng, 5xx vẫn báo lỗi; cần chuẩn bị model local | retry policy production và kiểm thử outage rộng hơn |
+| Một giọng bị tách nhãn hoặc gộp sai | đối chiếu audio độc lập cho nhãn ngắn, giữ nguyên khi mơ hồ; chỉnh thủ công theo revision | DER và tỷ lệ gộp nhầm trên tập họp gán nhãn |
 | Audio upload độc hại/quá lớn | filename, size và magic bytes validation | sandbox FFmpeg, virus scan, quota/rate limit |
 | Echo khi trộn Mic/System | browser echo cancellation + primitive EchoGate | giữ far-end reference riêng và nối suppression runtime |
 | ASR hallucination/duplicate | 5 text filters và chunk merge | glossary version, recall/false suppression benchmark |
@@ -108,7 +113,7 @@ Các AT dưới đây là target backlog, không phải tuyên bố đã pass to
 | --- | --- | --- |
 | G0 | PRD, JSON Schema, fixture và ownership docs | Baseline đã có; dataset nghiên cứu thật chưa có |
 | G1 | capture, media stages, ASR, filter, waveform và benchmark | Partial: pipeline local có, provider/benchmark target chưa đủ |
-| G2 | diarization thật, HITL voice sample, translation | Chưa đạt; hiện energy diarization + identity translation |
+| G2 | diarization thật, HITL voice sample, translation | Chưa đạt đầy đủ; đã có Gemini/Pyannote/Nemotron và sửa nhãn, voice enrollment/rename và translation thật còn thiếu |
 | G3 | extractor/verifier, evidence rejection, unassigned/deadline | Evidence/verifier có; deadline parser và benchmark còn thiếu |
 | G4 | UI, review, NoteChat, export, security và acceptance suite | Partial; chưa được tuyên bố release-ready |
 

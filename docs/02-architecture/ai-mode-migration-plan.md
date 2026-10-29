@@ -1,5 +1,7 @@
 # Kế hoạch chuyển toàn bộ AI bằng một biến môi trường
 
+**Cập nhật 29/10/2026:** kế hoạch hai chế độ bên dưới là mốc thiết kế ngày 25/10. Runtime hiện có ba chế độ, mặc định `AI_MODE=auto` ưu tiên API và fallback local khi HTTP 429/402; `api_key` và `local` vẫn là lựa chọn riêng. Các đoạn ghi “không tự fallback” hoặc ví dụ `AI_MODE=local` bên dưới mô tả thiết kế ban đầu. Dùng [hướng dẫn hiện hành](../07-operations/ai-mode-configuration.md) và [báo cáo kiểm thử 29/10](../report/ai-auto-and-speaker-corrections-2026-10-29.md) khi cấu hình hoặc đánh giá trạng thái triển khai.
+
 Ngày lập: 25/10/2026. Trạng thái: đã triển khai bộ chọn profile dùng chung, adapter
 cloud pyannoteAI và khả năng UI từ backend. Gemini API chọn `gemini-3.5-flash-lite`;
 ASR/diarization API để trống theo yêu cầu, cần điền trước khi chạy mode API.

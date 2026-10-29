@@ -1,18 +1,71 @@
-# Chuyển giữa model local và Gemini API
+# Chọn chế độ API, local hoặc auto
 
 API và worker đọc cùng `.env` thông qua `packages/ai-runtime`. Chỉ đổi `AI_MODE`:
 
 ```dotenv
-AI_MODE=local
-# hoặc
+# Mặc định: ưu tiên API, tự chuyển sang local khi hết hạn mức
+AI_MODE=auto
+# Chỉ dùng API, không chuyển local
 AI_MODE=api_key
+# Chỉ dùng model trên máy
+AI_MODE=local
 ```
 
 Ở chế độ `local`, Faster-Whisper nhận dạng giọng nói, provider diarization local
 tách người nói và Ollama làm tóm tắt, hỏi đáp, trích xuất công việc. Ở chế độ
 `api_key`, Gemini xử lý nhận dạng giọng nói **và** phân tách người nói trong cùng
-một yêu cầu; Gemini Flash-Lite xử lý các tính năng LLM. Nếu API lỗi, tác vụ báo
-lỗi rõ ràng và có thể chạy lại; không tự chuyển sang model local.
+một yêu cầu; Gemini Flash-Lite xử lý các tính năng LLM. `auto` là mặc định
+trong runtime, Docker Compose và `.env.example`: ưu tiên API, tự chuyển sang
+local khi API hết quota. `api_key` chỉ dùng API và báo lỗi khi API lỗi.
+
+Ở chế độ `auto`, mỗi bước thử API trước. Khi API trả HTTP **429** (quota hoặc
+giới hạn tần suất) hoặc **402** (hạn mức thanh toán), bước đó chạy lại bằng
+provider trong nhóm `*_LOCAL_*`. Cơ chế này áp dụng cho ASR, diarization, tạo
+biên bản/tóm tắt và hỏi đáp. API realtime tương thích OpenAI cũng hỗ trợ fallback;
+Gemini realtime chưa được adapter hiện tại hỗ trợ. Lỗi sai key/quyền (401/403),
+mất mạng, 5xx và phản hồi không hợp lệ vẫn báo lỗi, không kích hoạt fallback.
+
+Với Gemini dùng chung ASR/diarization, khi ASR chuyển sang local, lựa chọn được
+lưu cùng audio trong object storage để diarization và các lần retry của cùng
+audio cũng dùng local. Audio/revision mới thử API lại. LLM và provider API khác
+thử API lại ở mỗi thao tác; hệ thống không tự sửa `.env` hoặc đổi mode toàn cục.
+Khi có nhiều key, fallback xảy ra nếu key được chọn cho request bị giới hạn;
+không thử hết pool key trước khi chuyển local.
+
+`auto` cần cấu hình hợp lệ cho **cả hai nhóm** và chuẩn bị model local trước:
+cache Faster-Whisper, Ollama với đúng `LLM_LOCAL_MODEL`, cùng dịch vụ Nemotron
+nếu chọn `DIARIZATION_LOCAL_PROVIDER=nemotron` (hoặc model/HF token cho Pyannote).
+Provider local chỉ được khởi tạo khi fallback; nếu local cũng lỗi, tác vụ báo
+lỗi để người dùng chạy lại, không lặp vô hạn. Không tự đổi provider diarization
+sang energy khi provider đã chọn chưa sẵn sàng.
+
+Checkpoint của pipeline ghi `mode=auto`, `executionMode=api_key|local` và tên
+provider/model thực tế đã dùng, không ghi key hoặc endpoint.
+
+## Tự động đối chiếu người nói
+
+`SPEAKER_AUTO_MERGE=true` bật mặc định. Khi đang dùng `auto`, API diarization
+tạo nhãn giọng có tổng thời lượng 0,5–3 giây và đã có giọng ổn định >=8 giây,
+worker lấy các trích đoạn đại diện từ audio và đối chiếu bằng Nemotron local.
+Bước này không cần người dùng chọn nhãn hoặc bấm gộp.
+
+Mỗi giọng tham chiếu có bốn mẫu 2 giây; tổng audio đối chiếu tối đa 60 giây.
+Chỉ gộp khi nhãn ngắn và duy nhất một nhãn ổn định được model độc lập gán về
+cùng giọng với độ phủ thời gian >=80%, giọng cạnh tranh <=20%. Đây là tiêu chí
+đối chiếu theo thời gian, không phải xác suất chính xác. Không gộp hai nhãn nói
+đồng thời, giọng thứ ba thật, hoặc trường hợp chưa đủ bằng chứng. Không dùng
+nội dung chữ để đoán danh tính giọng và không bảo đảm sửa mọi lỗi diarization.
+
+Chỉ chạy khi Nemotron là local fallback đã cấu hình. Mode `api_key` không gọi
+model local; mode `local` và tác vụ đã fallback sang Nemotron không đối chiếu
+Nemotron với chính nó. Kết quả đối chiếu được cache theo nội dung trích đoạn,
+audit lưu ở stage `SPEAKER_AUTO_MERGE`; việc gộp tay vẫn được ưu tiên hơn kết
+quả tự động trong cùng revision. Nếu model local không sẵn sàng hoặc hết thời
+gian chờ 120 giây, giữ nhãn gốc và ghi audit `unavailable`, không làm hỏng ASR.
+
+Giao diện hiển thị trạng thái bật đối chiếu tự động; phần chỉnh nhãn thủ công
+được thu gọn để dùng khi cần. Tắt riêng bước này bằng `SPEAKER_AUTO_MERGE=false`
+và tạo lại API/worker.
 
 ## Cấu hình `.env`
 

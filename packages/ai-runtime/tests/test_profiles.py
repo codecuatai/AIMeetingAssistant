@@ -88,7 +88,7 @@ def test_unknown_modes_are_rejected(mode):
 @pytest.mark.parametrize("name,value", [("LLM_REQUEST_TIMEOUT_SECONDS", "nan"), ("LLM_REQUEST_TIMEOUT_SECONDS", "0"), ("ASR_LOCAL_BEAM_SIZE", "wrong")])
 def test_invalid_numbers_are_rejected(name, value):
     with pytest.raises(AiConfigurationError, match=name):
-        resolve_profile({name: value})
+        resolve_profile({"AI_MODE": "local", name: value})
 
 
 def test_environment_overrides_dotenv_without_mutating_process(monkeypatch, tmp_path):
@@ -112,5 +112,30 @@ def test_repr_and_public_capabilities_never_expose_credentials_or_urls():
 
 def test_relative_model_cache_paths_are_resolved_from_repository_root():
     from ai_runtime import DEFAULT_ENV_FILE
-    config = resolve_profile({"ASR_LOCAL_MODEL_DIR": "models/asr"})
+    config = resolve_profile({"AI_MODE": "local", "ASR_LOCAL_MODEL_DIR": "models/asr"})
     assert config.asr_model_dir == str((DEFAULT_ENV_FILE.parent / "models/asr").resolve())
+
+
+def test_default_mode_prefers_api_and_configures_automatic_local_fallback():
+    values = api_values()
+    values.pop("AI_MODE")
+    config = resolve_profile(values)
+    assert config.ai_mode == "auto"
+    assert config.asr_provider == "groq"
+    assert config.local_fallback.ai_mode == "local"
+    with pytest.raises(AiConfigurationError, match="ASR_API_KEY"):
+        resolve_profile({})
+
+
+def test_auto_validates_and_snapshots_both_profiles_without_exposing_keys():
+    config = resolve_profile({**api_values(), "AI_MODE": "auto", "LLM_LOCAL_MODEL": "fallback-model"})
+    assert config.ai_mode == "auto"
+    assert config.asr_provider == "groq"
+    assert config.local_fallback.ai_mode == "local"
+    assert config.local_fallback.llm_model == "fallback-model"
+    assert config.as_settings()["local_fallback"] is config.local_fallback
+    assert "llm-secret" not in repr(config)
+    # UI chỉ cho ép số người khi cả provider chính và dự phòng hỗ trợ.
+    assert config.public_capabilities()["diarization"]["supportsSpeakerBounds"] is False
+    with pytest.raises(AiConfigurationError, match="ASR_LOCAL_BEAM_SIZE"):
+        resolve_profile({**api_values(), "AI_MODE": "auto", "ASR_LOCAL_BEAM_SIZE": "invalid"})

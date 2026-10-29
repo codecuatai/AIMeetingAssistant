@@ -23,12 +23,14 @@ media_ingestion
 | `media_ingestion` | signature, kích thước và đăng ký asset | upload/object key | asset đã kiểm tra | API + storage |
 | `audio_preprocessing` | FFmpeg, resampling, VAD, peak và echo primitive | media asset | audio đã normalize | CPU |
 | `speech_to_text` | ASR batch/realtime adapter và năm text filters | audio đã normalize | transcript segment | CPU/API; GPU local chưa có |
-| `speaker_diarization` | energy turn và overlap alignment | audio + segment | segment đã gán nhãn | CPU hiện tại; GPU model là target |
+| `speaker_diarization` | provider API/local, overlap/word alignment và đối chiếu nhãn ngắn bằng Nemotron khi đủ điều kiện | audio + segment | segment đã gán nhãn, audit tự động và áp dụng mapping thủ công theo revision | CPU/GPU hoặc API theo provider |
 | `intelligence` | alias và chuẩn bị input cho agent | transcript đã gán nhãn | proposal JSON | CPU |
 | `rag.indexing` | chunking và embedding | transcript đã verify | vector chunk | CPU/GPU/API |
 | `exports` | Markdown/JSON API export và Markdown/JSON/PDF worker renderer | meeting summary | export asset | CPU |
 
 ## Ranh giới bắt buộc
+
+`AI_MODE=auto` (mặc định) ưu tiên API và fallback local khi HTTP 429/402 theo thao tác; `api_key` và `local` chọn riêng từng nhóm. Bước `SPEAKER_AUTO_MERGE` nằm trong stage diarization, trước khi lưu transcript, không phải một lượt ASR/LLM mới. Chỉnh sửa tay lưu riêng tại `SPEAKER_CORRECTIONS` và được áp dụng sau kết quả tự động. Xem [cấu hình hiện hành](../07-operations/ai-mode-configuration.md) và [báo cáo 29/10](../report/ai-auto-and-speaker-corrections-2026-10-29.md).
 
 - Các stage giao tiếp qua typed model và checkpoint; worker có durable checkpoint khi cấu hình PostgreSQL, còn API local vertical slice có thể dùng memory.
 - Provider SDK chỉ được import từ adapter trong `providers/`.

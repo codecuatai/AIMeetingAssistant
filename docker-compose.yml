@@ -1,6 +1,7 @@
 # Stack phát triển local: web, API, worker, PostgreSQL, Redis và S3 giả lập.
 x-ai-environment: &ai-environment
-  AI_MODE: ${AI_MODE:-local}
+  AI_MODE: ${AI_MODE:-auto}
+  SPEAKER_AUTO_MERGE: ${SPEAKER_AUTO_MERGE:-true}
   ASR_LANGUAGE: ${ASR_LANGUAGE:-vi}
   LLM_REQUEST_TIMEOUT_SECONDS: ${LLM_REQUEST_TIMEOUT_SECONDS:-300}
   ASR_LOCAL_PROVIDER: ${ASR_LOCAL_PROVIDER:-faster_whisper}

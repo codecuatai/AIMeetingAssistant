@@ -17,6 +17,9 @@ interface TranscriptViewProps {
   diarizationCapabilities?: { canRetry: boolean; supportsSpeakerBounds: boolean };
   retryingSpeakers?: boolean;
   speakerRetryError?: string | null;
+  onMergeSpeakers?: (source: string, target: string) => Promise<void>;
+  autoMergeSpeakers?: boolean;
+  previewText?: string;
 }
 
 interface SpeakerTurnView {
@@ -59,18 +62,26 @@ function formatTime(seconds: number): string {
 }
 
 /** Hiển thị các phát ngôn, lọc theo speaker và tìm kiếm văn bản. */
-function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages, diarizationCapabilities, onRetryDiarization, retryingSpeakers, speakerRetryError }: TranscriptViewProps) {
+function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages, diarizationCapabilities, onRetryDiarization, retryingSpeakers, speakerRetryError, onMergeSpeakers, autoMergeSpeakers, previewText }: TranscriptViewProps) {
   const [search, setSearch] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("Tất cả");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [minSpeakers, setMinSpeakers] = useState(1);
   const [maxSpeakers, setMaxSpeakers] = useState(6);
+  const [mergeSource, setMergeSource] = useState("");
+  const [mergeTarget, setMergeTarget] = useState("");
+  const [merging, setMerging] = useState(false);
+  const [mergeMessage, setMergeMessage] = useState<string | null>(null);
+  const [mergeError, setMergeError] = useState<string | null>(null);
   const supportsSpeakerBounds = diarizationCapabilities?.supportsSpeakerBounds ?? false;
   const speakers = useMemo(() => {
     return ["Tất cả", ...Array.from(new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])))];
   }, [transcript]);
 
   const turns = useMemo(() => groupSpeakerTurns(transcript), [transcript]);
+  const mergeOptions = speakers.filter((speaker) => speaker !== "Tất cả" && speaker !== "SPEAKER_UNKNOWN");
+  const selectedSource = mergeOptions.includes(mergeSource) ? mergeSource : "";
+  const selectedTarget = mergeOptions.includes(mergeTarget) ? mergeTarget : "";
 
   const filteredTurns = useMemo(() => {
     const normalized = search.trim().toLowerCase();
@@ -100,18 +111,38 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
     setTimeout(() => setCopiedId(null), 1500);
   };
 
+  async function mergeSelectedSpeakers() {
+    if (!onMergeSpeakers || merging || !selectedSource || !selectedTarget || selectedSource === selectedTarget) return;
+    setMerging(true);
+    setMergeError(null);
+    setMergeMessage(null);
+    try {
+      await onMergeSpeakers(selectedSource, selectedTarget);
+      setActiveSpeaker("Tất cả");
+      setMergeMessage(`Đã gộp ${selectedSource} vào ${selectedTarget}. Nội dung và mốc thời gian được giữ nguyên.`);
+      setMergeSource("");
+      setMergeTarget("");
+    } catch (reason) {
+      setMergeError(reason instanceof Error ? reason.message : "Chưa gộp được người nói. Hãy thử lại.");
+    } finally {
+      setMerging(false);
+    }
+  }
+
   return (
     <section className="transcript-view">
       <div className="content-heading">
         <div>
           <span className="eyebrow">Nội dung chính</span>
           <h2>Bản ghi cuộc họp</h2>
-          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : transcriptPending ? "Bản ghi sẽ xuất hiện sau khi ASR và xác định người nói hoàn tất." : "Các câu liền mạch của cùng người được gom thành một lượt nói. Nhấn vào câu để nghe lại."}</p>
+          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : transcriptPending ? "Văn bản xuất hiện dần khi nhận dạng. Bản ghi tạm có thể thay đổi trước khi xác định người nói hoàn tất." : "Các câu liền mạch của cùng người được gom thành một lượt nói. Nhấn vào câu để nghe lại."}</p>
         </div>
         <span className="ready-label">
           <i /> {transcriptFailed ? "Gặp lỗi khi tạo bản ghi" : transcriptPending ? "Đang tạo bản ghi..." : `${transcript.length} đoạn · ${turns.length} lượt nói`}
         </span>
       </div>
+
+      {previewText && transcript.length === 0 && <section className="transcript-preview" aria-label="Bản ghi đang sinh"><div className="transcript-preview-heading"><strong>Bản ghi tạm · Đang nhận dạng</strong><span>{transcriptFailed ? "Đã giữ phần nhận dạng trước khi lỗi" : "Cập nhật tự động"}</span></div><p>Chưa chốt nội dung và người nói. Bản ghi chính thức sẽ thay thế phần này khi xử lý xong.</p><div className="transcript-preview-text" tabIndex={0}>{previewText}</div></section>}
 
       <div className="transcript-stage-list" aria-label="Các bước tạo bản ghi">
         <div data-status={stepStatus("SPEECH_TO_TEXT")}><strong>ASR · Nhận dạng lời nói</strong><span>Chuyển âm thanh thành văn bản.</span><em>{stepStatus("SPEECH_TO_TEXT")}</em></div>
@@ -127,6 +158,24 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
           {speakerRetryError && <span role="alert">{speakerRetryError}</span>}
         </div>
       )}
+
+      {autoMergeSpeakers && <div className="speaker-auto-status" role="status"><strong>Tự động đối chiếu giọng nói đang bật</strong><p>Các nhãn giọng bị tách lẻ được kiểm tra bằng model local và tự gộp khi đủ bằng chứng. Trường hợp chưa chắc chắn được giữ nguyên.</p></div>}
+      {onMergeSpeakers && mergeOptions.length > 1 && progress === "complete" && !retryingSpeakers && (
+        <details className="speaker-merge">
+          <summary>Chỉnh nhãn thủ công khi cần</summary>
+          <div role="group" aria-label="Gộp người nói">
+          <div><strong>Cùng một giọng nhưng bị chia thành nhiều nhãn?</strong><p>Nghe đối chiếu rồi chọn hai nhãn cần gộp. Tất cả câu của nhãn nguồn sẽ chuyển sang nhãn đích.</p></div>
+          <div className="speaker-merge-controls">
+            <label>Gộp nhãn<select value={selectedSource} disabled={merging} onChange={(event) => { setMergeSource(event.target.value); setMergeError(null); setMergeMessage(null); }}><option value="">Chọn nhãn nguồn</option>{mergeOptions.map((speaker) => <option key={speaker} value={speaker}>{speaker}</option>)}</select></label>
+            <span aria-hidden="true">→</span>
+            <label>Vào nhãn<select value={selectedTarget} disabled={merging} onChange={(event) => { setMergeTarget(event.target.value); setMergeError(null); setMergeMessage(null); }}><option value="">Chọn nhãn đích</option>{mergeOptions.filter((speaker) => speaker !== selectedSource).map((speaker) => <option key={speaker} value={speaker}>{speaker}</option>)}</select></label>
+            <button className="button button-ghost" type="button" disabled={merging || !selectedSource || !selectedTarget || selectedSource === selectedTarget} onClick={() => void mergeSelectedSpeakers()}>{merging ? "Đang gộp..." : "Gộp người nói"}</button>
+          </div>
+          {mergeError && <p role="alert">{mergeError}</p>}
+          </div>
+        </details>
+      )}
+      {mergeMessage && <p role="status" className="speaker-merge-success">{mergeMessage}</p>}
 
       <div className="transcript-tools">
         <label className="search-field">
@@ -213,7 +262,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
           );
         })}
 
-        {filteredTurns.length === 0 && (
+        {filteredTurns.length === 0 && !previewText && (
           <div className="empty-state">
             {transcriptPending ? <Play size={28} color="var(--faint)" /> : <Search size={28} color="var(--faint)" />}
             <strong>{transcriptFailed ? "Không thể hoàn tất bản ghi" : transcriptPending ? "Worker đang tạo bản ghi" : "Không tìm thấy nội dung phù hợp"}</strong>
@@ -235,7 +284,10 @@ function transcriptViewPropsAreStable(previous: TranscriptViewProps, next: Trans
     previous.diarizationCapabilities === next.diarizationCapabilities &&
     previous.retryingSpeakers === next.retryingSpeakers &&
     previous.speakerRetryError === next.speakerRetryError &&
-    previous.onRetryDiarization === next.onRetryDiarization;
+    previous.onRetryDiarization === next.onRetryDiarization &&
+    previous.onMergeSpeakers === next.onMergeSpeakers &&
+    previous.autoMergeSpeakers === next.autoMergeSpeakers &&
+    previous.previewText === next.previewText;
 }
 
 export const TranscriptView = memo(TranscriptViewComponent, transcriptViewPropsAreStable);

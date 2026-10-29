@@ -1,15 +1,17 @@
 # Bắt đầu với dự án
 
-Trang này là hướng dẫn đầy đủ để **chạy và phát triển local bằng dữ liệu thử**. [README repository](../README.md) có lệnh chạy nhanh; các bước bên dưới giải thích cấu hình, cách kiểm tra, chạy native và xử lý lỗi. Xem [cấu hình `AI_MODE`](07-operations/ai-mode-configuration.md) khi muốn đổi giữa local/API và [tra cứu biến môi trường](07-operations/environment-reference.md) khi cần tùy chỉnh. Bản triển khai cho dữ liệu thật còn thiếu các điều kiện trong [hướng dẫn tự host](07-operations/self-hosted-deployment.md).
+Trang này là hướng dẫn đầy đủ để **chạy và phát triển local bằng dữ liệu thử**. [README repository](../README.md) có lệnh chạy nhanh; các bước bên dưới giải thích cấu hình, cách kiểm tra, chạy native và xử lý lỗi. Mặc định `AI_MODE=auto` ưu tiên API và tự chạy tiếp bằng local khi hết quota (HTTP 429/402), không cần thao tác chuyển mode. Mục 4 hướng dẫn chọn `local` để chỉ chạy model trên máy. Xem [cấu hình `AI_MODE`](07-operations/ai-mode-configuration.md) và [tra cứu biến môi trường](07-operations/environment-reference.md) khi cần tùy chỉnh. Bản triển khai cho dữ liệu thật còn thiếu các điều kiện trong [hướng dẫn tự host](07-operations/self-hosted-deployment.md).
 
 **Đi thẳng đến phần cần đọc:** [điều kiện cần](#3-điều-kiện-cần-và-những-gì-clone-repo-không-mang-theo) · [chạy Docker](#4-chạy-toàn-bộ-dự-án-với-asr-và-llm-local) · [xử lý lỗi](#44-khi-có-lỗi) · [chạy native](#45-cách-chạy-khác-cho-phát-triển) · [kiểm tra](#5-lệnh-kiểm-tra) · [vị trí sửa code](#7-nên-thay-đổi-ở-đâu).
 
 ## 1. Repository này là gì
 
-AI Meeting Assistant là trợ lý họp kỹ thuật tiếng Việt, được thiết kế cho hai chế độ:
+AI Meeting Assistant là trợ lý họp kỹ thuật tiếng Việt, hỗ trợ hai đường làm việc:
 
-- live transcript provisional theo mục tiêu sản phẩm; backend có WebSocket route, nhưng UI hiện chưa dùng;
-- audit sau cuộc họp với biên bản, quyết định và action item dựa trên bằng chứng; UI hiện ghi âm hoặc upload file rồi xử lý batch.
+- ghi âm/upload với ASR preview tạm trong lúc xử lý; ghi âm gửi đoạn khoảng 10 giây và batch cuối chốt transcript;
+- audit sau cuộc họp với biên bản, quyết định và action item dựa trên transcript chính thức.
+
+Thanh audio dùng chung giữ phát khi chuyển tab trong cùng cuộc họp. Xem [quy trình audio và preview](features/audio-processing-flow.md) để hiểu giới hạn preview.
 
 Repository hiện cung cấp local MVP slice deterministic xoay quanh meeting lifecycle và evidence verification. Provider boundary cho media, ASR, diarization, LLM và RAG đã có, nhưng adapter/port không đồng nghĩa provider đã được benchmark hoặc production-ready.
 
@@ -23,6 +25,7 @@ Repository hiện cung cấp local MVP slice deterministic xoay quanh meeting li
 | Celery task, checkpoint và pipeline boundary | Implemented locally | Có Celery chain và PostgreSQL state store; cần kiểm tra integration khi chạy đầy đủ stack. |
 | PostgreSQL/Redis/S3-compatible storage | Partial | Compose dùng adapter bền; native `.env` mặc định API dùng memory. |
 | FFmpeg, ASR, diarization, LLM và RAG | Prototype / Partial | Có local/provider-compatible path; chưa có benchmark chất lượng production. |
+| AI auto và sửa nhãn người nói | Verified locally trong phạm vi đã thử | API trước, quota fallback local; tự đối chiếu nhãn ngắn và gộp tay theo revision. [Báo cáo 29/10](report/ai-auto-and-speaker-corrections-2026-10-29.md) ghi E2E và giới hạn. |
 | Đăng ký/đăng nhập/JWT | Verified locally | Register/login/me có test; đây chưa phải authorization đầy đủ cho meeting. |
 | Tenant authorization trên meeting resource | Planned / incomplete | Meeting routes hiện chưa bắt buộc JWT và chưa lọc đầy đủ theo organization. |
 
@@ -122,7 +125,7 @@ docker compose exec worker python -c "import json,urllib.request; d=json.load(ur
 
 Lệnh tải ASR nạp đúng model đã chọn trong `.env` vào volume bind `models/asr/` **trước** khi có audio; chạy lại sẽ dùng cache đã có. Lệnh cuối phải liệt kê `qwen3:4b-instruct`: nó kiểm tra **từ worker container** tới Ollama, điều mà `ollama list` trên host không kiểm tra được. Health của API kiểm tra process, PostgreSQL và Redis; kiểm tra object storage hiện chỉ xác nhận adapter đã cấu hình, chưa thử thao tác S3. Health cũng chưa chứng minh ASR hay LLM đã tạo kết quả tốt trên audio. Compose khởi động `web`, `api`, `worker`, PostgreSQL/pgvector, Redis và LocalStack S3-compatible; **Ollama không nằm trong Compose**. Compose cấp PostgreSQL/S3 cho các container. Storage local có endpoint `http://localhost:4566`.
 
-Mở `http://localhost:3000/meetings/new` để tạo cuộc họp, upload audio hoặc ghi âm trong trình duyệt, rồi bắt đầu xử lý batch trong UI. Xem `http://localhost:3000/meetings` để vào cuộc họp đã lưu, transcript và bản tóm tắt. API docs nằm tại `http://localhost:8000/docs`. UI hiện không dùng route WebSocket ASR trực tiếp; ghi âm/upload được xử lý sau khi gửi file. Nếu bỏ qua bước tải ASR trước, lần xử lý audio đầu sẽ tải model đang chọn trong `.env` vào `models/asr/`. Có thể theo dõi worker bằng:
+Mở `http://localhost:3000/meetings/new` để tạo cuộc họp, upload audio/video hoặc ghi âm trong trình duyệt. ASR preview hiện trong tab `ASR / Bản ghi`; với ghi âm, hãy chuyển sang tab này trong khi vẫn thu âm để xem các đoạn chữ tạm. Khi dừng, bản ghi đầy đủ được upload và xử lý batch để chốt transcript/speaker. Thanh phát bên dưới giữ audio đang nghe khi chuyển các tab của cuộc họp. Xem `http://localhost:3000/meetings` để vào cuộc họp đã lưu và bản tóm tắt. API docs nằm tại `http://localhost:8000/docs`. Nếu bỏ qua bước tải ASR trước, lần xử lý audio đầu sẽ tải model đang chọn trong `.env` vào `models/asr/`. Có thể theo dõi worker bằng:
 
 ```powershell
 docker compose logs -f worker

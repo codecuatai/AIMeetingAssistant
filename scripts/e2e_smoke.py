@@ -16,6 +16,7 @@ from uuid import uuid4
 
 
 BASE_URL = os.getenv("E2E_BASE_URL", "http://localhost:8000").rstrip("/")
+REQUEST_TIMEOUT = float(os.getenv("E2E_REQUEST_TIMEOUT", "20"))
 
 
 def request(
@@ -39,7 +40,7 @@ def request(
         f"{BASE_URL}{path}", data=request_body, headers=request_headers, method=method
     )
     try:
-        with urllib.request.urlopen(request_obj, timeout=20) as response:
+        with urllib.request.urlopen(request_obj, timeout=REQUEST_TIMEOUT) as response:
             raw = response.read()
             content_type = response.headers.get("Content-Type", "")
             if not raw:

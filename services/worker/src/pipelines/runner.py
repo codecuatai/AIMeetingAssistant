@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import time
 from collections.abc import Callable
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
-from ai_runtime import diarization_capabilities
 
 from agents.extractor.contract import build_meeting_output
 from agents.extractor.llm_agent import LlmExtractor
@@ -23,6 +24,8 @@ from pipelines.media_ingestion.normalizer import FfmpegNormalizer
 from pipelines.media_ingestion.validator import detect_media_format
 from pipelines.rag.indexing.service import RagIndexer
 from pipelines.speaker_diarization.alignment import split_transcript_at_speaker_turns
+from pipelines.speaker_diarization.auto_merge import build_verification_audio, has_short_speaker_fragment, verified_short_speaker_merges
+from pipelines.speaker_diarization.models import SpeakerTurn
 from pipelines.speech_to_text.filters.filters import apply_filters
 from providers.llm.config import LlmSettings
 from providers.asr.factory import build_asr_provider
@@ -123,14 +126,14 @@ class PipelineRunner:
             meeting_id,
             revision,
             "SPEECH_TO_TEXT",
-            lambda: self._transcribe(meeting_id, normalized),
+            lambda: self._transcribe(meeting_id, normalized, revision),
             status="PROCESSING_SPEECH",
         )
         aligned = self._stage(
             meeting_id,
             revision,
             "SPEAKER_DIARIZATION",
-            lambda: self._diarize(meeting_id, normalized, transcript),
+            lambda: self._diarize(meeting_id, normalized, transcript, revision),
             status="ALIGNING_SPEAKERS",
         )
         return {"transcript": transcript, "aligned": aligned}
@@ -145,7 +148,7 @@ class PipelineRunner:
 
     def rerun_diarization(self, meeting_id: str, revision: int, *, min_speakers: int | None, max_speakers: int | None) -> dict[str, Any]:
         """Recluster speakers from saved ASR words without invoking ASR or LLM again."""
-        capabilities = diarization_capabilities(self.settings.diarization_provider)
+        capabilities = self.settings.public_capabilities()["diarization"]
         if not capabilities["canRetry"]:
             raise RuntimeError("Provider không hỗ trợ chạy lại diarization")
         if not capabilities["supportsSpeakerBounds"] and (min_speakers is not None or max_speakers is not None):
@@ -162,7 +165,8 @@ class PipelineRunner:
         self.meetings.update_status(meeting_id, "ALIGNING_SPEAKERS", revision)
         try:
             turns = self.diarizer.diarize(normalized["objectKey"], min_speakers=min_speakers, max_speakers=max_speakers)
-            rows = split_transcript_at_speaker_turns(transcript.output["segments"], turns)
+            automatic = self._auto_merge_speakers(meeting_id, revision, normalized["objectKey"], turns)
+            rows = self._correct_speakers(meeting_id, revision, split_transcript_at_speaker_turns(transcript.output["segments"], turns), automatic)
             output = {
                 "segments": rows,
                 "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
@@ -248,6 +252,11 @@ class PipelineRunner:
         component = {"SPEECH_TO_TEXT": "asr", "SPEAKER_DIARIZATION": "diarization", "INTELLIGENCE": "llm"}.get(stage)
         if component is None:
             return {}
+        if self.settings.ai_mode == "auto":
+            provider = {"asr": self.asr, "diarization": self.diarizer,
+                        "llm": self.extractor.provider}[component]
+            if hasattr(provider, "metadata"):
+                return provider.metadata(component)
         model = getattr(self.settings, f"{component}_model")
         # Model có thể là đường dẫn weights local; metadata chỉ ghi tên cuối đường dẫn.
         model = model.replace("\\", "/").rsplit("/", 1)[-1]
@@ -429,9 +438,31 @@ class PipelineRunner:
             "asrSourceKind": "NOISE_REDUCED_AUDIO",
         }
 
-    def _transcribe(self, meeting_id: str, normalized: dict[str, Any]) -> dict[str, Any]:
+    def _transcribe(self, meeting_id: str, normalized: dict[str, Any], revision: int = 1) -> dict[str, Any]:
         """Nhận dạng audio thành các đoạn văn bản có mốc thời gian và lưu vào cuộc họp."""
-        segments = apply_filters(self.asr.transcribe(normalized["objectKey"], []))
+        self.state.invalidate(meeting_id, revision, "ASR_PREVIEW")
+        self.state.start(meeting_id, revision, "ASR_PREVIEW")
+        last_emit = 0.0
+        last_text = ""
+
+        def preview(text, *, final=False):
+            nonlocal last_emit, last_text
+            now = time.monotonic()
+            if text and last_text and not final and now - last_emit < 0.5:
+                return
+            last_emit = now
+            last_text = text
+            snapshot = {"text": text, "isFinal": final, "revision": revision, "source": "batch"}
+            self.state.complete(meeting_id, revision, "ASR_PREVIEW", snapshot)
+            self.events.publish(meeting_id, "transcript.preview", snapshot)
+
+        preview("")
+        if hasattr(self.asr, "transcribe_with_progress"):
+            raw = self.asr.transcribe_with_progress(normalized["objectKey"], [], on_progress=preview)
+        else:
+            raw = self.asr.transcribe(normalized["objectKey"], [])
+        segments = apply_filters(raw)
+        preview(" ".join(row.text for row in segments), final=True)
         rows = [
             {
                 "sourceId": segment.source_id,
@@ -450,10 +481,59 @@ class PipelineRunner:
         self.meetings.replace_utterances(meeting_id, rows)
         return {"segments": rows, "count": len(rows)}
 
-    def _diarize(self, meeting_id: str, normalized: dict[str, Any], transcript: dict[str, Any]) -> dict[str, Any]:
+    def _auto_merge_speakers(self, meeting_id: str, revision: int, key: str, turns: list[SpeakerTurn]) -> dict[str, str]:
+        """Đối chiếu acoustic cục bộ khi API tạo nhãn tách lẻ, không cần bấm gộp."""
+        local = self.settings.local_fallback
+        if (not self.settings.auto_merge_speakers or self.settings.ai_mode != "auto"
+                or local is None or local.diarization_provider != "nemotron"
+                or not has_short_speaker_fragment(turns)):
+            return {}
+        if hasattr(self.diarizer, "metadata") and self.diarizer.metadata("diarization").get("executionMode") == "local":
+            return {}  # Nemotron đã phân biệt giọng ở bước chính, tránh đối chiếu với chính nó.
+        audit = {"method": "independent_local_diarization", "referenceProvider": "nemotron", "aliases": {}, "evidence": []}
+        self.state.start(meeting_id, revision, "SPEAKER_AUTO_MERGE")
+        try:
+            from providers.diarization.nemotron import NemotronDiarizationProvider
+            from infrastructure.storage import MemoryObjectStore
+
+            audio, manifest = build_verification_audio(self.objects.get(key), turns)
+            fingerprint = hashlib.sha256(audio).hexdigest()
+            cache_key = f"{key}.speaker-verify-v1-{fingerprint}.json"
+            if self.objects.exists(cache_key):
+                reference = [SpeakerTurn(**row) for row in json.loads(self.objects.get(cache_key))]
+            else:
+                temporary = MemoryObjectStore()
+                temporary.put("speaker-verification.wav", audio, content_type="audio/wav")
+                provider = NemotronDiarizationProvider(store=temporary, base_url=local.diarization_base_url,
+                                                      api_key=local.diarization_api_key, timeout=120)
+                reference = provider.diarize("speaker-verification.wav")
+                self.objects.put(cache_key, json.dumps([
+                    {"speaker_label": turn.speaker_label, "start_time": turn.start_time, "end_time": turn.end_time}
+                    for turn in reference
+                ]).encode(), content_type="application/json")
+            audit.update(verified_short_speaker_merges(manifest, reference))
+            audit["status"] = "applied" if audit["aliases"] else "no_confident_match"
+        except Exception:
+            # Bước kiểm chứng là tùy chọn; giữ kết quả gốc khi chưa có đủ bằng chứng.
+            logging.getLogger(__name__).warning("Automatic speaker verification unavailable; retaining original labels")
+            audit["status"] = "unavailable"
+        self.state.complete(meeting_id, revision, "SPEAKER_AUTO_MERGE", audit)
+        return audit["aliases"]
+
+    def _correct_speakers(self, meeting_id: str, revision: int, rows: list[dict[str, Any]], automatic: dict[str, str] | None = None) -> list[dict[str, Any]]:
+        """Giữ gộp thủ công trong cùng revision, không suy đoán giọng từ câu ngắn."""
+        saved = self.state.get(meeting_id, revision, "SPEAKER_CORRECTIONS")
+        aliases = saved.output.get("aliases", {}) if saved and saved.status == "COMPLETED" else {}
+        automatic = automatic or {}
+        return [{**row, "speakerLabel": aliases.get(row.get("speakerLabel"), aliases.get(
+            automatic.get(row.get("speakerLabel")), automatic.get(row.get("speakerLabel"), row.get("speakerLabel"))
+        ))} for row in rows]
+
+    def _diarize(self, meeting_id: str, normalized: dict[str, Any], transcript: dict[str, Any], revision: int = 1) -> dict[str, Any]:
         """Gắn nhãn người nói cho đoạn ASR bằng thời gian chồng lấp với lượt nói."""
         turns = self.diarizer.diarize(normalized["objectKey"])
-        rows = split_transcript_at_speaker_turns(transcript["segments"], turns)
+        automatic = self._auto_merge_speakers(meeting_id, revision, normalized["objectKey"], turns)
+        rows = self._correct_speakers(meeting_id, revision, split_transcript_at_speaker_turns(transcript["segments"], turns), automatic)
         self.meetings.replace_utterances(meeting_id, rows)
         return {"segments": rows, "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"})}
 

@@ -10,6 +10,7 @@ class LlmSettings:
     api_keys: tuple[str, ...] = field(default_factory=lambda: load_profile().gemini_api_keys, repr=False)
     model: str = field(default_factory=lambda: load_profile().llm_model)
     request_timeout_seconds: float = field(default_factory=lambda: load_profile().llm_request_timeout_seconds)
+    local_fallback: AiProfile | None = field(default_factory=lambda: load_profile().local_fallback, repr=False)
 
     @classmethod
     def from_runtime(cls, settings: AiProfile) -> "LlmSettings":
@@ -17,4 +18,5 @@ class LlmSettings:
         return cls(provider=settings.llm_provider, base_url=settings.llm_base_url,
                    api_key=settings.llm_api_key, model=settings.llm_model,
                    api_keys=settings.gemini_api_keys,
+                   local_fallback=settings.local_fallback,
                    request_timeout_seconds=settings.llm_request_timeout_seconds)

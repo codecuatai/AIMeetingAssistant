@@ -53,9 +53,10 @@ export function MeetingPageClient({ meetingId }: { meetingId: string }) {
         }
 
         const shouldPollAssets = meeting.status === "UPLOADING" || !meeting.assets?.some((asset) => asset.kind === "NORMALIZED_AUDIO");
-        const [assets, pipelineStages] = await Promise.all([
+        const [assets, pipelineStages, transcriptPreview] = await Promise.all([
           shouldPollAssets ? api.listAssets(meetingId).catch(() => null) : Promise.resolve(null),
           api.listPipelineStages(meetingId).catch(() => null),
+          api.getTranscriptPreview(meetingId).catch(() => null),
         ]);
         if (cancelled) return;
         if (pipelineStages?.some((stage) => stage.stage === "INTELLIGENCE" && stage.status === "COMPLETED") &&
@@ -71,7 +72,8 @@ export function MeetingPageClient({ meetingId }: { meetingId: string }) {
             assets.some((asset, index) => asset.assetId !== oldAssets[index]?.assetId || asset.objectKey !== oldAssets[index]?.objectKey)
           );
           const changedStages = pipelineStages !== null && JSON.stringify(pipelineStages) !== JSON.stringify(previous.pipelineStages ?? []);
-          if (!changedAssets && !changedStages && latest.status === previous.status && latest.pipelineRevision === previous.pipelineRevision) {
+          const changedPreview = transcriptPreview !== null && JSON.stringify(transcriptPreview) !== JSON.stringify(previous.transcriptPreview);
+          if (!changedAssets && !changedStages && !changedPreview && latest.status === previous.status && latest.pipelineRevision === previous.pipelineRevision) {
             return previous;
           }
           const nextAssets = changedAssets ? assets.map((asset) => ({
@@ -90,6 +92,7 @@ export function MeetingPageClient({ meetingId }: { meetingId: string }) {
             status: latest.status as MeetingFixture["status"],
             pipelineRevision: latest.pipelineRevision,
             pipelineStages: changedStages ? pipelineStages : previous.pipelineStages,
+            transcriptPreview: transcriptPreview ?? previous.transcriptPreview,
             assets: nextAssets,
             audioUrl: sameOriginal ? previous.audioUrl : nextOriginal?.downloadUrl ?? previous.audioUrl,
           };
@@ -101,7 +104,7 @@ export function MeetingPageClient({ meetingId }: { meetingId: string }) {
       }
     };
 
-    const timer = window.setInterval(() => { void pollStatus(); }, meeting.status === "UPLOADING" ? 1000 : meeting.status === "FAILED" ? 5000 : 2000);
+    const timer = window.setInterval(() => { void pollStatus(); }, meeting.status === "FAILED" ? 5000 : 1000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -113,7 +116,7 @@ export function MeetingPageClient({ meetingId }: { meetingId: string }) {
     router.push("/meetings");
   }, [meetingId, router]);
 
-  if (error) {
+  if (error && !meeting) {
     return <AppShell><div className="empty-state"><strong>Không thể tải cuộc họp</strong><span>{error}</span></div></AppShell>;
   }
   if (!meeting) {

@@ -7,13 +7,15 @@ from typing import Annotated, Any, Callable, Literal
 
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, PydanticBaseSettingsSource, SettingsConfigDict
-from ai_runtime import DEFAULT_ENV_FILE, load_environment, resolve_profile
+from ai_runtime import AiProfile, DEFAULT_ENV_FILE, load_environment, resolve_profile
 
 
 class Settings(BaseSettings):
     """Định nghĩa settings cho thành phần này."""
     app_env: str = "local"
-    ai_mode: Literal["local", "api_key"] = "local"
+    ai_mode: Literal["local", "api_key", "auto"] = "auto"
+    local_fallback: AiProfile | None = Field(default=None, repr=False, exclude=True)
+    auto_merge_speakers: bool = Field(default=True, validation_alias="SPEAKER_AUTO_MERGE")
     app_name: str = "ai-meeting-assistant-api"
     log_level: str = "INFO"
     api_host: str = "0.0.0.0"

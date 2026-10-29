@@ -2,6 +2,14 @@
 
 Phần gán tên thật và nhận diện cùng một người qua các cuộc họp được mô tả riêng trong [báo cáo tính năng nhận diện người nói](speaker-identification.md).
 
+**Trạng thái 29/10/2026:** đã tích hợp provider Gemini, Pyannote và Nemotron để phân biệt nhiều giọng; `energy` chỉ là phương án một nhãn. Mặc định `AI_MODE=auto` ưu tiên API, hết quota mới chuyển sang local. Trong auto với Nemotron dự phòng, nhãn ngắn bị tách lẻ còn được đối chiếu audio độc lập để tự gộp khi đủ bằng chứng. Có gộp thủ công theo revision. Xem [báo cáo triển khai và E2E mới](../report/ai-auto-and-speaker-corrections-2026-10-29.md); các mục phương án/giai đoạn bên dưới là lộ trình, không phải mọi hạng mục đều còn chưa làm.
+
+### Tự gộp nhãn trong cùng bản ghi
+
+Không cần chọn nhãn hoặc bấm gộp khi `SPEAKER_AUTO_MERGE=true`, mode `auto`, local fallback là Nemotron và có nhãn ngắn 0,5–3 giây cùng giọng tham chiếu ít nhất 8 giây. Worker trích audio, gọi Nemotron độc lập và chỉ gộp khi một đích duy nhất có bằng chứng thời gian đủ rõ. Trường hợp mơ hồ, chồng tiếng hoặc model đối chiếu lỗi giữ nhãn gốc. Không đoán cùng giọng từ nội dung chữ hay số thứ tự nhãn.
+
+Phần “Chỉnh nhãn thủ công khi cần” là dự phòng. Gộp tay lưu tại `SPEAKER_CORRECTIONS` trong cùng revision và ưu tiên hơn kết quả tự động. Số thứ tự nhãn có thể không liên tục sau lọc/gộp; việc này không tự chứng minh có người nói bị mất. [Hướng dẫn cấu hình](../07-operations/ai-mode-configuration.md#tự-động-đối-chiếu-người-nói) ghi các ngưỡng, cache và giới hạn cụ thể.
+
 ## 1. Mục tiêu
 
 Gán từng đoạn lời nói vào một nhãn người nói nhất quán trong cùng một bản ghi, ví dụ `SPEAKER_00` và `SPEAKER_01`. Hệ thống cần phát hiện khoảng thời gian mỗi người nói, nhận ra khi đổi lượt, rồi gắn nhãn đó vào transcript do ASR tạo ra.
@@ -49,7 +57,7 @@ Không nên lấy từng câu ASR ngắn làm một mẫu giọng độc lập. 
 
 Diarization trả về các lượt nói theo thời gian; ASR trả về đoạn văn bản kèm timestamp từng từ khi provider hỗ trợ. Pipeline hiện căn chỉnh từng từ với lượt pyannote, tách đoạn ASR khi nhãn speaker đổi và giữ `SPEAKER_UNKNOWN` ở chỗ thiếu bằng chứng. Với provider không có timestamp từng từ, cả đoạn được xét theo thời gian chồng lấp.
 
-API `POST /api/v1/meetings/{meetingId}/diarization/retry` nhận `minSpeakers` và `maxSpeakers` (1–12, min không vượt max). Nó chạy lại pyannote trên audio chuẩn hóa và checkpoint ASR đã lưu, không gọi ASR lần nữa. Giao diện tab bản ghi có hai ô chọn khoảng và nút **Chạy lại**. Để trống `DIARIZATION_LOCAL_NUM_SPEAKERS`, `DIARIZATION_LOCAL_MIN_SPEAKERS`, `DIARIZATION_LOCAL_MAX_SPEAKERS` thì lượt xử lý ban đầu vẫn tự ước lượng. Khoảng 3–6 chỉ nên chọn khi có cơ sở cho rằng video có ít nhất ba giọng; giới hạn này có thể tách nhầm một giọng thành nhiều cụm.
+API `POST /api/v1/meetings/{meetingId}/diarization/retry` chạy lại diarization trên audio chuẩn hóa và checkpoint ASR đã lưu, không gọi ASR lần nữa. Chỉ nhận `minSpeakers` và `maxSpeakers` (1–12, min không vượt max) khi provider hỗ trợ; UI đọc `GET /api/v1/system/ai-capabilities` để hiện đúng ô giới hạn. Ở `auto`, capabilities là khả năng chung của API và local fallback. Để trống `DIARIZATION_LOCAL_NUM_SPEAKERS`, `DIARIZATION_LOCAL_MIN_SPEAKERS`, `DIARIZATION_LOCAL_MAX_SPEAKERS` thì lượt xử lý ban đầu vẫn tự ước lượng. Chỉ chọn khoảng số người khi có căn cứ; ép khoảng có thể tách nhầm một giọng thành nhiều cụm.
 
 Sau ASR và diarization, pipeline luôn chạy tạo biên bản bằng LLM và lập chỉ mục hỏi đáp. Các tab tóm tắt, việc cần làm, quyết định và hỏi đáp luôn khả dụng; cờ cũ `ENABLE_LLM_FEATURES` không còn được sử dụng. Với cuộc họp cũ ở trạng thái `TRANSCRIPT_READY`, mở tab **AI tóm tắt** và chọn **Tạo tóm tắt** để tiếp tục từ checkpoint đã lưu.
 
@@ -59,7 +67,7 @@ Lộ trình căn chỉnh:
 2. Nâng cấp: dùng timestamp ở mức từ nếu ASR/provider hỗ trợ để tách đoạn tại ranh giới đổi người.
 3. Với tiếng nói chồng lấp: giữ thông tin overlap từ diarization hoặc đánh dấu cần review; không ép một speaker duy nhất nếu dữ liệu cho thấy hai người nói đồng thời.
 
-Thứ tự nhãn `SPEAKER_00`, `SPEAKER_01` nên được chuẩn hóa theo lần xuất hiện đầu tiên trong bản ghi. Các nhãn này không đảm bảo cùng một người sẽ luôn là `SPEAKER_00` ở một cuộc họp khác.
+Nhãn đầu ra phụ thuộc provider; một số adapter chuẩn hóa theo lần xuất hiện, nhưng lọc/gộp không đánh số lại để lấp khoảng trống. Các nhãn này không đảm bảo cùng một người sẽ luôn là `SPEAKER_00` ở một cuộc họp khác.
 
 ## 4. Kế hoạch triển khai chi tiết
 
@@ -162,8 +170,6 @@ Chỉ làm sau khi baseline đạt tiêu chí:
 
 ## 5. Tài nguyên và quyền truy cập
 
-## 5. Tài nguyên và quyền truy cập
-
 Pyannote chạy suy luận bằng PyTorch. Có thể thử CPU, nhưng processing sẽ chậm hơn; GPU tương thích giúp tăng tốc nhưng cần cài đúng runtime và đủ VRAM. Cần benchmark trên máy chạy dự án trước khi chọn cấu hình mặc định.
 
 Một số checkpoint diarization trên Hugging Face yêu cầu chấp nhận điều khoản hoặc token để tải model. Cần kiểm tra điều kiện truy cập, license và khả năng tải/cache offline cho checkpoint được chọn. Không đưa token vào source code, `.env.example` hoặc commit.
@@ -195,4 +201,4 @@ Trước tiên chạy thử trên một tập nhỏ từ `data/raw`, nghe kiểm
 
 ## 8. Kết luận
 
-Hiện tại dự án **chưa phân biệt Speaker 1 và Speaker 2**; energy diarization chỉ tìm vùng có tiếng và gán tất cả là `SPEAKER_00`. Hướng đề xuất là thêm provider diarization dựa trên segmentation + speaker embedding/clustering, bắt đầu bằng pyannote.audio và tùy chọn truyền số người nói là 2. Sau đó căn chỉnh các lượt speaker với timestamp ASR, đo DER trên audio họp thật và cải thiện bước tách transcript ở ranh giới speaker nếu cần.
+Hiện dự án phân biệt nhiều speaker khi chọn Gemini, Pyannote hoặc Nemotron; riêng energy chỉ gán `SPEAKER_00`. Đã có căn chỉnh, chạy lại diarization, gộp thủ công và tự đối chiếu nhãn ngắn trong điều kiện nêu ở đầu trang. Cần tiếp tục đo DER và tỷ lệ gộp nhầm trên dữ liệu có nhãn đối chứng; chưa có nhận diện tên thật xuyên cuộc họp.

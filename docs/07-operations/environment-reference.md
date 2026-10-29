@@ -14,13 +14,15 @@ docker compose up -d --force-recreate api worker
 
 | Biến | Mặc định | Ý nghĩa |
 | --- | --- | --- |
+| `AI_MODE` | `auto` | API trước, tự chuyển local khi HTTP 429/402; `api_key`: chỉ API; `local`: chỉ model trên máy. |
+| `SPEAKER_AUTO_MERGE` | `true` | Trong mode `auto` với Nemotron local dự phòng, tự đối chiếu nhãn giọng ngắn bị tách lẻ bằng audio trước khi chốt transcript. |
 | `ASR_LANGUAGE` | `vi` | Ngôn ngữ nhận dạng giọng nói. |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | `300` | Thời gian tối đa chờ một lần gọi LLM, tính bằng giây. |
 | `CELERY_WORKER_CONCURRENCY` | `4` | Số tác vụ worker có thể xử lý đồng thời trong Compose. |
 
 ## ASR local
 
-Chỉ dùng khi `AI_MODE=local` và provider là Faster-Whisper.
+Dùng khi `AI_MODE=local` hoặc fallback của `auto`, và provider là Faster-Whisper.
 
 | Biến | Mặc định | Ý nghĩa |
 | --- | --- | --- |
@@ -54,7 +56,7 @@ DIARIZATION_LOCAL_MAX_SPEAKERS=4
 
 ## ASR và diarization API
 
-Chỉ dùng khi `AI_MODE=api_key`.
+Dùng khi `AI_MODE=api_key` hoặc `auto`.
 
 | Biến | Mặc định | Ý nghĩa |
 | --- | --- | --- |
