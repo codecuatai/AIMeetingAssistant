@@ -54,6 +54,13 @@ export interface DecisionItem extends EvidenceRef {
   rationale?: string;
 }
 
+/** Một ý trong phần tóm tắt điều hành, có nguồn dẫn để kiểm chứng. */
+export interface ExecutiveSummaryPoint extends EvidenceRef {
+  pointId: string;
+  category: "PURPOSE" | "OUTCOME" | "DECISION" | "ACTION" | "RISK" | "NEXT_STEP";
+  text: string;
+}
+
 /** Định nghĩa dữ liệu meeting output truyền giữa các thành phần. */
 export interface MeetingOutput {
   schemaVersion: "1.0.0";
@@ -62,6 +69,8 @@ export interface MeetingOutput {
   operationalMode: OperationalMode;
   executiveSummary8Groups: {
     overview: string;
+    /** Optional to keep older saved reports and API clients compatible. */
+    executiveSummary?: ExecutiveSummaryPoint[];
     technicalTopics: string[];
     finalDecisions: DecisionItem[];
     tentativeDecisions: DecisionItem[];
@@ -69,5 +78,7 @@ export interface MeetingOutput {
     actionItems: ActionItem[];
     unassignedAlerts: ActionItem[];
     lateJoinerBriefing: string;
+    /** Evidence-bearing version of the briefing; optional for older reports. */
+    lateJoinerBriefingEvidence?: ExecutiveSummaryPoint[];
   };
 }

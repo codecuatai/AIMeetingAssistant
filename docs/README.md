@@ -22,6 +22,7 @@ AI Meeting Assistant nhận audio cuộc họp, tạo transcript và gợi ý n�
 - [Bản đồ quyết định kiến trúc](01-product/architecture-decision-map.md): liên kết quyết định D-01 đến D-12.
 - [Các tính năng chính](features/core-features.md): phạm vi và tình trạng theo tính năng.
 - [Quy trình xử lý âm thanh](features/audio-processing-flow.md): các bước từ ghi âm đến transcript.
+- [Kế hoạch ghi âm trực tiếp và ASR streaming](features/live-recording-streaming-plan.md): spinner theo stage và transcript final realtime gắn speaker; hiện trạng, kiến trúc và kế hoạch rollout chi tiết.
 - [Định hướng Audio → Text](features/audio-to-text-roadmap.md), [phân biệt người nói](features/diarization.md) và [gán tên người nói](features/speaker-identification.md): hướng phát triển và giới hạn.
 - [Tóm tắt cuộc họp Agile](features/agile-meeting-summaries.md): khái niệm nghiệp vụ và cách áp dụng.
 
@@ -36,6 +37,9 @@ AI Meeting Assistant nhận audio cuộc họp, tạo transcript và gợi ý n�
 
 - [Cấu hình API/local/auto và đối chiếu người nói](07-operations/ai-mode-configuration.md), [biến môi trường](07-operations/environment-reference.md), [tự host](07-operations/self-hosted-deployment.md) và [chất lượng, phát hành](07-operations/quality-and-release.md).
 - [Báo cáo cập nhật ngày 29/10/2026](report/ai-auto-and-speaker-corrections-2026-10-29.md): quota fallback, sửa câu ngắn, tự động/thủ công gộp nhãn và kết quả E2E với model local thật.
+- [Báo cáo triển khai bản ghi trực tiếp ngày 30/10/2026](report/live-recording-streaming-implementation-2026-10-30.md): preview chunk 2,5 giây, mốc thời gian, kiểm thử và giới hạn diarization live.
+- [Báo cáo E2E spinner realtime ngày 30/10/2026](report/realtime-spinner-e2e-2026-10-30.md): xác nhận spinner đang animate ở Ghi âm, xử lý âm thanh trực tiếp và ASR; kiểm tra UI không hiện transcript tạm.
+- [Báo cáo hiển thị transcript realtime ngày 30/10/2026](report/realtime-transcript-display-2026-10-30.md): transcript từ từng chunk xuất hiện ngay trong danh sách Bản ghi trước khi dừng; E2E xác nhận và ghi rõ giới hạn diarization.
 - [Kế hoạch thí nghiệm](08-research/experiments.md): cách đo chất lượng trước khi công bố kết quả.
 - [Báo cáo triển khai diarization](report/diarization-implementation.md), [thử Nemotron 3](report/nemotron-3-diarization.md), [đánh giá video 11](report/video-11-diarization-evaluation.md) và [báo cáo Daily Scrum 24/10/2026](report/report1.md): kết quả tại thời điểm ghi nhận.
 - [Tài liệu nguồn](source/README.md): bản DOCX gốc và vai trò của nó.

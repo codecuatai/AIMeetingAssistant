@@ -1,5 +1,8 @@
 import { connectMeetingStream } from "./websocket-client";
 
+/** ASR preview cadence. Each request remains a short, independently decodable audio container. */
+export const RECORDING_PREVIEW_INTERVAL_MS = 2_500;
+
 /** Independent, decodable containers; the main recorder keeps an uninterrupted full file. */
 export function startRecordingPreview(stream: MediaStream, meetingId: string, onStatus: (message: string) => void) {
   const url = new URL(process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api", window.location.href);
@@ -23,10 +26,10 @@ export function startRecordingPreview(stream: MediaStream, meetingId: string, on
     }
     if (event.eventType === "realtime.error") {
       const payload = event.payload as { message?: string } | undefined;
-      onStatus(payload?.message ?? "Chưa cập nhật được bản ghi tạm; bản thu đầy đủ vẫn được lưu.");
+      onStatus(payload?.message ?? "Chưa cập nhật được bản ghi trực tiếp; bản thu đầy đủ vẫn được lưu.");
     }
     if (event.eventType === "transcript.preview") onStatus("");
-  }, () => onStatus("Kết nối bản ghi tạm đang gián đoạn; bản thu đầy đủ vẫn được giữ."));
+  }, () => onStatus("Kết nối bản ghi trực tiếp đang gián đoạn; bản thu đầy đủ vẫn được giữ."));
 
   function flush() {
     if (busy || cancelled) return;
@@ -40,7 +43,7 @@ export function startRecordingPreview(stream: MediaStream, meetingId: string, on
     socket.send(item.audio);
     watchdog = setTimeout(() => {
       busy = false;
-      onStatus("Nhận dạng đang chậm. Bản thu đầy đủ vẫn được giữ để xử lý sau khi dừng.");
+      onStatus("Nhận dạng đang chậm. Bản thu đầy đủ vẫn được giữ để hoàn tất xử lý sau khi dừng.");
       flush();
     }, 150_000);
   }
@@ -52,7 +55,7 @@ export function startRecordingPreview(stream: MediaStream, meetingId: string, on
     const current = new MediaRecorder(stream);
     recorder = current;
     current.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-    current.onerror = () => onStatus("Không tạo được đoạn xem trước; bản thu đầy đủ vẫn được giữ.");
+    current.onerror = () => onStatus("Không tạo được đoạn audio cho bản ghi trực tiếp; bản thu đầy đủ vẫn được giữ.");
     current.onstop = () => {
       closingChunk = true;
       const duration = (performance.now() - origin) / 1000 - offset;
@@ -62,7 +65,7 @@ export function startRecordingPreview(stream: MediaStream, meetingId: string, on
           const blob = new Blob(chunks, { type: current.mimeType });
           if (!cancelled && blob.size && duration >= 0.5 && duration <= 60) {
             if (queue.length < 6) queue.push({ audio: await blob.arrayBuffer(), offset, duration, sequence: ++sequence });
-            else onStatus("Nhận dạng đang chậm; một số đoạn xem trước sẽ có trong bản ghi đầy đủ sau khi dừng.");
+            else onStatus("Nhận dạng đang chậm; bản ghi đầy đủ vẫn được giữ để xử lý sau khi dừng.");
           }
         } finally {
           closingChunk = false;
@@ -71,7 +74,7 @@ export function startRecordingPreview(stream: MediaStream, meetingId: string, on
       })();
     };
     current.start();
-    timer = setTimeout(() => { if (current.state !== "inactive") current.stop(); }, 10_000);
+    timer = setTimeout(() => { if (current.state !== "inactive") current.stop(); }, RECORDING_PREVIEW_INTERVAL_MS);
   }
 
   nextChunk();

@@ -1,0 +1,30 @@
+# Báo cáo hiển thị transcript trong lúc ghi âm
+
+**Ngày:** 30/10/2026  
+**Trạng thái:** Đã triển khai; E2E realtime passed  
+**Bài E2E:** [`scripts/e2e_live_transcript.cjs`](../../scripts/e2e_live_transcript.cjs)  
+**Kết quả:** [`live-transcript-and-audio.json`](../../artifacts/e2e/realtime-transcript-visible-2026-10-30/live-transcript-and-audio.json)
+
+## Nguyên nhân
+
+API đã nhận dạng audio thành từng đoạn và lưu `transcriptPreview`, nhưng tab **ASR / Bản ghi** chỉ render `fixture.transcript`—dữ liệu transcript chính được lưu sau pipeline. Vì vậy UI có spinner khi chunk đang chạy nhưng không dùng các đoạn preview đã nhận dạng để vẽ danh sách; nội dung chỉ xuất hiện sau khi dừng và pipeline lưu transcript.
+
+## Thay đổi
+
+- Khi cuộc họp đang `RECORDING`, ghép các segment trong `transcriptPreview` vào danh sách Bản ghi theo mốc thời gian. Mỗi đoạn xuất hiện ngay sau khi ASR xử lý xong, không cần chờ dừng ghi.
+- Không tạo thêm khung “Bản ghi tạm”; các đoạn live xuất hiện ngay trong danh sách Bản ghi và mang nhãn **Realtime**.
+- Speaker của các đoạn đang live hiển thị **Đang xác định người nói**. Luồng ASR theo chunk hiện chưa diarize; nhãn speaker sẽ được pipeline xác định sau khi dừng ghi. Các thao tác chạy lại/gộp speaker bị ẩn trong khi ghi.
+- Banner cuộc họp nói rõ bản ghi cập nhật theo chunk và có liên kết tới tab Bản ghi.
+- Khi cuộc họp không còn ở trạng thái ghi âm, các preview không được ghép vào danh sách; dữ liệu transcript chính tiếp tục được sử dụng.
+
+## Kiểm tra
+
+- Web typecheck và lint: passed.
+- Docker web production build: passed; container web được recreate.
+- Focused E2E: passed; xác nhận một câu từ preview xuất hiện trong `.transcript-list` trước khi dừng ghi, spinner ASR vẫn chạy, không tạo khung transcript tạm riêng và file gốc được upload sau khi dừng.
+
+Ảnh E2E: [Bản ghi đang cập nhật trong lúc ghi](../../artifacts/e2e/realtime-transcript-visible-2026-10-30/recording-without-draft.png).
+
+## Giới hạn
+
+Độ trễ vẫn phụ thuộc thời gian thu chunk và provider ASR; mỗi kết quả chỉ xuất hiện sau khi chunk đó được nhận dạng. Speaker diarization chưa chạy trực tiếp theo chunk, nên tên/nhãn speaker cuối cùng vẫn được chốt sau khi dừng ghi và chạy pipeline đầy đủ.

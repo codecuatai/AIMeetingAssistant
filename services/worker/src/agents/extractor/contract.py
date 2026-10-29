@@ -16,8 +16,11 @@ def build_meeting_output(
     decisions = list(proposal.get("decisions", []))
     actions = list(proposal.get("actionItems", []))
     unassigned = [item for item in actions if item.get("assignee") is None or item.get("isUnassigned")]
-    technical_topics = sorted({word for row in utterances for word in str(row["text"]).split() if len(word) >= 5})[:12]
-    overview = str(proposal.get("overview") or (utterances[0]["text"] if utterances else "Chưa có transcript để tạo tổng quan."))
+    executive_summary = list(proposal.get("executiveSummary", []))[:7]
+    briefing_points = list(proposal.get("lateJoinerBriefing", []))
+    technical_topics = list(proposal.get("technicalTopics", []))
+    # This legacy field remains for existing clients; compose it only from verified points.
+    overview = " ".join(str(item.get("text", "")) for item in executive_summary) or "Chưa đủ bằng chứng trong bản ghi để tạo tóm tắt điều hành."
     return {
         "schemaVersion": "1.0.0",
         "meetingId": meeting["meetingId"],
@@ -25,12 +28,14 @@ def build_meeting_output(
         "operationalMode": meeting["operationalMode"],
         "executiveSummary8Groups": {
             "overview": overview,
-            "technicalTopics": list(proposal.get("technicalTopics", technical_topics)),
+            "executiveSummary": executive_summary,
+            "technicalTopics": technical_topics,
             "finalDecisions": [item for item in decisions if item.get("status", "FINAL") == "FINAL"],
             "tentativeDecisions": [item for item in decisions if item.get("status") == "TENTATIVE"],
             "unresolvedIssues": [item for item in decisions if item.get("status") == "UNRESOLVED"],
             "actionItems": actions,
             "unassignedAlerts": unassigned,
-            "lateJoinerBriefing": str(proposal.get("lateJoinerBriefing", "")),
+            "lateJoinerBriefing": " ".join(str(item.get("text", "")) for item in briefing_points),
+            "lateJoinerBriefingEvidence": briefing_points,
         },
     }

@@ -16,24 +16,39 @@ def test_recording_segments_are_independent_and_preview_survives_reconnect(monke
 
     async def recognize(payload, *, duration_seconds):
         calls.append(payload)
-        return asr.RealtimeTranscript(payload.decode(), [], duration_seconds)
+        return asr.RealtimeTranscript(
+            payload.decode(),
+            [{
+                "sourceId": "live-1",
+                "startTime": 0.25,
+                "endTime": min(1.5, duration_seconds),
+                "text": payload.decode(),
+                "speakerLabel": "SPEAKER_01",
+            }],
+            duration_seconds,
+        )
 
     monkeypatch.setattr(asr.realtime_asr, "transcribe", recognize)
     with TestClient(app) as client:
         mid = client.post("/api/v1/meetings", json={"title": "Preview", "anchorDatetime": "2026-10-29T10:00:00+07:00",
                                                   "operationalMode": "REALTIME_STREAMING"}).json()["meetingId"]
         client.post(f"/api/v1/meetings/{mid}/recording/start")
-        for offset, text in [(0, "First"), (10, "Second")]:
+        for sequence, (offset, text) in enumerate([(0, "First"), (2.5, "Second")], start=1):
             with client.websocket_connect(f"/api/v1/meetings/{mid}/stream") as ws:
                 assert ws.receive_json()["type"] == "connected"
-                ws.send_json({"type": "audio.segment", "sequence": offset, "offsetSeconds": offset, "durationSeconds": 10})
+                ws.send_json({"type": "audio.segment", "sequence": sequence, "offsetSeconds": offset, "durationSeconds": 2.5})
                 ws.send_bytes(text.encode())
                 while ws.receive_json().get("type") != "audio.ack":
                     pass
         preview = client.get(f"/api/v1/meetings/{mid}/transcript/preview").json()
         assert calls == [b"First", b"Second"]
-        assert preview["text"] == "First Second" and preview["endSeconds"] == 20
+        assert preview["text"] == "First Second" and preview["endSeconds"] == 5
         assert preview["isFinal"] is False and preview["source"] == "recording"
+        assert preview["processingStatus"] == "IDLE"
+        assert [(segment["startTime"], segment["endTime"]) for segment in preview["segments"]] == [
+            (0.25, 1.5), (2.75, 4.0),
+        ]
+        assert {segment["speakerLabel"] for segment in preview["segments"]} == {"SPEAKER_UNKNOWN"}
         assert client.get(f"/api/v1/meetings/{mid}/transcript").json()["utterances"] == []
         # Changing revision must not leak provisional content from the previous recording.
         meeting_repository.get(mid).pipeline_revision += 1

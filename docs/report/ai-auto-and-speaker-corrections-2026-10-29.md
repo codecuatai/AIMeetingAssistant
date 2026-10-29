@@ -25,7 +25,7 @@ Hướng dẫn cấu hình hiện hành: [AI_MODE](../07-operations/ai-mode-conf
 
 Fallback được nối vào ASR, diarization, tạo biên bản/trích xuất công việc và hỏi đáp. Realtime qua adapter tương thích OpenAI có hỗ trợ fallback; Gemini Live API chưa được adapter hiện tại hỗ trợ. Upload vẫn chạy batch đầy đủ, đồng thời worker ghi text preview theo revision để UI hiển thị trong lúc ASR chạy. Provider cần phát kết quả từng phần thì preview mới tăng từng phần; preview không có diarization cuối.
 
-## 2.1. ASR preview và audio dùng chung
+## 2.1. ASR preview và player riêng cho từng nguồn audio
 
 Upload video/audio: preview được lấy từ callback ASR batch; Faster-Whisper cập nhật theo segment, provider API cập nhật theo phần dữ liệu thực sự nhận được. Nếu provider không stream, preview chỉ đổi khi response hoàn tất. Transcript chính thức được ghi sau khi ASR/diarization batch hoàn tất.
 
@@ -83,8 +83,8 @@ Giao diện hiện trạng thái bật tự động dựa trên capabilities c�
 | E2E gộp tự động | Qua trong 7,56 giây: tái sử dụng ASR/Gemini cache của mẫu hiện có, gọi Nemotron thật với audio đối chiếu mới; không dùng ánh xạ tay hoặc model giả. |
 | Kiểm tra bản ghi hiện tại | 34 utterance, còn `SPEAKER_00` và `SPEAKER_02`; câu tại 01:03 thuộc `SPEAKER_02`; trạng thái `VERIFIED_READY`. |
 | ASR upload preview E2E | Preview xuất hiện trước khi worker hoàn tất (95 ký tự ban đầu, sau đó tăng); pipeline batch tạo 37 utterance. |
-| Ghi âm preview E2E | Browser gửi đoạn ghi âm, preview đạt 106 ký tự khi meeting vẫn ở `RECORDING`; đổi sang tab ASR không dừng ghi và file đầy đủ upload thành công sau khi bấm dừng. |
-| Player audio E2E | Mỗi bước có player riêng; phát artifact dừng audio gốc và phát artifact khác dừng artifact đang chạy. Audio gốc tiếp tục qua các tab, giữ playback rate 1,25x; URL tải đầu tiên mô phỏng hết hạn được tự làm mới. |
+| Ghi âm preview E2E | Browser gửi đoạn ghi âm, preview đạt 107 ký tự khi meeting vẫn ở `RECORDING`; đổi sang tab ASR không dừng ghi và file đầy đủ upload thành công sau khi bấm dừng. |
+| Player audio E2E | Mỗi bước có player riêng; phát artifact dừng audio gốc và phát artifact khác dừng artifact đang chạy. Audio artifact vẫn phát khi đổi tab; audio gốc tiếp tục qua các tab và giữ playback rate 1,25x. URL tải đầu tiên mô phỏng hết hạn được tự làm mới. |
 
 Audit E2E tự động ghi `SPEAKER_01 → SPEAKER_02`, `sourceAgreement=1.0`, `targetAgreement=0.9886`, `manualMappingUsed=false`, `evidencePreserved=true`, `freshReferenceInference=true`, `httpTranscriptVerified=true`. 7,56 giây là thời gian script kiểm tra trên cache ASR, không phải thời gian xử lý toàn bộ video mới.
 

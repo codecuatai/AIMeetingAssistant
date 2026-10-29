@@ -9,7 +9,7 @@
 
 ## Tóm tắt cho người dùng
 
-Hệ thống nhận audio từ microphone, system audio hoặc file video/audio. Trong lúc worker chạy ASR, UI hiển thị phần chữ tạm tăng dần; với ghi âm, browser gửi các đoạn audio khoảng 10 giây để tạo preview trong tab ASR ngay cả khi người dùng chuyển tab. Khi người dùng dừng ghi, file audio gốc được lưu và pipeline batch tạo transcript chính thức cùng người nói. Mỗi artifact audio có player riêng trong bước tương ứng; phát một nguồn sẽ tự dừng các nguồn khác. Player audio gốc giữ vị trí ở cuối workspace khi chuyển tab. Sau khi transcript hoàn tất, nhánh tóm tắt/việc cần làm/quyết định và nhánh lập chỉ mục cho Hỏi đáp chạy độc lập.
+Hệ thống nhận audio từ microphone, system audio hoặc file video/audio. Trong lúc ghi trực tiếp, browser gửi các đoạn audio độc lập khoảng 2,5 giây; API nhận dạng và cập nhật bản ghi trực tiếp trong workspace. Khi người dùng dừng ghi, file audio gốc được lưu và pipeline batch tạo transcript chính thức cùng nhãn người nói. Speaker diarization hiện vẫn chốt sau khi dừng. Mỗi artifact audio có player riêng trong bước tương ứng; phát một nguồn sẽ tự dừng các nguồn khác. Player audio gốc giữ vị trí ở cuối workspace khi chuyển tab. Sau khi transcript hoàn tất, nhánh tóm tắt/việc cần làm/quyết định và nhánh lập chỉ mục cho Hỏi đáp chạy độc lập.
 
 ## 1. Sơ đồ quy trình tổng thể
 
@@ -39,7 +39,7 @@ Ba bước đầu bắt buộc theo thứ tự: lưu bản ghi → xử lý audi
 
 | Đường xử lý | Dùng khi nào | Kết quả hiện tại |
 | --- | --- | --- |
-| Ghi và lưu | Người dùng đang thu âm | Browser giữ Blob; cứ khoảng 10 giây gửi một đoạn riêng để nhận dạng preview. Khi dừng, file đầy đủ được upload thành `ORIGINAL_MEDIA` và chạy batch |
+| Ghi và lưu | Người dùng đang thu âm | Browser giữ Blob; cứ khoảng 2,5 giây gửi một đoạn riêng để nhận dạng trực tiếp. Khi dừng, file đầy đủ được upload thành `ORIGINAL_MEDIA` và chạy batch |
 | Offline/batch | Sau khi file đã lưu hoặc video/audio được tải lên | FFmpeg artifacts, normalized WAV, peaks, ASR preview, filters, diarization và transcript chính thức |
 | Hậu xử lý | Sau transcript | Extraction summary/action/decision song song với RAG indexing cho Hỏi đáp |
 
@@ -58,7 +58,7 @@ Frontend dùng:
 
 **Thực tế hiện tại:** browser trộn thành một track trước khi gửi. Đây chưa phải hai kênh độc lập để làm acoustic echo cancellation chính xác.
 
-Trong lúc ghi, một `MediaRecorder` riêng tạo đoạn khoảng 10 giây và gửi qua WebSocket tới API; API nhận dạng từng đoạn và lưu phần chữ tạm theo revision. `MediaRecorder` chính vẫn giữ file đầy đủ. Người dùng có thể đổi tab trong khi thu âm; component vẫn được giữ mounted và preview đọc được ở tab ASR. Khi bấm dừng, frontend ghép chunk thành `File`, phát từ thanh audio dùng chung và upload `ORIGINAL_MEDIA`; pipeline batch chỉ được dispatch sau khi API lưu file thành công. Kết quả batch là transcript chính thức và có thể sửa preview.
+Trong lúc ghi, một `MediaRecorder` riêng tạo các container độc lập khoảng 2,5 giây và gửi qua WebSocket tới API; API nhận dạng từng đoạn, căn mốc thời gian vào timeline cuộc họp và cập nhật bản ghi trực tiếp theo revision. `MediaRecorder` chính vẫn giữ file đầy đủ. Người dùng có thể đổi tab trong khi thu âm; component vẫn được giữ mounted và bản ghi trực tiếp đọc được ở tab ASR. Khi bấm dừng, frontend ghép chunk thành `File`, phát bằng player audio gốc ở cuối workspace và upload `ORIGINAL_MEDIA`; pipeline batch chỉ được dispatch sau khi API lưu file thành công. Kết quả batch là transcript chính thức cùng nhãn người nói và có thể thay phần bản ghi trực tiếp.
 
 ## 4. Đường offline/batch chi tiết
 
@@ -136,7 +136,7 @@ Pipeline tạo `VOICE_ACTIVITY_AUDIO` để kiểm tra và hiển thị artifact
 
 Worker phát bản text tích lũy theo revision vào `ASR_PREVIEW`; UI lấy preview định kỳ và thay bằng transcript chính thức khi pipeline hoàn tất. Faster-Whisper có thể cập nhật theo segment; provider API chỉ cập nhật khi trả kết quả từng phần. Nếu provider chỉ trả response cuối, preview xuất hiện sau response đó. Preview không chứa diarization cuối và không thay thế transcript batch.
 
-Khi ghi âm, API nhận các đoạn audio độc lập khoảng 10 giây từ WebSocket, nhận dạng đoạn rồi nối text tạm. Đây là near-real-time theo từng đoạn, không phải streaming PCM liên tục hoặc streaming token từ model. Khi dừng ghi âm, pipeline chạy batch trên file hoàn chỉnh để chốt nội dung và nhãn speaker.
+Khi ghi âm, API nhận các đoạn audio độc lập khoảng 2,5 giây từ WebSocket, nhận dạng từng đoạn rồi nối text trực tiếp. Đây là near-real-time theo từng đoạn, chưa phải streaming PCM liên tục hoặc streaming token từ model. Preview có mốc thời gian theo toàn cuộc họp nhưng chưa có speaker attribution đáng tin cậy. Khi dừng ghi âm, pipeline chạy batch trên file hoàn chỉnh để chốt nội dung và nhãn speaker.
 
 Mỗi artifact có player riêng trong thẻ bước xử lý; các player vẫn được mount khi ẩn tab để audio đang phát không bị ngắt khi đổi tab. Player audio gốc luôn nằm dưới nội dung workspace. Bắt đầu phát một nguồn sẽ tự dừng mọi nguồn khác. Nếu URL ký trước hết hạn, player tương ứng tự xin URL mới một lần rồi thử lại.
 

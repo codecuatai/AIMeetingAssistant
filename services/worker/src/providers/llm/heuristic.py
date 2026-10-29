@@ -21,5 +21,5 @@ class HeuristicStructuredLlm:
                 decisions.append({"decisionId": f"DEC-AUTO-{index}", "status": "FINAL", "statement": text, "sourceIds": [source_id], "exactQuote": text})
             elif any(marker in lowered for marker in ("task", "phụ trách", "cam kết", "sẽ ", "cần ")):
                 actions.append({"taskId": f"ACT-AUTO-{index}", "taskDescription": text, "sourceIds": [source_id], "exactQuote": text, "assignee": None, "priority": "MEDIUM", "category": "GENERAL"})
-        return {"schemaVersion": "1.0.0", "decisions": decisions, "actionItems": actions}
+        return {"schemaVersion": "1.0.0", "executiveSummary": [], "decisions": decisions, "actionItems": actions}
 

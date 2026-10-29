@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "batchModel": "real Faster-Whisper",
+  "recordingModel": "configured API/auto/local",
+  "finalRecordingDispatchIntercepted": true,
+  "recordingTabSpinnerDuringRealtime": true,
+  "liveAudioCaptureSpinner": true,
+  "liveModeStagesAdapted": true,
+  "asrTabSpinnerWhileProviderRuns": true,
+  "recordingPreviewBeforeStop": true,
+  "recordingContinuesAcrossTabs": true,
+  "recordingPreviewCharacters": 23,
+  "realtimeTranscriptVisibleBeforeStop": true,
+  "temporaryTranscriptHidden": true,
+  "fullRecordingUploaded": true
+}

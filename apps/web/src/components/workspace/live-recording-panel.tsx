@@ -25,14 +25,12 @@ export function LiveRecordingPanel({
   onRefresh,
   onAudioReady,
   onRecordingChange,
-  previewText,
 }: {
   meetingId: string;
   meetingStatus: string;
   onRefresh?: () => Promise<void>;
   onAudioReady?: (file: File, durationSeconds: number) => void;
   onRecordingChange?: (active: boolean) => void;
-  previewText?: string;
 }) {
   const [phase, setPhase] = useState<RecordingPhase>("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -182,7 +180,7 @@ export function LiveRecordingPanel({
       // A second recorder creates complete short containers for ASR; it never splits the saved original.
       previewRef.current?.cancel();
       try { previewRef.current = startRecordingPreview(recorderStream, meetingId, setPreviewError); }
-      catch { setPreviewError("Chưa bật được bản ghi tạm; bản thu đầy đủ vẫn được lưu."); }
+      catch { setPreviewError("Không kết nối được luồng nhận dạng trực tiếp; audio gốc vẫn được lưu."); }
       setRecordingSeconds(0);
       setPhase("recording");
       recordingTimerRef.current = setInterval(() => {
@@ -245,7 +243,7 @@ export function LiveRecordingPanel({
               : serverRecording
                 ? "Cuộc họp đang được ghi âm ở một phiên khác. Hãy quay lại phiên đó để dừng ghi âm trước khi bắt đầu lại."
               : isRecording
-              ? "Bản ghi tạm cập nhật theo từng đoạn khoảng 10 giây và thời gian nhận dạng. Bản thu đầy đủ được xử lý lại sau khi dừng."
+              ? "Đang thu và xử lý âm thanh trực tiếp. Bản ghi chỉ hiển thị câu đã chốt cùng người nói."
               : captureMode === "full"
                 ? "Thu cả microphone của bạn và âm thanh từ tab/cửa sổ cuộc họp đã chia sẻ."
                 : "Chỉ thu microphone của bạn."}
@@ -306,15 +304,13 @@ export function LiveRecordingPanel({
 
       {isRecording && (
         <div className="live-recording-progress" aria-live="polite">
-          <span className="live-dot" /> Đang ghi âm · bản ghi đầy đủ sẽ được xử lý sau khi bạn dừng
+          <Loader2 size={15} className="animate-spin" /> Đang ghi âm · tiền xử lý capture liên tục, ASR nhận dạng theo đoạn
         </div>
       )}
 
       {isRecording && (
-        <p className="live-recording-hint">Bạn có thể chuyển sang tab ASR / Bản ghi ngay khi đang thu âm. Phiên ghi vẫn tiếp tục; nội dung và nhãn người nói sẽ được chốt sau khi xử lý bản thu đầy đủ.</p>
+        <p className="live-recording-hint">Bạn có thể chuyển sang tab ASR / Bản ghi ngay khi đang thu âm. Phiên ghi vẫn tiếp tục; bản ghi chỉ hiện khi câu nói và người nói đã được chốt.</p>
       )}
-
-      {previewText && <section className="transcript-preview" aria-label="Bản ghi tạm khi ghi âm"><strong>Bản ghi tạm</strong><div className="transcript-preview-text" tabIndex={0}>{previewText}</div></section>}
       {previewError && <p role="status" className="live-recording-hint">{previewError}</p>}
 
       {phase === "complete" && (

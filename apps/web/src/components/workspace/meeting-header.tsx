@@ -180,15 +180,17 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
             <Sparkles size={18} />
           </span>
           <div>
-            <strong>{isLiveMeeting && !canReview ? "Cuộc họp trực tiếp đã sẵn sàng" : "Bản ghi và nội dung cuộc họp đã sẵn sàng"}</strong>
+            <strong>{isLiveMeeting && fixture.status === "RECORDING" ? "Đang ghi âm cuộc họp" : isLiveMeeting && !canReview ? "Cuộc họp trực tiếp đã sẵn sàng" : "Bản ghi và nội dung cuộc họp đã sẵn sàng"}</strong>
             <span>
-              {isLiveMeeting && !canReview
-                ? "Mở tab Ghi âm để thu âm cuộc họp. Transcript đầy đủ sẽ được tạo sau khi bạn dừng ghi."
+              {isLiveMeeting && fixture.status === "RECORDING"
+                ? "Bản ghi được cập nhật trực tiếp sau mỗi đoạn ASR; nhãn người nói sẽ được chốt sau khi dừng ghi."
+                : isLiveMeeting && !canReview
+                ? "Mở tab Ghi âm để thu âm cuộc họp. Bản ghi sẽ được cập nhật trực tiếp theo từng đoạn ASR."
                 : "Hãy xem lại những điều đã thống nhất và giao người phụ trách cho các việc còn thiếu."}
             </span>
           </div>
-          <button className="text-button" type="button" onClick={() => setActiveTab(isLiveMeeting && !canReview ? "recording" : "actions")}>
-            {isLiveMeeting && !canReview ? "Mở ghi âm →" : "Xem việc cần làm →"}
+          <button className="text-button" type="button" onClick={() => setActiveTab(isLiveMeeting && fixture.status === "RECORDING" ? "transcript" : isLiveMeeting && !canReview ? "recording" : "actions")}>
+            {isLiveMeeting && fixture.status === "RECORDING" ? "Xem bản ghi →" : isLiveMeeting && !canReview ? "Mở ghi âm →" : "Xem việc cần làm →"}
           </button>
         </div>
       )}

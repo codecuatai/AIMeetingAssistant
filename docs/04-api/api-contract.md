@@ -114,7 +114,7 @@ Endpoint: `/api/v1/meetings/{meetingId}/stream`.
 UI ghi âm dùng endpoint này để gửi từng đoạn audio preview; mỗi đoạn được gửi dưới dạng metadata JSON, sau đó là binary WebM độc lập:
 
 ```json
-{ "type": "audio.segment", "sequence": 1, "offsetSeconds": 0, "durationSeconds": 10.0 }
+{ "type": "audio.segment", "sequence": 1, "offsetSeconds": 0, "durationSeconds": 2.5 }
 ```
 
 Sau binary, server phản hồi `audio.ack` và lưu text preview theo revision. Client vẫn upload file ghi âm đầy đủ khi người dùng dừng; pipeline batch sẽ tạo transcript chính thức. Đường upload video/audio cũng ghi preview vào cùng resource, nhưng không dùng các chunk ghi âm này.
@@ -158,7 +158,7 @@ Server dùng event envelope:
 GET /api/v1/meetings/{meetingId}/transcript/preview
 ```
 
-Response gồm `meetingId`, `revision`, `status`, `text`, `source` (`recording` hoặc batch), `isFinal` và `endSeconds`. `isFinal` chỉ true khi batch đã chốt transcript. Resource này chỉ dành cho preview; transcript chính thức vẫn ở `GET /transcript`. API hiện có `connected`, `audio.ack`, `transcript.partial`, `transcript.finalized`, `realtime.error` và các event từ `MeetingEventHub`. Đây chưa phải PCM 16 kHz liên tục tới Soniox; các đoạn ghi âm được nhận dạng độc lập và batch chạy lại sau khi dừng. `transcript_retract`, sequence reconciliation và authenticated WebSocket vẫn planned.
+Response gồm `meetingId`, `revision`, `status`, `text`, `segments` (mốc thời gian tuyệt đối và speaker chưa xác định), `source` (`recording` hoặc batch), `isFinal` và `endSeconds`. `isFinal` chỉ true khi batch đã chốt transcript. Resource này giữ bản ghi trực tiếp; transcript chính thức vẫn ở `GET /transcript`. API hiện có `connected`, `audio.ack`, `transcript.partial`, `transcript.finalized`, `realtime.error` và `transcript.preview` từ `MeetingEventHub`. Browser hiện gửi các container WebM độc lập khoảng 2,5 giây; đây chưa phải PCM streaming liên tục hoặc diarization streaming. Batch chạy sau khi dừng để chốt lời nói và speaker. `transcript_retract`, sequence reconciliation và authenticated WebSocket vẫn planned.
 
 ## 7. NoteChat SSE contract hiện tại
 

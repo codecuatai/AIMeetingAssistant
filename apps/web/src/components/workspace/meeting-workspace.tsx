@@ -50,6 +50,8 @@ type TabProgress = "complete" | "processing" | "failed" | "pending";
 /** Suy ra tiến trình từng tab từ trạng thái các giai đoạn pipeline. */
 function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress> {
   const status = fixture.status;
+  const liveRecording = status === "RECORDING";
+  const liveAsrRunning = liveRecording && fixture.transcriptPreview?.processingStatus === "RUNNING";
   /** Tìm trạng thái của một giai đoạn pipeline. */
   const stage = (name: string) => fixture.pipelineStages?.find((item) => item.stage === name)?.status;
   const hasOriginal = fixture.assets?.some((asset) => asset.kind === "ORIGINAL_MEDIA") ?? false;
@@ -62,13 +64,15 @@ function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress
   const transcriptFinished = ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(status);
   const llmFinished = ["VERIFIED_READY", "EXPORTED"].includes(status);
   const hasNormalized = fixture.assets?.some((asset) => asset.kind === "NORMALIZED_AUDIO") ?? false;
-  const recording: TabProgress = hasOriginal ? "complete" : status === "FAILED" ? "failed" :
-    ["RECORDING", "UPLOADING"].includes(status) ? "processing" : "pending";
+  const recording: TabProgress = status === "RECORDING" ? "processing" :
+    hasOriginal ? "complete" : status === "FAILED" ? "failed" :
+    status === "UPLOADING" ? "processing" : "pending";
   const audio: TabProgress = stage("MEDIA_INGESTION") === "FAILED" || audioRun === "FAILED" ? "failed" :
+    liveRecording ? "processing" :
     audioRun === "RUNNING" ? "processing" :
     audioRun === "COMPLETED" || hasNormalized ? "complete" :
     hasOriginal && status === "UPLOADING" ? "processing" : "pending";
-  const transcript: TabProgress = speakerRetryRun === "RUNNING" || status === "ALIGNING_SPEAKERS" ? "processing" :
+  const transcript: TabProgress = speakerRetryRun === "RUNNING" || status === "ALIGNING_SPEAKERS" || liveAsrRunning ? "processing" :
     speechRun === "FAILED" || speakerRun === "FAILED" || speakerRetryRun === "FAILED" ? "failed" :
     speakerRun === "COMPLETED" || (transcriptFinished && !speechRun) ? "complete" :
     speechRun === "RUNNING" || speakerRun === "RUNNING" ||
@@ -192,7 +196,16 @@ export function MeetingWorkspace({
   }, [fixture]);
 
   const output = currentFixture.output.executiveSummary8Groups;
-  const transcript = currentFixture.transcript;
+  const livePreviewSegments = currentFixture.status === "RECORDING" && currentFixture.transcriptPreview?.source === "recording"
+    ? (currentFixture.transcriptPreview.segments ?? []).map((segment) => ({
+        ...segment,
+        isRetracted: false,
+        isLive: true,
+        isFinal: segment.isFinal ?? false,
+      }))
+    : [];
+  const transcript = [...currentFixture.transcript, ...livePreviewSegments]
+    .sort((left, right) => left.startTime - right.startTime);
   const duration = mediaDuration || transcript.at(-1)?.endTime || 0;
   const originalAudioUrl = localAudioUrl ?? currentFixture.audioUrl;
   const speakerCount = new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0]).filter((label) => label !== "SPEAKER_UNKNOWN")).size;
@@ -387,7 +400,7 @@ export function MeetingWorkspace({
         </div>
 
         <main className="meeting-content panel-surface">
-          {recordingActive && activeTab !== "recording" && <div className="processing-banner" role="status"><strong>Đang ghi âm · Bản ghi tạm cập nhật trong tab ASR</strong><button type="button" className="button button-ghost" onClick={() => changeTab("recording")}>Về điều khiển ghi âm</button></div>}
+          {recordingActive && activeTab !== "recording" && <div className="processing-banner" role="status"><Loader2 size={16} className="animate-spin" /><strong>Đang ghi âm · tiền xử lý capture liên tục, ASR nhận dạng theo đoạn</strong><button type="button" className="button button-ghost" onClick={() => changeTab("recording")}>Về điều khiển ghi âm</button></div>}
           {currentFixture.operationalMode === "REALTIME_STREAMING" && <div hidden={activeTab !== "recording"}>
               <LiveRecordingPanel
                 key={currentFixture.id}
@@ -395,7 +408,6 @@ export function MeetingWorkspace({
                 meetingStatus={currentFixture.status}
                 onRefresh={onRefresh}
                 onRecordingChange={setRecordingActive}
-                previewText={currentFixture.transcriptPreview?.text}
                 onAudioReady={(file, recordedDuration) => {
                   setLocalAudioUrl(URL.createObjectURL(file));
                   if (recordedDuration > 0) setMediaDuration(recordedDuration);
@@ -438,7 +450,7 @@ export function MeetingWorkspace({
           </div>
 
           {activeTab === "transcript" && (
-            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} progress={tabProgress.transcript} pipelineStages={currentFixture.pipelineStages} diarizationCapabilities={currentFixture.aiCapabilities?.diarization} onRetryDiarization={retryDiarization} retryingSpeakers={isRetryingSpeakers || currentFixture.status === "ALIGNING_SPEAKERS"} speakerRetryError={speakerRetryError} onMergeSpeakers={["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status) ? mergeSpeakers : undefined} autoMergeSpeakers={currentFixture.aiCapabilities?.speakerAutoMerge} previewText={currentFixture.transcriptPreview?.revision === currentFixture.pipelineRevision ? currentFixture.transcriptPreview.text : undefined} />
+            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} progress={tabProgress.transcript} pipelineStages={currentFixture.pipelineStages} diarizationCapabilities={currentFixture.aiCapabilities?.diarization} onRetryDiarization={retryDiarization} retryingSpeakers={isRetryingSpeakers || currentFixture.status === "ALIGNING_SPEAKERS"} speakerRetryError={speakerRetryError} onMergeSpeakers={ ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status) ? mergeSpeakers : undefined} autoMergeSpeakers={currentFixture.aiCapabilities?.speakerAutoMerge} liveRecording={currentFixture.status === "RECORDING"} asrProcessing={currentFixture.status === "RECORDING" && currentFixture.transcriptPreview?.processingStatus === "RUNNING"} />
           )}
 
           {activeTab === "summary" && (

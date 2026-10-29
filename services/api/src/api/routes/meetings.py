@@ -626,6 +626,7 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
     preview = await meeting_service.transcript_preview(meeting_id)
     preview_text = str(preview.get("text", "")) if preview.get("source") == "recording" else ""
     preview_end = float(preview.get("endSeconds", 0)) if preview.get("source") == "recording" else 0.0
+    preview_segments = list(preview.get("segments", [])) if preview.get("source") == "recording" else []
 
     async def publish_live_transcript(*, final: bool) -> None:
         """Phát sự kiện tiến trình tới người theo dõi cuộc họp."""
@@ -672,14 +673,59 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
                     if record.status != MeetingStatus.RECORDING or offset < preview_end - 0.2:
                         await websocket.send_json({"type": "audio.ack", "sequence": sequence})
                         continue
+                    processing_snapshot = {
+                        "text": preview_text,
+                        "segments": preview_segments,
+                        "isFinal": False,
+                        "processingStatus": "RUNNING",
+                        "source": "recording",
+                        "endSeconds": preview_end,
+                    }
+                    await meeting_service.save_recording_preview(meeting_id, processing_snapshot)
+                    await event_hub.publish(meeting_id, "transcript.processing", processing_snapshot)
                     try:
                         result = await realtime_asr.transcribe(binary_payload, duration_seconds=duration)
                         preview_text = " ".join(filter(None, [preview_text, result.text]))
                         preview_end = offset + duration
-                        snapshot = {"text": preview_text, "isFinal": False, "source": "recording", "endSeconds": preview_end}
+                        for index, segment in enumerate(result.segments, start=1):
+                            text = str(segment.get("text", "")).strip()
+                            if not text:
+                                continue
+                            local_start = min(duration, max(0.0, float(segment.get("startTime", 0.0))))
+                            local_end = min(duration, max(local_start, float(segment.get("endTime", duration))))
+                            preview_segments.append({
+                                "sourceId": f"recording-{sequence}-{index}",
+                                "startTime": offset + local_start,
+                                "endTime": offset + min(duration, local_end),
+                                "text": text,
+                                # Streaming ASR providers in the current project do not diarize.
+                                # Do not expose their placeholder speaker as a real assignment.
+                                "speakerLabel": "SPEAKER_UNKNOWN",
+                                "isFinal": False,
+                            })
+                        if result.text and not result.segments:
+                            preview_segments.append({
+                                "sourceId": f"recording-{sequence}-1",
+                                "startTime": offset,
+                                "endTime": offset + duration,
+                                "text": result.text,
+                                "speakerLabel": "SPEAKER_UNKNOWN",
+                                "isFinal": False,
+                            })
+                        snapshot = {
+                            "text": preview_text,
+                            "segments": preview_segments,
+                            "isFinal": False,
+                            "processingStatus": "IDLE",
+                            "source": "recording",
+                            "endSeconds": preview_end,
+                        }
                         await meeting_service.save_recording_preview(meeting_id, snapshot)
                         await event_hub.publish(meeting_id, "transcript.preview", snapshot)
                     except RealtimeAsrError:
+                        processing_snapshot["processingStatus"] = "IDLE"
+                        await meeting_service.save_recording_preview(meeting_id, processing_snapshot)
+                        await event_hub.publish(meeting_id, "transcript.processing", processing_snapshot)
                         await event_hub.publish(meeting_id, "realtime.error", {"message": "Chưa nhận dạng được đoạn mới. Bản thu đầy đủ vẫn được giữ để xử lý khi dừng."})
                     await websocket.send_json({"type": "audio.ack", "sequence": sequence})
                     continue

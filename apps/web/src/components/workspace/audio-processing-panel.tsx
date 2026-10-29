@@ -58,14 +58,39 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
     ? [commonAudioSteps[0], videoExtractionStep, ...commonAudioSteps.slice(1)]
     : commonAudioSteps;
   const hasOriginalAudio = assetByKind.has("ORIGINAL_MEDIA");
+  const isLiveRecording = fixture.status === "RECORDING";
+  const liveAsrRunning = fixture.transcriptPreview?.processingStatus === "RUNNING";
   const ready = assetByKind.has("NORMALIZED_AUDIO") || fixture.status === "TRANSCRIPT_READY" || fixture.status === "VERIFIED_READY" || fixture.status === "EXPORTED";
   const failed = fixture.pipelineStages?.some((stage) =>
     stage.status === "FAILED" && (stage.stage === "MEDIA_INGESTION" || stage.stage.startsWith("AUDIO_PREPROCESSING"))) ?? false;
   const missingOriginal = ready && !assetByKind.has("ORIGINAL_MEDIA");
-  const waitingForAudio = !hasOriginalAudio && !failed && !missingOriginal;
+  const waitingForAudio = !hasOriginalAudio && !failed && !missingOriginal && !isLiveRecording;
   const completedSteps = processingSteps.filter((step) => assetByKind.has(step.assetKind)).length;
   const activeStepIndex = hasOriginalAudio ? processingSteps.findIndex((step) => !assetByKind.has(step.assetKind)) : -1;
   const hasStageAudio = processingSteps.some((step) => step.assetKind !== "ORIGINAL_MEDIA" && assetByKind.get(step.assetKind)?.downloadUrl);
+  const liveSteps = [
+    {
+      key: "capture",
+      title: "Thu âm trực tiếp",
+      description: "Đang thu microphone và âm thanh cuộc họp đã chọn vào luồng âm thanh liên tục.",
+      status: "RUNNING",
+      label: "Đang thu",
+    },
+    {
+      key: "browser-dsp",
+      title: "Tiền xử lý microphone",
+      description: "Trình duyệt áp dụng khử vọng, khử nhiễu và cân mức cho microphone trong lúc thu.",
+      status: "RUNNING",
+      label: "Đang xử lý",
+    },
+    {
+      key: "asr",
+      title: "Nhận dạng lời nói (ASR)",
+      description: "Các đoạn âm thanh được gửi tuần tự tới ASR; spinner chỉ chạy trong lúc provider đang nhận dạng.",
+      status: liveAsrRunning ? "RUNNING" : "PENDING",
+      label: liveAsrRunning ? "Đang xử lý" : "Chờ đoạn tiếp theo",
+    },
+  ];
 
   return (
     <section className="tab-view audio-processing-view">
@@ -73,12 +98,14 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
         <div>
           <span className="eyebrow">Quy trình tự động</span>
           <h2>Quy trình xử lý âm thanh</h2>
-          <p>{isVideo
+          <p>{isLiveRecording
+            ? "Theo dõi các bước thực sự chạy trên luồng ghi âm trực tiếp."
+            : isVideo
             ? "Nghe lại kết quả từ video gốc sau từng bước tách và làm sạch audio trước khi chuyển thành văn bản."
             : "Nghe lại kết quả từ audio đầu vào sau từng bước làm sạch trước khi chuyển thành văn bản."}</p>
         </div>
         <span className="ready-label">
-          <i /> {waitingForAudio ? "Chưa bắt đầu" : `Đã hoàn tất ${completedSteps}/${processingSteps.length} bước`}
+          <i /> {isLiveRecording ? "Đang xử lý trực tiếp" : waitingForAudio ? "Chưa bắt đầu" : `Đã hoàn tất ${completedSteps}/${processingSteps.length} bước`}
         </span>
       </div>
 
@@ -94,7 +121,30 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
 
       <div className="processing-layout">
         <div className="processing-timeline">
-          {processingSteps.map((step, index) => {
+          {isLiveRecording ? <>
+            {liveSteps.map((step, index) => {
+              const isActive = step.status === "RUNNING";
+              return (
+                <article className={`processing-step ${isActive ? "is-active" : "is-pending"} ${step.key === "capture" ? "live-audio-capture-step" : "live-audio-stage"}`} data-status={step.status} key={step.key}>
+                  <div className="processing-step-marker">
+                    <span>{isActive ? <Loader2 size={16} className="animate-spin" /> : <Clock size={14} />}</span>
+                    {index < liveSteps.length - 1 && <i />}
+                  </div>
+                  <div className="processing-step-content">
+                    <div className="processing-step-heading">
+                      <h3>{step.title}</h3>
+                      <span className={`processing-result ${isActive ? "is-active" : "is-pending"}`}>
+                        {isActive && <Loader2 size={11} className="animate-spin" style={{ marginRight: "4px", verticalAlign: "-2px" }} />}
+                        {step.label}
+                      </span>
+                    </div>
+                    <p>{step.description}</p>
+                  </div>
+                </article>
+              );
+            })}
+            <p className="processing-live-note">Audio trung gian của các bước FFmpeg (VAD, chuẩn hóa và bộ lọc toàn tệp) được tạo sau khi dừng ghi; luồng trực tiếp vẫn được gửi sang ASR.</p>
+          </> : processingSteps.map((step, index) => {
             const asset = assetByKind.get(step.assetKind);
             const isComplete = Boolean(asset);
             const isActive = hasOriginalAudio && !isComplete && index === activeStepIndex && !failed && !missingOriginal && !ready;
@@ -115,6 +165,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
                 <div className="processing-step-heading">
                   <h3>{step.title}</h3>
                   <span className={`processing-result ${isFailed ? "is-failed" : isActive ? "is-active" : !isComplete ? "is-pending" : ""}`}>
+                    {isActive && <Loader2 size={11} className="animate-spin" style={{ marginRight: "4px", verticalAlign: "-2px" }} />}
                     {isComplete && <CheckCircle2 size={11} style={{ marginRight: "3px", display: "inline" }} />}
                     {isComplete ? "Đã xong" : missingOriginal ? "Không có dữ liệu" : isFailed ? "Gặp lỗi" : isActive ? "Đang xử lý" : "Chờ xử lý"}
                   </span>
@@ -126,6 +177,8 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
                     <AudioPlayerBar
                       playerId={`meeting-audio-${step.assetKind.toLowerCase()}`}
                       preload="none"
+                      variant="compact"
+                      initialDuration={duration}
                       audioUrl={asset.downloadUrl}
                       label={step.title}
                       onRetryAudio={async () => {
@@ -174,7 +227,7 @@ export function AudioProcessingPanel({ fixture, duration }: { fixture: MeetingFi
                 <CheckCircle2 size={12} /> Trạng thái
               </dt>
               <dd style={{ color: failed ? "var(--danger)" : ready ? "var(--success)" : "var(--muted)" }}>
-                {missingOriginal ? "Thiếu audio gốc" : failed ? "Gặp lỗi khi xử lý âm thanh" : !hasOriginalAudio ? "Chờ audio đầu vào" : ready ? "Sẵn sàng sử dụng" : "Đang xử lý"}
+                {missingOriginal ? "Thiếu audio gốc" : failed ? "Gặp lỗi khi xử lý âm thanh" : isLiveRecording ? "Đang xử lý trực tiếp" : !hasOriginalAudio ? "Chờ audio đầu vào" : ready ? "Sẵn sàng sử dụng" : "Đang xử lý"}
               </dd>
             </div>
           </dl>

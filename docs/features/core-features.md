@@ -57,14 +57,14 @@ Production cần hoàn thiện authorization theo organization/member, transacti
 
 ## Thu âm cuộc họp và xử lý transcript theo pipeline
 
-| Trạng thái | Implemented locally / Batch after recording |
+| Trạng thái | Implemented locally / Live chunked preview; batch final transcript and diarization |
 | --- | --- |
 | Dành cho | Product, Frontend, Backend, AI/audio |
 | Bằng chứng | UI MediaRecorder/upload, worker batch và WebSocket backend; chưa có latency/quality benchmark |
 
 ### Tóm tắt cho người dùng
 
-Người dùng mở tab **Ghi âm**, chọn nguồn âm thanh và bấm một nút để bắt đầu. Sau khi dừng, file ghi âm được phát lại ngay từ browser và được upload thành `ORIGINAL_MEDIA`. Worker chạy tuần tự media/audio → transcript; sau đó extraction và RAG chạy song song.
+Người dùng mở tab **Ghi âm**, chọn nguồn âm thanh và bấm một nút để bắt đầu. Trong lúc ghi, bản ghi trực tiếp cập nhật theo các chunk ngắn; sau khi dừng, file gốc được phát lại ngay từ browser và upload thành `ORIGINAL_MEDIA`. Worker chạy tuần tự media/audio → transcript/speaker cuối; sau đó extraction và RAG chạy song song.
 
 ### 1. Mục tiêu
 
@@ -81,8 +81,8 @@ Thu đồng thời microphone/system audio trong browser và lưu một file ghi
 ### 3. Luồng hiện tại
 
 1. Tab `Ghi âm` xin quyền microphone và system/tab audio.
-2. `MediaRecorder` chính lưu các chunk; một recorder phụ gửi đoạn audio gần 10 giây qua WebSocket để cập nhật text preview.
-3. UI giữ component ghi âm chạy khi đổi tab; preview xem được trong tab ASR. Khi dừng, client ghép file WebM, phát qua thanh audio dùng chung và upload lên API.
+2. `MediaRecorder` chính lưu các chunk; một recorder phụ gửi đoạn audio khoảng 2,5 giây qua WebSocket để cập nhật bản ghi trực tiếp.
+3. UI giữ component ghi âm chạy khi đổi tab; preview xem được trong tab ASR. Khi dừng, client ghép file WebM, phát bằng player audio gốc và upload lên API.
 4. API dispatch chuỗi bắt buộc `process_media → process_speech`; ASR batch cập nhật cùng preview resource trong lúc provider trả kết quả.
 5. Khi transcript/speaker alignment xong, `extract_meeting` và `index_rag` chạy độc lập bằng Celery chord.
 6. API lưu transcript chính thức sau `process_speech`, trước khi hai nhánh summary/RAG hoàn tất. Preview là text tạm, chưa có speaker cuối; batch có thể thay thế nội dung. Player mỗi nguồn audio độc lập; phát một nguồn sẽ tự dừng nguồn đang phát khác. Player đang phát tiếp tục chạy khi chuyển tab.

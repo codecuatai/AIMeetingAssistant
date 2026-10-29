@@ -10,6 +10,8 @@ interface AudioPlayerBarProps {
   disabled?: boolean;
   playerId?: string;
   preload?: "auto" | "metadata" | "none";
+  variant?: "default" | "compact";
+  initialDuration?: number;
   onDurationChange?: (seconds: number) => void;
   onRetryAudio?: () => Promise<string | undefined>;
 }
@@ -28,6 +30,8 @@ export function AudioPlayerBar({
   disabled = false,
   playerId,
   preload = "auto",
+  variant = "default",
+  initialDuration = 0,
   onDurationChange,
   onRetryAudio,
 }: AudioPlayerBarProps) {
@@ -36,7 +40,7 @@ export function AudioPlayerBar({
   const [isRetryingAudio, setIsRetryingAudio] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(initialDuration);
   const [refreshedAudioUrl, setRefreshedAudioUrl] = useState<string>();
   const audioRef = useRef<HTMLAudioElement>(null);
   const retryAttemptedUrlRef = useRef<string | undefined>(undefined);
@@ -45,9 +49,9 @@ export function AudioPlayerBar({
   useEffect(() => {
     setAudioError(false);
     setCurrentTime(0);
-    setDuration(0);
+    setDuration(initialDuration);
     setRefreshedAudioUrl(undefined);
-  }, [audioUrl]);
+  }, [audioUrl, initialDuration]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -117,7 +121,7 @@ export function AudioPlayerBar({
   }
 
   return (
-    <footer className="audio-player panel-surface" aria-label={`Điều khiển ${label}`}>
+    <footer className={`audio-player ${variant === "compact" ? "is-compact" : "panel-surface"}`} aria-label={`Điều khiển ${label}`}>
       <button
         className="play-button"
         onClick={togglePlayback}

@@ -1340,41 +1340,6 @@ h3 {
   animation: status-pulse 1.5s infinite;
 }
 
-.live-recording-transcript {
-  margin-top: 14px;
-  padding: 15px 16px;
-  border: 1px solid rgba(91, 91, 214, 0.18);
-  border-radius: 10px;
-  background: var(--surface);
-}
-
-.live-recording-transcript > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.live-recording-transcript span {
-  color: var(--brand);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.live-recording-transcript small {
-  color: var(--muted);
-  font-size: 10px;
-}
-
-.live-recording-transcript p {
-  margin: 8px 0 0;
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
 .live-recording-success {
   display: flex;
   align-items: center;
@@ -1733,6 +1698,13 @@ h3 {
 .report-section-number { display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 8px; color: var(--brand); background: var(--surface-soft); font-size: 10px; font-weight: 800; }
 .report-count { margin-left: auto; color: var(--faint); font-size: 11px; white-space: nowrap; }
 .report-lead { margin: 0; color: var(--brand-dark); font-size: 19px; font-weight: 700; line-height: 1.55; }
+.report-summary-points { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: summary-point; }
+.report-summary-points li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; counter-increment: summary-point; }
+.report-summary-points li::before { content: counter(summary-point, decimal-leading-zero); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--brand); background: var(--surface-tint); font-size: 11px; font-weight: 800; }
+.report-summary-points p { margin: 3px 0 0; color: var(--brand-dark); font-size: 15px; font-weight: 650; line-height: 1.55; }
+.report-summary-category { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .08em; }
+.report-summary-evidence { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted); font-size: 12px; line-height: 1.5; }
+.report-briefing-point + .report-briefing-point { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 .report-briefing { display: flex; gap: 10px; margin-top: 18px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; color: var(--muted); background: rgba(255, 255, 255, .48); }
 .report-briefing > svg { flex: 0 0 auto; color: var(--brand); margin-top: 2px; }
 .report-briefing strong { display: block; margin-bottom: 4px; color: var(--text); font-size: 12px; }
@@ -2077,8 +2049,8 @@ h3 {
    ========================================================================== */
 
 .audio-player {
-  position: sticky;
-  bottom: 12px;
+  position: relative;
+  bottom: auto;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -2088,14 +2060,8 @@ h3 {
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
-  z-index: 10;
+  z-index: 1;
 }
-
-.transcript-preview { border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 16px 0; background: var(--surface); }
-.transcript-preview-heading { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; }
-.transcript-preview-heading span { color: var(--brand); font-size: 12px; }
-.transcript-preview > p { color: var(--muted); font-size: 13px; margin: 8px 0 12px; }
-.transcript-preview-text { max-height: 360px; overflow-y: auto; white-space: pre-wrap; line-height: 1.8; overflow-wrap: anywhere; }
 
 .play-button {
   width: 42px;
@@ -2722,10 +2688,25 @@ h3 {
   line-height: 1.5;
 }
 
+.processing-live-note {
+  margin: 0 0 18px 54px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .processing-step.is-active .processing-step-marker span {
   color: var(--brand);
   border-color: var(--brand-soft);
   background: var(--surface);
+}
+
+.processing-step.is-pending .processing-step-marker span {
+  color: var(--muted);
+  border-color: var(--border);
+  background: var(--surface-soft);
 }
 
 .processing-step.is-active .processing-step-heading h3 {
@@ -2735,11 +2716,13 @@ h3 {
 .processing-audio-result {
   display: grid;
   gap: 7px;
-  max-width: 620px;
+  width: min(100%, 620px);
+  min-width: 0;
+  box-sizing: border-box;
   margin-top: 12px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface-soft);
 }
 
@@ -2761,9 +2744,18 @@ h3 {
 .processing-audio-result .audio-player {
   position: static;
   bottom: auto;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 34px 30px minmax(0, 1fr) 36px 8px;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin: 0;
-  padding: 8px 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
   z-index: auto;
 }
@@ -2771,12 +2763,65 @@ h3 {
 .processing-audio-result .play-button {
   width: 34px;
   height: 34px;
+  box-shadow: 0 2px 7px rgba(91, 91, 214, 0.22);
+}
+
+.processing-audio-result .audio-track {
+  width: 100%;
+  overflow: hidden;
+}
+
+.processing-audio-result .audio-track-top {
+  align-items: center;
+  margin-bottom: 2px;
+}
+
+.processing-audio-result .audio-track-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.processing-audio-result .audio-track-top > span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.processing-audio-result .waveform {
+  height: 28px;
+}
+
+.processing-audio-result .playback-rate-button {
+  width: 36px;
+  height: 30px;
+  padding: 0;
 }
 
 .processing-audio-result .audio-status {
-  max-width: 125px;
+  width: 8px;
+  max-width: 8px;
+  height: 8px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 0;
+  gap: 0;
+}
+
+.processing-audio-result .audio-status i {
+  width: 8px;
+  height: 8px;
+}
+
+@media (max-width: 560px) {
+  .processing-audio-result .audio-player {
+    grid-template-columns: 34px minmax(0, 1fr) 36px 8px;
+    gap: 7px;
+    padding: 0;
+  }
+
+  .processing-audio-result .rewind-button {
+    display: none;
+  }
 }
 
 .processing-audio-pending {

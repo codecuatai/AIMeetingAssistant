@@ -36,6 +36,10 @@ export function SummaryView({ output, meetingTitle, anchorDatetime, durationSeco
     ...output.tentativeDecisions.map((item) => ({ ...item, reportStatus: "Tạm thời", tone: "pending" })),
     ...output.unresolvedIssues.map((item) => ({ ...item, reportStatus: "Bỏ ngỏ", tone: "caution" })),
   ];
+  const summaryCategoryLabels: Record<string, string> = {
+    PURPOSE: "MỤC ĐÍCH", OUTCOME: "KẾT QUẢ", DECISION: "QUYẾT ĐỊNH",
+    ACTION: "HÀNH ĐỘNG", RISK: "RỦI RO / VƯỚNG MẮC", NEXT_STEP: "BƯỚC TIẾP THEO",
+  };
 
   if (failed) {
     return <section className="tab-view" role="alert">
@@ -100,8 +104,15 @@ export function SummaryView({ output, meetingTitle, anchorDatetime, durationSeco
         <div className="report-main">
           <article className="report-section report-executive">
             <div className="report-section-heading"><span className="report-section-number">01</span><div><span className="eyebrow"><Sparkles size={12} /> Tóm tắt điều hành</span><h3>Kết luận nhanh</h3></div></div>
-            <p className="report-lead">{output.overview || "Chưa có tóm tắt cho cuộc họp này."}</p>
-            {output.lateJoinerBriefing && <div className="report-briefing"><Target size={17} /><div><strong>Bối cảnh và điểm cần nắm</strong><p>{output.lateJoinerBriefing}</p></div></div>}
+            {output.executiveSummary?.length ? <ol className="report-summary-points">{output.executiveSummary.map((point) => <li key={point.pointId}>
+              <div><span className="report-summary-category">{summaryCategoryLabels[point.category] || point.category}</span><p>{point.text}</p>
+                <blockquote className="report-summary-evidence">“{point.exactQuote}”</blockquote>
+                {point.sourceIds?.[0] && <button type="button" className="listen-button" onClick={() => onSeekTo(point.sourceIds[0])}><Play size={11} /> Nghe bằng chứng</button>}
+              </div>
+            </li>)}</ol> : <p className="report-lead">{output.overview || "Chưa có tóm tắt cho cuộc họp này."}</p>}
+            {output.lateJoinerBriefing && <div className="report-briefing"><Target size={17} /><div><strong>Bối cảnh và điểm cần nắm</strong>
+              {output.lateJoinerBriefingEvidence?.length ? output.lateJoinerBriefingEvidence.map((point) => <div className="report-briefing-point" key={point.pointId}><p>{point.text}</p><blockquote className="report-summary-evidence">“{point.exactQuote}”</blockquote>{point.sourceIds?.[0] && <button type="button" className="listen-button" onClick={() => onSeekTo(point.sourceIds[0])}><Play size={11} /> Nghe bằng chứng</button>}</div>) : <p>{output.lateJoinerBriefing}</p>}
+            </div></div>}
           </article>
 
           <article className="report-section">

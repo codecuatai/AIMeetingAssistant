@@ -9,7 +9,22 @@ from typing import Any
 def render_markdown(meeting: dict[str, Any], summary: dict[str, Any]) -> bytes:
     """Tạo markdown từ dữ liệu đầu vào."""
     groups = summary.get("executiveSummary8Groups", {})
-    lines = [f"# {meeting.get('title', 'Meeting')}", "", str(groups.get("overview", "")), "", "## Technical topics", ""]
+    lines = [f"# {meeting.get('title', 'Meeting')}", "", "## Executive summary", ""]
+    points = groups.get("executiveSummary", [])
+    if points:
+        for item in points:
+            sources = ", ".join(item.get("sourceIds", []))
+            evidence = f" — Evidence: {item.get('exactQuote', '')} [{sources}]" if sources else ""
+            lines.append(f"- **{item.get('category', 'OUTCOME')}** {item.get('text', '')}{evidence}")
+    else:
+        lines.append(str(groups.get("overview", "")))
+    briefing = groups.get("lateJoinerBriefingEvidence", [])
+    if briefing:
+        lines.extend(["", "## Context for late joiners", ""])
+        for item in briefing:
+            sources = ", ".join(item.get("sourceIds", []))
+            lines.append(f"- {item.get('text', '')} — Evidence: {item.get('exactQuote', '')} [{sources}]")
+    lines.extend(["", "## Technical topics", ""])
     lines.extend(f"- {topic}" for topic in groups.get("technicalTopics", []))
     lines.extend(["", "## Decisions", ""])
     for item in [*groups.get("finalDecisions", []), *groups.get("tentativeDecisions", []), *groups.get("unresolvedIssues", [])]:

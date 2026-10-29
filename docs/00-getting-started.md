@@ -11,7 +11,7 @@ AI Meeting Assistant là trợ lý họp kỹ thuật tiếng Việt, hỗ trợ
 - ghi âm/upload với ASR preview tạm trong lúc xử lý; ghi âm gửi đoạn khoảng 10 giây và batch cuối chốt transcript;
 - audit sau cuộc họp với biên bản, quyết định và action item dựa trên transcript chính thức.
 
-Thanh audio dùng chung giữ phát khi chuyển tab trong cùng cuộc họp. Xem [quy trình audio và preview](features/audio-processing-flow.md) để hiểu giới hạn preview.
+Player audio gốc tiếp tục phát khi chuyển tab; mỗi artifact ở bước xử lý có player riêng và phát nguồn này sẽ tự dừng nguồn khác. Xem [quy trình audio và preview](features/audio-processing-flow.md) để hiểu giới hạn preview.
 
 Repository hiện cung cấp local MVP slice deterministic xoay quanh meeting lifecycle và evidence verification. Provider boundary cho media, ASR, diarization, LLM và RAG đã có, nhưng adapter/port không đồng nghĩa provider đã được benchmark hoặc production-ready.
 

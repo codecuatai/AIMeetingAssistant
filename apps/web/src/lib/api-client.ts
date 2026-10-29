@@ -21,7 +21,16 @@ export interface ApiAiCapabilities {
 
 export interface ApiTranscriptPreview {
   text?: string;
+  segments?: Array<{
+    sourceId: string;
+    startTime: number;
+    endTime: number;
+    text: string;
+    speakerLabel: string;
+    isFinal?: boolean;
+  }>;
   isFinal?: boolean;
+  processingStatus?: "IDLE" | "RUNNING" | "FINALIZING" | "FAILED";
   revision: number;
   status: string;
   source?: "batch" | "recording";
