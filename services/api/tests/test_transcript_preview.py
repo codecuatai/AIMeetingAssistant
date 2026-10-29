@@ -11,6 +11,21 @@ from main import app
 from modules.realtime import asr
 
 
+def test_realtime_hallucination_guard_drops_video_promo_phrases() -> None:
+    assert asr.is_live_hallucination("Hãy subscribe cho kênh Ghiền Mì Gõ Để không bỏ lỡ những video hấp dẫn")
+    assert asr.is_live_hallucination("Các bạn hãy đăng ký kênh để ủng hộ kênh của mình nhé")
+    assert asr.is_live_hallucination("Cảm ơn các bạn đã theo dõi và hẹn gặp lại")
+    assert not asr.is_live_hallucination("Khi mà tạo cái database mới, chúng ta mở SQL Server")
+
+
+def test_realtime_hallucination_guard_sanitizes_segments() -> None:
+    rows = asr._sanitize_live_segments([
+        {"text": "Hãy subscribe cho kênh Ghiền Mì Gõ Để không bỏ lỡ những video hấp dẫn"},
+        {"text": "Mở database và chọn New database"},
+    ])
+    assert [row["text"] for row in rows] == ["Mở database và chọn New database"]
+
+
 def test_recording_segments_are_independent_and_preview_survives_reconnect(monkeypatch):
     calls = []
 

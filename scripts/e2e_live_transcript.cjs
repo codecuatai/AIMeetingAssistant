@@ -201,6 +201,9 @@ print(json.dumps({'count':result['transcript']['count']}))
   report.recordingPreviewBeforeStop = true;
   report.recordingContinuesAcrossTabs = true;
   report.recordingPreviewCharacters = recordingPreview.text.length;
+  const realtimePreviewText = String(recordingPreview.text || '').toLowerCase();
+  assert(!realtimePreviewText.includes('subscribe cho kênh') && !realtimePreviewText.includes('đăng ký kênh để ủng hộ'), 'Realtime preview must reject common video-promo hallucinations');
+  report.realtimeHallucinationGuard = true;
   const firstLiveText = recordingPreview.segments?.find(segment => segment.text.trim())?.text.trim() || recordingPreview.text.trim();
   await page.locator('.transcript-list').getByRole('button', { name: firstLiveText, exact: true }).waitFor({ state: 'visible', timeout: 10000 });
   report.realtimeTranscriptVisibleBeforeStop = true;

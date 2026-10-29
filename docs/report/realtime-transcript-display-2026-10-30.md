@@ -25,6 +25,10 @@ API đã nhận dạng audio thành từng đoạn và lưu `transcriptPreview`,
 
 Ảnh E2E: [Bản ghi đang cập nhật trong lúc ghi](../../artifacts/e2e/realtime-transcript-visible-2026-10-30/recording-without-draft.png).
 
+## Sửa lỗi hallucination realtime
+
+Thử nghiệm A/B trên cùng audio cho thấy cửa sổ 2,5 giây khiến cả Faster-Whisper và Gemini có thể đoán ra câu quảng bá video không có trong audio. Realtime preview hiện dùng cửa sổ 8 giây để giữ ngữ cảnh, cập nhật theo từng cửa sổ; API cũng lọc các mẫu CTA video rõ ràng trước khi lưu preview. Đây là lớp bảo vệ cho preview, còn transcript cuối vẫn chạy pipeline đầy đủ với VAD và bộ lọc batch.
+
 ## Giới hạn
 
 Độ trễ vẫn phụ thuộc thời gian thu chunk và provider ASR; mỗi kết quả chỉ xuất hiện sau khi chunk đó được nhận dạng. Speaker diarization chưa chạy trực tiếp theo chunk, nên tên/nhãn speaker cuối cùng vẫn được chốt sau khi dừng ghi và chạy pipeline đầy đủ.

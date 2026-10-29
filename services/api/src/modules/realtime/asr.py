@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from urllib import error, request
@@ -25,6 +27,37 @@ class RealtimeTranscript:
     text: str
     segments: list[dict[str, object]]
     duration_seconds: float
+
+
+def _fold_live_text(text: str) -> str:
+    """Chuẩn hóa text để nhận diện các mẫu hallucination realtime ổn định."""
+    folded = unicodedata.normalize("NFD", text.casefold())
+    folded = "".join(char for char in folded if unicodedata.category(char) != "Mn")
+    folded = folded.replace("đ", "d")
+    return re.sub(r"\s+", " ", folded).strip()
+
+
+def is_live_hallucination(text: str) -> bool:
+    """Bỏ các câu quảng bá video thường được ASR đoán khi chunk quá ngắn.
+
+    Đây là guardrail cho preview chưa chốt, không thay thế transcript batch. Các
+    mẫu chỉ nhắm vào câu CTA hoàn chỉnh, tránh loại mọi câu có từ ``kenh``.
+    """
+    folded = _fold_live_text(text)
+    if not folded:
+        return False
+    if "subscribe" in folded and " kenh " in f" {folded} ":
+        return "de khong bo lo" in folded or len(folded.split()) <= 24
+    if "dang ky kenh" in folded and ("ung ho kenh" in folded or "de khong bo lo" in folded):
+        return True
+    if folded.startswith("cam on cac ban da theo doi") and len(folded.split()) <= 18:
+        return True
+    return "subtitles by" in folded
+
+
+def _sanitize_live_segments(segments: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Lọc segment preview trước khi nối vào bản ghi đang hiển thị."""
+    return [segment for segment in segments if not is_live_hallucination(str(segment.get("text", "")))]
 
 
 class RealtimeAsr:
@@ -72,6 +105,8 @@ class RealtimeAsr:
                         "speakerLabel": "SPEAKER_01",
                     }
                 ]
+            segments = _sanitize_live_segments(segments)
+            text = " ".join(str(row["text"]) for row in segments)
             return RealtimeTranscript(text, segments, duration_seconds)
         if config.asr_provider not in {"groq", "openai_compatible"}:
             raise RealtimeAsrError(f"unsupported realtime ASR provider: {config.asr_provider}")
@@ -139,9 +174,12 @@ class RealtimeAsr:
                     "speakerLabel": "SPEAKER_01",
                 }
             )
+        segments = _sanitize_live_segments(segments)
         text = " ".join(str(row["text"]) for row in segments)
         if not text:
             text = str(result.get("text", "")).strip()
+            if is_live_hallucination(text):
+                text = ""
         if text and not segments:
             segments = [
                 {
@@ -185,6 +223,8 @@ class RealtimeAsr:
         text = " ".join(content.get("text", "") for step in result.get("steps", [])
                         if step.get("type", "model_output") == "model_output" for content in step.get("content", []))
         text = (text or str(result.get("output_text", ""))).strip()
+        if is_live_hallucination(text):
+            text = ""
         rows = [{"sourceId": "live-1", "startTime": 0.0, "endTime": duration_seconds,
                  "text": text, "speakerLabel": "SPEAKER_UNKNOWN"}] if text else []
         return RealtimeTranscript(text, rows, duration_seconds)

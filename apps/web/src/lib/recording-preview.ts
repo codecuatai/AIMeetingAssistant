@@ -1,9 +1,13 @@
 import { connectMeetingStream } from "./websocket-client";
 
-/** ASR preview cadence. Each request remains a short, independently decodable audio container. */
-export const RECORDING_PREVIEW_INTERVAL_MS = 2_500;
+/**
+ * Realtime ASR window. Eight seconds gives the decoder enough speech context
+ * to avoid completing short/noisy audio with common video-promo phrases.
+ * The full recording remains uninterrupted in the primary recorder.
+ */
+export const RECORDING_PREVIEW_INTERVAL_MS = 8_000;
 
-/** Independent, decodable containers; the main recorder keeps an uninterrupted full file. */
+/** Independent, decodable context windows; the main recorder keeps an uninterrupted full file. */
 export function startRecordingPreview(stream: MediaStream, meetingId: string, onStatus: (message: string) => void) {
   const url = new URL(process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api", window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";

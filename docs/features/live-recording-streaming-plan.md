@@ -20,7 +20,7 @@ Trước thay đổi 30/10, browser vẫn thu file WebM đầy đủ và recorde
 
 Vì vậy trải nghiệm hiện tại là **preview theo đoạn**, chưa phải ASR streaming trên audio liên tục. Các đoạn preview chưa nối ngữ cảnh tốt, chưa có diarization trực tiếp, và thời gian chờ có thể xấp xỉ độ dài đoạn cộng với thời gian nhận dạng. Luồng upload và batch đã có vẫn cần cho file ghi sẵn và làm phương án đối chiếu.
 
-**Cập nhật triển khai 30/10/2026:** recorder phụ hiện gửi đoạn ngắn khoảng 2,5 giây; API trả segment preview có mốc thời gian toàn cuộc họp. UI không còn render preview text, hiển thị spinner cho tab Audio/ASR trong lúc ghi và chỉ hiện spinner ở từng stage đang chạy. Đây vẫn là ASR theo chunk, chưa phải streaming model. Speaker label realtime chưa có; transcript batch hiện còn được tạo sau khi dừng. Do đó chưa đạt yêu cầu transcript final có speaker ngay trong lúc ghi.
+**Cập nhật triển khai 30/10/2026:** recorder phụ hiện gửi cửa sổ khoảng 8 giây để giữ ngữ cảnh cho ASR; API trả segment preview có mốc thời gian toàn cuộc họp và chặn các mẫu hallucination quảng bá video rõ ràng. UI không còn render preview text, hiển thị spinner cho tab Audio/ASR trong lúc ghi và chỉ hiện spinner ở từng stage đang chạy. Đây vẫn là ASR theo cửa sổ chunk, chưa phải streaming model. Speaker label realtime chưa có; transcript batch hiện còn được tạo sau khi dừng. Do đó chưa đạt yêu cầu transcript final có speaker ngay trong lúc ghi.
 
 ## 3. Luồng đích
 

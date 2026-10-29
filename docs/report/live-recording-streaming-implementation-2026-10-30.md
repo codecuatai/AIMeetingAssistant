@@ -10,7 +10,7 @@ Cho người dùng thấy bản nhận dạng trong lúc ghi âm thay vì đợi
 
 ## 2. Đã thay đổi
 
-- Browser gửi các container WebM độc lập khoảng **2,5 giây** qua WebSocket thay vì khoảng 10 giây. Recorder chính vẫn giữ file đầy đủ; upload và batch xử lý sau khi dừng không bị thay đổi.
+- Browser gửi các container WebM độc lập khoảng **8 giây** qua WebSocket để giữ đủ ngữ cảnh cho ASR. Recorder chính vẫn giữ file đầy đủ; upload và batch xử lý sau khi dừng không bị thay đổi.
 - Trước ASR, browser vẫn áp dụng xử lý capture hiện có: echo cancellation, noise suppression và auto gain cho microphone, sau đó trộn với tab/system audio bằng Web Audio. Chuỗi FFmpeg batch không được chạy lại trên từng chunk.
 - Tab Ghi âm không còn hiển thị khung văn bản nhận dạng tạm. Tab ASR chỉ hiển thị transcript chính thức đã nạp; preview chunk chưa có speaker được ẩn và thay bằng trạng thái đang nhận dạng.
 - Trong lúc meeting ở trạng thái `RECORDING`, tab Audio báo xử lý capture trực tiếp. API lưu `processingStatus` của preview là `RUNNING` quanh mỗi lần gọi ASR; tab ASR và dòng ASR chỉ quay trong khoảng đó. Dòng diarization chỉ quay khi stage diarization thật sự `RUNNING`, không gắn nhãn speaker đoán.
@@ -24,14 +24,14 @@ Cho người dùng thấy bản nhận dạng trong lúc ghi âm thay vì đợi
 ```text
 Microphone/tab audio
    → MediaRecorder chính giữ audio gốc
-   → recorder preview tạo WebM 2,5 giây
+   → recorder preview tạo WebM 8 giây
    → WebSocket → ASR xử lý từng container hoàn chỉnh
    → API cộng offset và lưu preview segment
    → preview được lưu nội bộ, UI không render nội dung chưa có speaker xác nhận
    → dừng ghi → upload audio gốc → pipeline batch ASR + diarization
 ```
 
-Đây là **near-real-time theo chunk**, chưa phải PCM frame liên tục gửi vào một phiên model streaming. Thời gian chờ thực tế gồm tối đa khoảng 2,5 giây thu chunk, thời gian xử lý của provider và nhịp cập nhật UI; chưa đo latency P50/P95 nên chưa thể xác nhận mục tiêu 1,5 giây.
+Đây là **near-real-time theo chunk**, chưa phải PCM frame liên tục gửi vào một phiên model streaming. Thời gian chờ thực tế gồm tối đa khoảng 8 giây thu chunk, thời gian xử lý của provider và nhịp cập nhật UI; chưa đo latency P50/P95 nên chưa thể xác nhận mục tiêu 1,5 giây.
 
 ## 4. Kết quả kiểm tra
 
