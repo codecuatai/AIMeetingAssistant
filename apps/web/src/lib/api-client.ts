@@ -152,7 +152,7 @@ export function createApiClient(baseUrl: string) {
       body: file,
       headers: {
         "Content-Type": file.type || "application/octet-stream",
-        "X-Filename": file.name,
+        "X-Filename": `UTF-8''${encodeURIComponent(file.name)}`,
       },
     });
   }

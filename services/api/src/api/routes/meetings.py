@@ -7,6 +7,7 @@ import json
 import math
 from datetime import UTC, datetime, timedelta
 import asyncio
+from urllib.parse import unquote
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
@@ -319,6 +320,11 @@ async def upload_asset(meeting_id: str, request: Request) -> AssetResponse:
     """Nhận media tải lên, kiểm tra chính sách và lưu tệp gốc."""
     await _record(meeting_id)
     filename = request.headers.get("x-filename", "meeting.wav")
+    if filename.startswith("UTF-8''"):
+        try:
+            filename = unquote(filename[len("UTF-8''"):], encoding="utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=400, detail="invalid UTF-8 filename") from exc
     content_type = request.headers.get("content-type", "application/octet-stream").split(";", 1)[0]
     payload = await request.body()
     try:
