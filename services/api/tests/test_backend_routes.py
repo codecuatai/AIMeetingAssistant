@@ -1,10 +1,15 @@
 """Kiểm thử hành vi API và miền: backend routes."""
 
+import io
+import json
 from urllib.parse import quote
 
 from fastapi.testclient import TestClient
 
+from api.routes import meetings as meeting_routes
+from core.config import Settings
 from main import app
+from modules.intelligence import chat as chat_llm
 from modules.realtime.asr import RealtimeTranscript, realtime_asr
 
 
@@ -28,8 +33,28 @@ def process_payload() -> dict[str, object]:
     }
 
 
-def test_backend_exposes_transcript_chat_review_and_export() -> None:
+def test_backend_exposes_transcript_chat_review_and_export(monkeypatch) -> None:
     """Kiểm tra backend exposes bản chép lời hỏi đáp duyệt nội dung and bản xuất theo hợp đồng của hệ thống."""
+    # Cấu hình cũ không được phép chặn các tính năng AI đã được bật trở lại.
+    monkeypatch.setenv("ENABLE_LLM_FEATURES", "false")
+    monkeypatch.setattr(meeting_routes, "settings", Settings(
+        _env_file=None,
+        llm_provider="openai_compatible",
+        llm_base_url="http://llm.test/v1",
+        llm_api_key="test",
+        llm_model="meeting-model",
+    ))
+    llm_requests = []
+
+    def fake_llm(req, timeout):
+        """Giả lập giao thức LLM, tránh gọi dịch vụ thật trong kiểm thử API."""
+        llm_requests.append(json.loads(req.data))
+        result = {"answer": "Lan phụ trách cập nhật API.", "citations": [
+            {"sourceId": "s1", "exactQuote": "Lan sẽ cập nhật API trước thứ Sáu."},
+        ]}
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps(result)}}]}).encode())
+
+    monkeypatch.setattr(chat_llm.request, "urlopen", fake_llm)
     with TestClient(app) as client:
         meeting_id = create_meeting(client)
         processed = client.post(f"/api/v1/meetings/{meeting_id}/process", json=process_payload())
@@ -41,7 +66,15 @@ def test_backend_exposes_transcript_chat_review_and_export() -> None:
 
         chat = client.post(f"/api/v1/meetings/{meeting_id}/chat", json={"question": "API"})
         assert chat.status_code == 200
+        assert chat.json()["answer"] == "Lan phụ trách cập nhật API."
         assert chat.json()["citations"][0]["sourceIds"] == ["s1"]
+        streamed = client.get(f"/api/v1/meetings/{meeting_id}/chat/stream", params={"question": "API"})
+        assert streamed.status_code == 200
+        assert "event: citation" in streamed.text
+        assert "event: message.done" in streamed.text
+        assert len(llm_requests) == 2
+        assert all(payload["model"] == "meeting-model" for payload in llm_requests)
+        assert client.get(f"/api/v1/meetings/{meeting_id}/summary").status_code == 200
 
         action_id = processed.json()["output"]["executiveSummary8Groups"]["actionItems"][0]["taskId"]
         updated = client.patch(

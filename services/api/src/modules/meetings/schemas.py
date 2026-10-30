@@ -107,6 +107,19 @@ class DiarizationRetryRequest(ApiModel):
     max_speakers: int | None = Field(default=None, ge=1, le=12)
 
 
+class SpeakerMergeRequest(ApiModel):
+    """Hai nhãn đã được người dùng nghe và xác nhận thuộc cùng một giọng."""
+    source_speaker: str = Field(min_length=1, max_length=100)
+    target_speaker: str = Field(min_length=1, max_length=100)
+
+
+class SpeakerMergeResponse(ApiModel):
+    meeting_id: str
+    source_speaker: str
+    target_speaker: str
+    updated_utterances: int
+
+
 class MeetingListResponse(ApiModel):
     """Biểu diễn cuộc họp list phản hồi và các trường dữ liệu liên quan."""
     items: list[MeetingResponse]

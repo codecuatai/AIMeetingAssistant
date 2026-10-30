@@ -2,7 +2,7 @@
 "use client";
 
 import { memo, useMemo, useState } from "react";
-import { Search, Play, Check, Copy } from "lucide-react";
+import { Search, Play, Check, Copy, Loader2 } from "lucide-react";
 import type { TranscriptUtterance } from "../../features/meetings/model";
 import type { ApiPipelineStage } from "../../lib/api-client";
 
@@ -14,8 +14,13 @@ interface TranscriptViewProps {
   progress: "complete" | "processing" | "failed" | "pending" | "blocked";
   pipelineStages?: ApiPipelineStage[];
   onRetryDiarization?: (minSpeakers?: number, maxSpeakers?: number) => Promise<void>;
+  diarizationCapabilities?: { canRetry: boolean; supportsSpeakerBounds: boolean };
   retryingSpeakers?: boolean;
   speakerRetryError?: string | null;
+  onMergeSpeakers?: (source: string, target: string) => Promise<void>;
+  autoMergeSpeakers?: boolean;
+  liveRecording?: boolean;
+  asrProcessing?: boolean;
 }
 
 interface SpeakerTurnView {
@@ -58,18 +63,27 @@ function formatTime(seconds: number): string {
 }
 
 /** Hiển thị các phát ngôn, lọc theo speaker và tìm kiếm văn bản. */
-function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages, onRetryDiarization, retryingSpeakers, speakerRetryError }: TranscriptViewProps) {
+function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages, diarizationCapabilities, onRetryDiarization, retryingSpeakers, speakerRetryError, onMergeSpeakers, autoMergeSpeakers, liveRecording, asrProcessing }: TranscriptViewProps) {
   const [search, setSearch] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("Tất cả");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [minSpeakers, setMinSpeakers] = useState(1);
   const [maxSpeakers, setMaxSpeakers] = useState(6);
-  const isNemotron = process.env.NEXT_PUBLIC_DIARIZATION_PROVIDER === "nemotron";
+  const [mergeSource, setMergeSource] = useState("");
+  const [mergeTarget, setMergeTarget] = useState("");
+  const [merging, setMerging] = useState(false);
+  const [mergeMessage, setMergeMessage] = useState<string | null>(null);
+  const [mergeError, setMergeError] = useState<string | null>(null);
+  const supportsSpeakerBounds = diarizationCapabilities?.supportsSpeakerBounds ?? false;
   const speakers = useMemo(() => {
     return ["Tất cả", ...Array.from(new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])))];
   }, [transcript]);
 
   const turns = useMemo(() => groupSpeakerTurns(transcript), [transcript]);
+  const livePreviewVisible = transcript.some((segment) => segment.isLive);
+  const mergeOptions = speakers.filter((speaker) => speaker !== "Tất cả" && speaker !== "SPEAKER_UNKNOWN");
+  const selectedSource = mergeOptions.includes(mergeSource) ? mergeSource : "";
+  const selectedTarget = mergeOptions.includes(mergeTarget) ? mergeTarget : "";
 
   const filteredTurns = useMemo(() => {
     const normalized = search.trim().toLowerCase();
@@ -99,33 +113,69 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
     setTimeout(() => setCopiedId(null), 1500);
   };
 
+  async function mergeSelectedSpeakers() {
+    if (!onMergeSpeakers || merging || !selectedSource || !selectedTarget || selectedSource === selectedTarget) return;
+    setMerging(true);
+    setMergeError(null);
+    setMergeMessage(null);
+    try {
+      await onMergeSpeakers(selectedSource, selectedTarget);
+      setActiveSpeaker("Tất cả");
+      setMergeMessage(`Đã gộp ${selectedSource} vào ${selectedTarget}. Nội dung và mốc thời gian được giữ nguyên.`);
+      setMergeSource("");
+      setMergeTarget("");
+    } catch (reason) {
+      setMergeError(reason instanceof Error ? reason.message : "Chưa gộp được người nói. Hãy thử lại.");
+    } finally {
+      setMerging(false);
+    }
+  }
+
   return (
     <section className="transcript-view">
       <div className="content-heading">
         <div>
           <span className="eyebrow">Nội dung chính</span>
           <h2>Bản ghi cuộc họp</h2>
-          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : transcriptPending ? "Bản ghi sẽ xuất hiện sau khi ASR và xác định người nói hoàn tất." : "Các câu liền mạch của cùng người được gom thành một lượt nói. Nhấn vào câu để nghe lại."}</p>
+          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : liveRecording ? asrProcessing ? "ASR đang xử lý đoạn mới; các câu đã nhận dạng được hiển thị ngay bên dưới. Nhãn người nói sẽ được chốt sau khi dừng ghi." : "Đang thu âm; bản ghi được bổ sung sau mỗi đoạn ASR. Nhãn người nói sẽ được chốt sau khi dừng ghi." : livePreviewVisible ? "Bản ghi realtime đã được giữ lại; hệ thống chỉ đang chốt nhãn người nói và các bước hậu xử lý." : transcriptPending ? "Bản ghi và nhãn người nói sẽ xuất hiện khi các bước xử lý hoàn tất." : "Các câu liền mạch của cùng người được gom thành một lượt nói. Nhấn vào câu để nghe lại."}</p>
         </div>
         <span className="ready-label">
-          <i /> {transcriptFailed ? "Gặp lỗi khi tạo bản ghi" : transcriptPending ? "Đang tạo bản ghi..." : `${transcript.length} đoạn · ${turns.length} lượt nói`}
+          <i /> {transcriptFailed ? "Gặp lỗi khi tạo bản ghi" : liveRecording ? asrProcessing ? "Đang nhận dạng..." : "Đang ghi âm" : livePreviewVisible ? "Đang chốt người nói..." : transcriptPending ? "Đang tạo bản ghi..." : `${transcript.length} đoạn · ${turns.length} lượt nói`}
         </span>
       </div>
 
       <div className="transcript-stage-list" aria-label="Các bước tạo bản ghi">
-        <div data-status={stepStatus("SPEECH_TO_TEXT")}><strong>ASR · Nhận dạng lời nói</strong><span>Chuyển âm thanh thành văn bản.</span><em>{stepStatus("SPEECH_TO_TEXT")}</em></div>
-        <div data-status={stepStatus("SPEAKER_DIARIZATION")}><strong>Xác định người nói</strong><span>Gắn nhãn người nói cho từng đoạn thoại.</span><em>{stepStatus("SPEAKER_DIARIZATION")}</em></div>
+        <div data-status={livePreviewVisible && !liveRecording ? "COMPLETED" : asrProcessing ? "RUNNING" : stepStatus("SPEECH_TO_TEXT")}><strong>ASR · Nhận dạng lời nói</strong><span>Chuyển âm thanh thành văn bản.</span><em>{(!livePreviewVisible && (asrProcessing || stepStatus("SPEECH_TO_TEXT") === "Đang xử lý")) && <Loader2 size={13} className="animate-spin" />} {livePreviewVisible && !liveRecording ? "Đã nhận dạng realtime" : asrProcessing ? "Đang xử lý" : stepStatus("SPEECH_TO_TEXT")}</em></div>
+        <div data-status={stepStatus("SPEAKER_DIARIZATION")}><strong>Xác định người nói</strong><span>Gắn nhãn người nói cho từng đoạn thoại.</span><em>{stepStatus("SPEAKER_DIARIZATION") === "Đang xử lý" && <Loader2 size={13} className="animate-spin" />} {stepStatus("SPEAKER_DIARIZATION")}</em></div>
       </div>
 
-      {onRetryDiarization && transcript.length > 0 && (
+      {!liveRecording && !livePreviewVisible && diarizationCapabilities?.canRetry && onRetryDiarization && transcript.length > 0 && (
         <div className="diarization-retry" role="group" aria-label="Nhận diện lại người nói">
-          <div><strong>Nhận diện lại người nói</strong><span>{isNemotron ? "Nemotron tự ước lượng số người từ audio đã lưu; không chạy lại ASR." : "Chọn khoảng số người dự kiến. Chỉ chạy lại pyannote từ audio và kết quả ASR đã lưu."}</span></div>
-          {!isNemotron && <label>Từ <input type="number" min={1} max={12} value={minSpeakers} onChange={(event) => setMinSpeakers(Number(event.target.value))} aria-label="Số người tối thiểu" /></label>}
-          {!isNemotron && <label>Đến <input type="number" min={1} max={12} value={maxSpeakers} onChange={(event) => setMaxSpeakers(Number(event.target.value))} aria-label="Số người tối đa" /></label>}
-          <button className="button button-ghost" type="button" disabled={Boolean(retryingSpeakers) || (!isNemotron && (minSpeakers < 1 || maxSpeakers > 12 || minSpeakers > maxSpeakers))} onClick={() => void (isNemotron ? onRetryDiarization() : onRetryDiarization(minSpeakers, maxSpeakers))}>{retryingSpeakers ? "Đang xử lý..." : "Chạy lại"}</button>
+          <div><strong>Nhận diện lại người nói</strong><span>{supportsSpeakerBounds ? "Chọn khoảng số người dự kiến. Dùng audio và kết quả ASR đã lưu để phân tách lại người nói." : "Tự ước lượng số người từ audio đã lưu; không chạy lại ASR."}</span></div>
+          {supportsSpeakerBounds && <label>Từ <input type="number" min={1} max={12} value={minSpeakers} onChange={(event) => setMinSpeakers(Number(event.target.value))} aria-label="Số người tối thiểu" /></label>}
+          {supportsSpeakerBounds && <label>Đến <input type="number" min={1} max={12} value={maxSpeakers} onChange={(event) => setMaxSpeakers(Number(event.target.value))} aria-label="Số người tối đa" /></label>}
+          <button className="button button-ghost" type="button" disabled={Boolean(retryingSpeakers) || (supportsSpeakerBounds && (minSpeakers < 1 || maxSpeakers > 12 || minSpeakers > maxSpeakers))} onClick={() => void (supportsSpeakerBounds ? onRetryDiarization(minSpeakers, maxSpeakers) : onRetryDiarization())}>{retryingSpeakers ? "Đang xử lý..." : "Chạy lại"}</button>
           {speakerRetryError && <span role="alert">{speakerRetryError}</span>}
         </div>
       )}
+
+      {!liveRecording && autoMergeSpeakers && <div className="speaker-auto-status" role="status"><strong>Tự động đối chiếu giọng nói đang bật</strong><p>Các nhãn giọng bị tách lẻ được kiểm tra bằng model local và tự gộp khi đủ bằng chứng. Trường hợp chưa chắc chắn được giữ nguyên.</p></div>}
+      {onMergeSpeakers && mergeOptions.length > 1 && progress === "complete" && !retryingSpeakers && (
+        <details className="speaker-merge">
+          <summary>Chỉnh nhãn thủ công khi cần</summary>
+          <div role="group" aria-label="Gộp người nói">
+          <div><strong>Cùng một giọng nhưng bị chia thành nhiều nhãn?</strong><p>Nghe đối chiếu rồi chọn hai nhãn cần gộp. Tất cả câu của nhãn nguồn sẽ chuyển sang nhãn đích.</p></div>
+          <div className="speaker-merge-controls">
+            <label>Gộp nhãn<select value={selectedSource} disabled={merging} onChange={(event) => { setMergeSource(event.target.value); setMergeError(null); setMergeMessage(null); }}><option value="">Chọn nhãn nguồn</option>{mergeOptions.map((speaker) => <option key={speaker} value={speaker}>{speaker}</option>)}</select></label>
+            <span aria-hidden="true">→</span>
+            <label>Vào nhãn<select value={selectedTarget} disabled={merging} onChange={(event) => { setMergeTarget(event.target.value); setMergeError(null); setMergeMessage(null); }}><option value="">Chọn nhãn đích</option>{mergeOptions.filter((speaker) => speaker !== selectedSource).map((speaker) => <option key={speaker} value={speaker}>{speaker}</option>)}</select></label>
+            <button className="button button-ghost" type="button" disabled={merging || !selectedSource || !selectedTarget || selectedSource === selectedTarget} onClick={() => void mergeSelectedSpeakers()}>{merging ? "Đang gộp..." : "Gộp người nói"}</button>
+          </div>
+          {mergeError && <p role="alert">{mergeError}</p>}
+          </div>
+        </details>
+      )}
+      {mergeMessage && <p role="status" className="speaker-merge-success">{mergeMessage}</p>}
 
       <div className="transcript-tools">
         <label className="search-field">
@@ -146,7 +196,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
               key={speaker}
               onClick={() => setActiveSpeaker(speaker)}
             >
-              {speaker}
+              {speaker === "SPEAKER_UNKNOWN" && (liveRecording || livePreviewVisible) ? "Đang xác định người nói" : speaker}
             </button>
           ))}
         </div>
@@ -167,7 +217,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
               <span className="transcript-time">{formatTime(turn.startTime)}</span>
               <span className="transcript-content">
                 <span className="transcript-meta">
-                  <strong>{turn.speakerLabel}:</strong>
+                  <strong>{turn.speakerLabel === "SPEAKER_UNKNOWN" && turn.segments.some((segment) => segment.isLive) ? "Đang xác định người nói" : turn.speakerLabel}:</strong>
                   <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                     <button
                       type="button"
@@ -214,9 +264,9 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
 
         {filteredTurns.length === 0 && (
           <div className="empty-state">
-            {transcriptPending ? <Play size={28} color="var(--faint)" /> : <Search size={28} color="var(--faint)" />}
-            <strong>{transcriptFailed ? "Không thể hoàn tất bản ghi" : transcriptPending ? "Worker đang tạo bản ghi" : "Không tìm thấy nội dung phù hợp"}</strong>
-            <span>{transcriptFailed ? "Hãy xem trạng thái lỗi ở phía trên và kiểm tra lại audio đầu vào." : transcriptPending ? "Bạn vẫn có thể nghe audio ở tab Xử lý âm thanh." : "Thử tìm kiếm bằng từ khóa hoặc tên người nói khác."}</span>
+            {asrProcessing ? <Loader2 size={28} className="animate-spin" color="var(--brand)" /> : liveRecording ? <Play size={28} color="var(--faint)" /> : transcriptPending ? <Play size={28} color="var(--faint)" /> : <Search size={28} color="var(--faint)" />}
+            <strong>{transcriptFailed ? "Không thể hoàn tất bản ghi" : liveRecording ? asrProcessing ? "Đang nhận dạng audio" : "Đang thu âm" : transcriptPending ? "Worker đang tạo bản ghi" : "Không tìm thấy nội dung phù hợp"}</strong>
+            <span>{transcriptFailed ? "Hãy xem trạng thái lỗi ở phía trên và kiểm tra lại audio đầu vào." : liveRecording ? asrProcessing ? "Đoạn văn bản sẽ hiện ngay khi ASR nhận dạng xong; hiện đang chờ kết quả của đoạn mới." : "Đang chờ đoạn âm thanh tiếp theo được gửi tới ASR." : transcriptPending ? "Bạn vẫn có thể nghe audio ở tab Xử lý âm thanh." : "Thử tìm kiếm bằng từ khóa hoặc tên người nói khác."}</span>
           </div>
         )}
       </div>
@@ -231,9 +281,14 @@ function transcriptViewPropsAreStable(previous: TranscriptViewProps, next: Trans
     previous.onSeekTo === next.onSeekTo &&
     previous.progress === next.progress &&
     previous.pipelineStages === next.pipelineStages &&
+    previous.diarizationCapabilities === next.diarizationCapabilities &&
     previous.retryingSpeakers === next.retryingSpeakers &&
     previous.speakerRetryError === next.speakerRetryError &&
-    previous.onRetryDiarization === next.onRetryDiarization;
+    previous.onRetryDiarization === next.onRetryDiarization &&
+    previous.onMergeSpeakers === next.onMergeSpeakers &&
+    previous.autoMergeSpeakers === next.autoMergeSpeakers &&
+    previous.liveRecording === next.liveRecording &&
+    previous.asrProcessing === next.asrProcessing;
 }
 
 export const TranscriptView = memo(TranscriptViewComponent, transcriptViewPropsAreStable);

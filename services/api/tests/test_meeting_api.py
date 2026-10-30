@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from celery import Celery
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
@@ -128,8 +129,36 @@ def test_export_download_returns_markdown_attachment() -> None:
         assert downloaded.text.startswith("# Sprint 14 Review")
 
 
-def test_failed_summary_retry_queues_pipeline_once(monkeypatch) -> None:
-    """Kiểm tra thất bại biên bản thử lại queues pipeline once theo hợp đồng của hệ thống."""
+@pytest.mark.parametrize("queue_ok", [True, False])
+@pytest.mark.parametrize("previous_status", [MeetingStatus.VERIFIED_READY, MeetingStatus.FAILED])
+def test_full_reprocessing_uses_new_revision_and_rolls_back_on_queue_failure(monkeypatch, queue_ok, previous_status):
+    """Đổi mode rồi chạy lại toàn bộ không lấy nhầm checkpoint revision cũ."""
+    queued = []
+
+    def queue(_self, name, args, queue):
+        queued.append(args)
+        if not queue_ok:
+            raise ConnectionError("unavailable")
+        return SimpleNamespace(id="new-run")
+
+    monkeypatch.setattr(Celery, "send_task", queue)
+    with TestClient(app) as client:
+        meeting_id = create_meeting(client)
+        record = meeting_repository.get(meeting_id)
+        record.status = previous_status
+        old_revision = record.pipeline_revision
+        meeting_repository.save(record)
+        response = client.post(f"/api/v1/meetings/{meeting_id}/pipeline")
+        assert response.status_code == (202 if queue_ok else 503)
+        assert queued == [[meeting_id, old_revision + 1]]
+        current = client.get(f"/api/v1/meetings/{meeting_id}").json()
+        assert current["pipelineRevision"] == old_revision + (1 if queue_ok else 0)
+        assert current["status"] == ("UPLOADING" if queue_ok else previous_status)
+
+
+@pytest.mark.parametrize("previous_status", [MeetingStatus.FAILED, MeetingStatus.TRANSCRIPT_READY])
+def test_summary_generation_queues_pipeline_once(monkeypatch, previous_status) -> None:
+    """Tạo biên bản từ bản ghi cũ hoặc chạy lại bước AI lỗi, không gửi tác vụ trùng."""
     queued: list[tuple[str, list[object], str]] = []
 
     def fake_send_task(_self, name, args, queue):
@@ -138,15 +167,15 @@ def test_failed_summary_retry_queues_pipeline_once(monkeypatch) -> None:
         return SimpleNamespace(id="retry-task")
 
     monkeypatch.setattr(Celery, "send_task", fake_send_task)
-    monkeypatch.setattr(meeting_repository, "stage_runs", lambda _id, _rev: [
-        {"stage": "SPEAKER_DIARIZATION", "status": "COMPLETED"},
-        {"stage": "INTELLIGENCE", "status": "FAILED"},
-    ])
+    stages = [{"stage": "SPEAKER_DIARIZATION", "status": "COMPLETED"}]
+    if previous_status == MeetingStatus.FAILED:
+        stages.append({"stage": "INTELLIGENCE", "status": "FAILED"})
+    monkeypatch.setattr(meeting_repository, "stage_runs", lambda _id, _rev: stages)
 
     with TestClient(app) as client:
         meeting_id = create_meeting(client)
         record = meeting_repository.get(meeting_id)
-        record.status = MeetingStatus.FAILED
+        record.status = previous_status
         meeting_repository.save(record)
 
         response = client.post(f"/api/v1/meetings/{meeting_id}/summary/retry")
@@ -157,24 +186,25 @@ def test_failed_summary_retry_queues_pipeline_once(monkeypatch) -> None:
         assert client.post(f"/api/v1/meetings/{meeting_id}/summary/retry").status_code == 409
 
 
-def test_failed_summary_retry_restores_failure_if_queue_is_unavailable(monkeypatch) -> None:
-    """Kiểm tra thất bại biên bản thử lại restores failure if queue is unavailable theo hợp đồng của hệ thống."""
+@pytest.mark.parametrize("previous_status", [MeetingStatus.FAILED, MeetingStatus.TRANSCRIPT_READY])
+def test_summary_generation_restores_status_if_queue_is_unavailable(monkeypatch, previous_status) -> None:
+    """Giữ trạng thái trước đó nếu không gửi được yêu cầu tạo biên bản."""
     def unavailable_queue(_self, name, args, queue):
         """Giả lập queue không khả dụng để kiểm tra hành vi retry."""
         raise ConnectionError("queue unavailable")
 
     monkeypatch.setattr(Celery, "send_task", unavailable_queue)
-    monkeypatch.setattr(meeting_repository, "stage_runs", lambda _id, _rev: [
-        {"stage": "SPEAKER_DIARIZATION", "status": "COMPLETED"},
-        {"stage": "INTELLIGENCE", "status": "FAILED"},
-    ])
+    stages = [{"stage": "SPEAKER_DIARIZATION", "status": "COMPLETED"}]
+    if previous_status == MeetingStatus.FAILED:
+        stages.append({"stage": "INTELLIGENCE", "status": "FAILED"})
+    monkeypatch.setattr(meeting_repository, "stage_runs", lambda _id, _rev: stages)
 
     with TestClient(app) as client:
         meeting_id = create_meeting(client)
         record = meeting_repository.get(meeting_id)
-        record.status = MeetingStatus.FAILED
+        record.status = previous_status
         meeting_repository.save(record)
 
         response = client.post(f"/api/v1/meetings/{meeting_id}/summary/retry")
         assert response.status_code == 503
-        assert client.get(f"/api/v1/meetings/{meeting_id}").json()["status"] == "FAILED"
+        assert client.get(f"/api/v1/meetings/{meeting_id}").json()["status"] == previous_status

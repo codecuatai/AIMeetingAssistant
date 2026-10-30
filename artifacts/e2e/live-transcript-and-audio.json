@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "batchModel": "real Faster-Whisper",
+  "recordingModel": "configured API/auto/local",
+  "finalRecordingDispatchIntercepted": true,
+  "batchPartialObservedBeforeCompletion": true,
+  "firstPartialCharacters": 95,
+  "finalUtteranceCount": 37,
+  "separateStagePlayersPauseEachOther": true,
+  "stagePlaybackSurvivesTabSwitch": true,
+  "playerSurvivesAllWorkspaceTabs": true,
+  "expiredAudioUrlRefreshesAutomatically": true,
+  "playbackRatePreserved": 1.25,
+  "recordingPreviewBeforeStop": true,
+  "recordingContinuesAcrossTabs": true,
+  "recordingPreviewCharacters": 107,
+  "fullRecordingUploaded": true
+}

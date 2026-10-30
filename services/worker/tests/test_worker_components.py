@@ -63,7 +63,7 @@ def test_sidecar_asr_and_energy_diarization_are_local() -> None:
 def test_cloud_provider_factories_support_groq_and_gemini() -> None:
     """Kiểm tra đám mây nhà cung cấp factories support groq and gemini theo hợp đồng của hệ thống."""
     asr = build_asr_provider(
-        WorkerSettings(asr_provider="groq", groq_api_key="test-key"),
+        WorkerSettings(asr_provider="groq", asr_api_key="test-key", asr_base_url="", asr_model="whisper-large-v3-turbo"),
         MemoryObjectStore(),
     )
     llm = build_llm_provider(
@@ -82,8 +82,9 @@ def test_cloud_provider_factories_support_groq_and_gemini() -> None:
 def test_meeting_model_setting_overrides_system_llm_model(monkeypatch) -> None:
     """Kiểm tra cuộc họp mô hình setting overrides system mô hình ngôn ngữ mô hình theo hợp đồng của hệ thống."""
     monkeypatch.setenv("LLM_MODEL", "gemini-2.5-flash")
-    monkeypatch.setenv("MEETING_LLM_MODEL", "gemini-3.5-flash-lite")
-    assert LlmSettings().model == "gemini-3.5-flash-lite"
+    monkeypatch.setenv("MEETING_LLM_MODEL", "wrong-legacy-model")
+    monkeypatch.setenv("LLM_LOCAL_MODEL", "local-profile-model")
+    assert LlmSettings().model == "local-profile-model"
 
 
 def test_llm_request_timeout_is_configurable(monkeypatch) -> None:
@@ -219,7 +220,8 @@ class _FakeMeetingStore:
 
 def test_pipeline_runner_executes_all_stages_with_offline_adapters(monkeypatch) -> None:
     """Kiểm tra pipeline runner executes toàn bộ stages with offline adapters theo hợp đồng của hệ thống."""
-    monkeypatch.setenv("LLM_PROVIDER", "heuristic")
+    monkeypatch.setenv("LLM_LOCAL_PROVIDER", "heuristic")
+    monkeypatch.setenv("ENABLE_LLM_FEATURES", "false")
     meeting_id = str(uuid4())
     original_key = f"meetings/{meeting_id}/original/audio.wav"
     store = MemoryObjectStore()
@@ -257,6 +259,8 @@ def test_pipeline_runner_executes_all_stages_with_offline_adapters(monkeypatch) 
     assert result["ragChunks"] == 1
     assert meetings.summary is not None
     assert meetings.summary["executiveSummary8Groups"]["finalDecisions"]
+    assert runner.state.get(meeting_id, 1, "INTELLIGENCE").status == "COMPLETED"
+    assert runner.state.get(meeting_id, 1, "RAG_INDEXING").status == "COMPLETED"
     assert [asset["kind"] for asset in meetings.assets_by_meeting[meeting_id]] == [
         "ORIGINAL_MEDIA",
         "ECHO_REDUCED_AUDIO",
@@ -265,6 +269,129 @@ def test_pipeline_runner_executes_all_stages_with_offline_adapters(monkeypatch) 
         "NORMALIZED_AUDIO",
         "PEAKS",
     ]
+
+
+def test_api_mode_runs_all_ai_stages_without_local_model_initialization(monkeypatch) -> None:
+    """Một biến chuyển toàn bộ pipeline sang API, không tải weights local."""
+    from urllib import request
+    from providers.diarization.nemotron import NemotronDiarizationProvider
+    from providers.diarization.pyannote import PyannoteDiarizationProvider
+
+    for key, value in {
+        "AI_MODE": "api_key", "ASR_API_PROVIDER": "openai_compatible", "ASR_API_MODEL": "speech-model",
+        "ASR_API_BASE_URL": "https://speech.test/v1", "ASR_API_KEY": "asr-test",
+        "DIARIZATION_API_PROVIDER": "pyannoteai", "DIARIZATION_API_BASE_URL": "https://diar.test/v1",
+        "DIARIZATION_API_KEY": "diar-test", "LLM_API_PROVIDER": "gemini",
+        "LLM_API_MODEL": "gemini-3.5-flash-lite", "LLM_API_KEY": "llm-test",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("API mode không được khởi tạo provider local")
+
+    for local_class in (FasterWhisperAsrProvider, NemotronDiarizationProvider, PyannoteDiarizationProvider):
+        monkeypatch.setattr(local_class, "__init__", forbidden)
+
+    text = "Chốt giữ nguyên API."
+    endpoints = []
+
+    def remote(req, timeout):
+        endpoints.append(req.full_url)
+        if req.full_url.endswith("/audio/transcriptions"):
+            payload = {"segments": [{"start": 0.2, "end": 1.5, "text": text}]}
+        elif req.full_url.endswith("/media/input"):
+            payload = {"url": "https://upload.test/audio"}
+        elif req.method == "PUT":
+            payload = {}
+        elif req.full_url.endswith("/diarize"):
+            payload = {"jobId": "job-1"}
+        elif "/jobs/" in req.full_url:
+            payload = {"status": "succeeded", "output": {"exclusiveDiarization": [{"start": 0, "end": 2, "speaker": "A"}]}}
+        else:
+            assert req.full_url.endswith("/chat/completions")
+            body = json.loads(req.data)
+            assert body["model"] == "gemini-3.5-flash-lite"
+            assert "temperature" not in body
+            proposal = {"schemaVersion": "1.0.0", "overview": text, "decisions": [
+                {"decisionId": "DEC-1", "status": "FINAL", "statement": "Giữ nguyên API.", "sourceIds": ["s1"], "exactQuote": text},
+            ], "actionItems": []}
+            payload = {"choices": [{"message": {"content": json.dumps(proposal)}}]}
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(request, "urlopen", remote)
+    meeting_id = str(uuid4())
+    original_key = f"meetings/{meeting_id}/original/audio.wav"
+    store = MemoryObjectStore()
+    store.put(original_key, _wav_with_voice(), content_type="audio/wav")
+    meetings = _FakeMeetingStore(meeting_id, {"assetId": str(uuid4()), "kind": "ORIGINAL_MEDIA", "objectKey": original_key})
+    runner = PipelineRunner(settings=WorkerSettings(object_storage_backend="memory", state_backend="memory"), store=store, state=MemoryPipelineStateStore(), meetings=meetings)
+
+    class Normalizer:
+        def process_stage(self, payload, filename, stage):
+            return _wav_with_voice(), "sha256"
+
+        def normalize(self, payload, filename):
+            return _wav_with_voice(), "sha256"
+
+    runner.normalizer = Normalizer()
+    result = runner.run(meeting_id)
+    assert result["status"] == "VERIFIED_READY"
+    assert result["summary"]["executiveSummary8Groups"]["finalDecisions"]
+    assert result["ragChunks"] == 1
+    for stage in ("SPEECH_TO_TEXT", "SPEAKER_DIARIZATION", "INTELLIGENCE"):
+        assert runner.state.get(meeting_id, 1, stage).output["_ai"]["mode"] == "api_key"
+    assert any("speech.test" in url for url in endpoints)
+    assert any("diar.test" in url for url in endpoints)
+    assert not any("localhost" in url or "11434" in url or "8765" in url for url in endpoints)
+
+
+def test_auto_pipeline_completes_on_quota_and_records_actual_local_providers(monkeypatch) -> None:
+    from urllib import request
+    from urllib.error import HTTPError
+    from ai_runtime import resolve_profile
+    from providers.asr.gemini import GeminiSpeechProvider
+
+    profile = resolve_profile({
+        "AI_MODE": "auto", "ASR_API_PROVIDER": "gemini", "DIARIZATION_API_PROVIDER": "gemini",
+        "GEMINI_API_KEY": "test-key", "LLM_LOCAL_PROVIDER": "heuristic",
+    })
+    calls = []
+
+    def quota(req, timeout):
+        calls.append(req.full_url)
+        raise HTTPError(req.full_url, 429, "quota", {}, None)
+
+    def speech_quota(*args, **kwargs):
+        raise HTTPError("https://api.test", 429, "quota", {}, None)
+
+    monkeypatch.setattr(request, "urlopen", quota)
+    monkeypatch.setattr(GeminiSpeechProvider, "transcribe", speech_quota)
+    monkeypatch.setattr(FasterWhisperAsrProvider, "transcribe", lambda *a, **kw: [
+        TranscriptSegment(source_id="s1", start_time=0.1, end_time=1.5, text="Chốt giữ nguyên API."),
+    ])
+    meeting_id = str(uuid4())
+    original_key = f"meetings/{meeting_id}/original/audio.wav"
+    store = MemoryObjectStore()
+    store.put(original_key, _wav_with_voice(), content_type="audio/wav")
+    meetings = _FakeMeetingStore(meeting_id, {"assetId": str(uuid4()), "kind": "ORIGINAL_MEDIA", "objectKey": original_key})
+    runner = PipelineRunner(settings=WorkerSettings(**profile.as_settings(), object_storage_backend="memory", state_backend="memory"),
+                            store=store, state=MemoryPipelineStateStore(), meetings=meetings)
+
+    class Normalizer:
+        def process_stage(self, payload, filename, stage):
+            return _wav_with_voice(), "sha256"
+
+        def normalize(self, payload, filename):
+            return _wav_with_voice(), "sha256"
+
+    runner.normalizer = Normalizer()
+    assert runner.run(meeting_id)["status"] == "VERIFIED_READY"
+    for stage, provider in (("SPEECH_TO_TEXT", "faster_whisper"), ("SPEAKER_DIARIZATION", "energy"), ("INTELLIGENCE", "heuristic")):
+        metadata = runner.state.get(meeting_id, 1, stage).output["_ai"]
+        assert metadata["mode"] == "auto"
+        assert metadata["executionMode"] == "local"
+        assert metadata["provider"] == provider
+    assert len(calls) == 1  # Chỉ LLM API; diarization không gọi lại Gemini sau ASR quota.
 
 
 def test_video_media_adds_audio_extraction_artifact() -> None:

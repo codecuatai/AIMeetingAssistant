@@ -1,5 +1,7 @@
 # Kiến trúc hệ thống
 
+Tài liệu này mô tả runtime, pipeline, provider port và cách xử lý lỗi. Đọc [sơ đồ runtime](#2-các-lớp-runtime) trước, sau đó đến [pipeline](#3-pipeline-năm-giai-đoạn), [event](#6-mô-hình-event) và [retry](#7-chiến-lược-lỗi-và-retry). Trạng thái tính năng thực tế được cập nhật ở [hướng dẫn bắt đầu](../00-getting-started.md#2-trạng-thái-hiện-tại).
+
 ## 1. Vị trí kiến trúc
 
 Baseline là modular monolith cho API kết hợp asynchronous worker pool. Đây là hình dạng kiến trúc dự kiến cho bản triển khai đầu tiên: sản phẩm có team nhỏ, nhiều invariant cross-domain và hai profile latency khác nhau. Mỗi doanh nghiệp sẽ có một stack và dữ liệu riêng theo [mô hình tự host](../07-operations/self-hosted-deployment.md); Compose trong repo hiện chỉ dành cho phát triển. Chúng ta giữ boundary chặt trong code và deployment, nhưng tránh distributed transaction giữa các microservice bị tách quá sớm.

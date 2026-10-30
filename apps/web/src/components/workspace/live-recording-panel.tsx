@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Mic, Monitor, Radio, Square } from "lucide-react";
 import { api } from "../../features/meetings/api";
+import { startRecordingPreview } from "../../lib/recording-preview";
 
 /** Định nghĩa dữ liệu recording phase truyền giữa các thành phần. */
 type RecordingPhase = "idle" | "requesting" | "recording" | "stopping" | "uploading" | "complete";
@@ -23,15 +24,19 @@ export function LiveRecordingPanel({
   meetingStatus,
   onRefresh,
   onAudioReady,
+  onRecordingChange,
 }: {
   meetingId: string;
   meetingStatus: string;
   onRefresh?: () => Promise<void>;
   onAudioReady?: (file: File, durationSeconds: number) => void;
+  onRecordingChange?: (active: boolean) => void;
 }) {
   const [phase, setPhase] = useState<RecordingPhase>("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [error, setError] = useState("");
+  const [previewError, setPreviewError] = useState("");
+  const previewRef = useRef<ReturnType<typeof startRecordingPreview> | null>(null);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("full");
   const recorderRef = useRef<MediaRecorder | null>(null);
   const microphoneStreamRef = useRef<MediaStream | null>(null);
@@ -44,6 +49,7 @@ export function LiveRecordingPanel({
 
   useEffect(() => {
     return () => {
+      previewRef.current?.cancel();
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
       microphoneStreamRef.current?.getTracks().forEach((track) => track.stop());
       meetingAudioStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -122,6 +128,11 @@ export function LiveRecordingPanel({
 
       recorder.onerror = () => setError("Không thể ghi âm từ microphone.");
       recorder.onstop = () => {
+        // Drain the final realtime window before dispatching the post-stop
+        // pipeline. Otherwise the worker can start while the last live ASR
+        // segment is still in flight and the final transcript misses it.
+        const previewDrain = previewRef.current?.stop() ?? Promise.resolve();
+        onRecordingChange?.(false);
         const type = recorder.mimeType || "audio/webm";
         const extension = type.includes("ogg") ? "ogg" : "webm";
         const file = new File(
@@ -136,14 +147,6 @@ export function LiveRecordingPanel({
         // object storage and running the worker pipeline can continue in the
         // background without blocking local playback.
         onAudioReady?.(file, durationSeconds);
-        microphoneStream?.getTracks().forEach((track) => track.stop());
-        meetingAudioStream?.getTracks().forEach((track) => track.stop());
-        mixedStream?.getTracks().forEach((track) => track.stop());
-        void audioContext?.close();
-        microphoneStreamRef.current = null;
-        meetingAudioStreamRef.current = null;
-        mixedStreamRef.current = null;
-        audioContextRef.current = null;
         recorderRef.current = null;
         if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
         recordingTimerRef.current = null;
@@ -151,6 +154,16 @@ export function LiveRecordingPanel({
 
         void (async () => {
           try {
+            await previewDrain;
+            previewRef.current = null;
+            microphoneStream?.getTracks().forEach((track) => track.stop());
+            meetingAudioStream?.getTracks().forEach((track) => track.stop());
+            mixedStream?.getTracks().forEach((track) => track.stop());
+            void audioContext?.close();
+            microphoneStreamRef.current = null;
+            meetingAudioStreamRef.current = null;
+            mixedStreamRef.current = null;
+            audioContextRef.current = null;
             setPhase("uploading");
             await api.uploadAsset(meetingId, file);
             await api.dispatchPipeline(meetingId);
@@ -168,6 +181,11 @@ export function LiveRecordingPanel({
 
       recorder.start(1500);
       recorderRef.current = recorder;
+      onRecordingChange?.(true);
+      // A second recorder creates complete short containers for ASR; it never splits the saved original.
+      previewRef.current?.cancel();
+      try { previewRef.current = startRecordingPreview(recorderStream, meetingId, setPreviewError); }
+      catch { setPreviewError("Không kết nối được luồng nhận dạng trực tiếp; audio gốc vẫn được lưu."); }
       setRecordingSeconds(0);
       setPhase("recording");
       recordingTimerRef.current = setInterval(() => {
@@ -230,7 +248,7 @@ export function LiveRecordingPanel({
               : serverRecording
                 ? "Cuộc họp đang được ghi âm ở một phiên khác. Hãy quay lại phiên đó để dừng ghi âm trước khi bắt đầu lại."
               : isRecording
-              ? "Âm thanh được giữ trong trình duyệt. Sau khi dừng, bản ghi sẽ được tải lên để xử lý theo pipeline."
+              ? "Đang thu và xử lý âm thanh trực tiếp. Bản ghi chỉ hiển thị câu đã chốt cùng người nói."
               : captureMode === "full"
                 ? "Thu cả microphone của bạn và âm thanh từ tab/cửa sổ cuộc họp đã chia sẻ."
                 : "Chỉ thu microphone của bạn."}
@@ -291,13 +309,14 @@ export function LiveRecordingPanel({
 
       {isRecording && (
         <div className="live-recording-progress" aria-live="polite">
-          <span className="live-dot" /> Đang ghi âm · bản ghi đầy đủ sẽ được xử lý sau khi bạn dừng
+          <Loader2 size={15} className="animate-spin" /> Đang ghi âm · tiền xử lý capture liên tục, ASR nhận dạng theo đoạn
         </div>
       )}
 
       {isRecording && (
-        <p className="live-recording-hint">Bạn có thể chuyển sang các tab khác sau khi dừng ghi. Transcript, tóm tắt và việc cần làm sẽ xuất hiện sau khi pipeline hoàn tất.</p>
+        <p className="live-recording-hint">Bạn có thể chuyển sang tab ASR / Bản ghi ngay khi đang thu âm. Phiên ghi vẫn tiếp tục; bản ghi chỉ hiện khi câu nói và người nói đã được chốt.</p>
       )}
+      {previewError && <p role="status" className="live-recording-hint">{previewError}</p>}
 
       {phase === "complete" && (
         <div className="live-recording-success">

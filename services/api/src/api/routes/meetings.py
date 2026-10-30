@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import UTC, datetime, timedelta
 import asyncio
 from urllib.parse import unquote
@@ -11,6 +12,8 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import Response, StreamingResponse
+from starlette.concurrency import run_in_threadpool
+from ai_runtime import diarization_capabilities
 
 from core.config import settings
 from dependencies import meeting_service, object_storage
@@ -26,6 +29,8 @@ from modules.meetings.schemas import (
     CitationResponse,
     CreateMeetingRequest,
     DiarizationRetryRequest,
+    SpeakerMergeRequest,
+    SpeakerMergeResponse,
     ExportRequest,
     ExportResponse,
     MeetingListResponse,
@@ -42,14 +47,10 @@ from modules.meetings.schemas import (
     UploadSessionResponse,
 )
 from modules.meetings.service import MeetingNotFound
+from modules.intelligence.chat import ChatLlmError, answer_from_evidence
 from modules.realtime.asr import RealtimeAsrError, realtime_asr
 
 router = APIRouter()
-
-
-def _require_llm_features() -> None:
-    if not settings.enable_llm_features:
-        raise HTTPException(status_code=409, detail="Các tính năng LLM đang tạm tắt. Chỉ ASR và nhận diện người nói đang hoạt động.")
 
 
 def to_response(record) -> MeetingResponse:
@@ -140,7 +141,6 @@ async def stop_recording(meeting_id: str, request: ProcessMeetingRequest) -> Pro
 @router.post("/{meeting_id}/process", response_model=ProcessMeetingResponse)
 async def process_meeting(meeting_id: str, request: ProcessMeetingRequest) -> ProcessMeetingResponse:
     """Kiểm tra và lưu đầu ra cuộc họp từ dữ liệu đầu vào có bằng chứng."""
-    _require_llm_features()
     try:
         record = await meeting_service.process(meeting_id, request)
     except MeetingNotFound as exc:
@@ -156,6 +156,12 @@ async def process_meeting(meeting_id: str, request: ProcessMeetingRequest) -> Pr
 async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
     """Đưa cuộc họp vào hàng đợi xử lý batch và trả trạng thái dispatch."""
     record = await _record(meeting_id)
+    previous_status, previous_revision = record.status, record.pipeline_revision
+    if record.status in {MeetingStatus.TRANSCRIPT_READY, MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED, MeetingStatus.FAILED}:
+        # Lệnh xử lý TOÀN BỘ dùng revision mới; retry tóm tắt có endpoint riêng.
+        record.pipeline_revision += 1
+        record.status = MeetingStatus.UPLOADING
+        await meeting_service.save(record)
     try:
         from celery import Celery
 
@@ -166,27 +172,26 @@ async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
             queue="meeting-processing",
         )
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"worker queue unavailable: {exc}") from exc
+        record.status, record.pipeline_revision = previous_status, previous_revision
+        await meeting_service.save(record)
+        raise HTTPException(status_code=503, detail="Chưa thể gửi pipeline tới worker") from exc
     await event_hub.publish(meeting_id, "pipeline.queued", {"taskId": task.id, "revision": record.pipeline_revision})
     return PipelineDispatchResponse(meeting_id=meeting_id, revision=record.pipeline_revision, status="QUEUED", task_id=task.id)
 
 
 @router.post("/{meeting_id}/summary/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
 async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
-    """Khởi chạy lại pipeline tạo biên bản sau lỗi có thể thử lại."""
-    _require_llm_features()
+    """Tạo biên bản từ bản ghi đã có hoặc chạy lại bước AI gặp lỗi."""
     record = await _record(meeting_id)
     stages = {row["stage"]: row["status"] for row in await meeting_service.stage_runs(meeting_id)}
-    if (
-        record.status != MeetingStatus.FAILED
-        or stages.get("INTELLIGENCE") != "FAILED"
-        or stages.get("SPEAKER_DIARIZATION") != "COMPLETED"
-    ):
-        raise HTTPException(status_code=409, detail="Chỉ có thể tóm tắt lại khi bước AI gặp lỗi và bản ghi đã hoàn tất.")
+    can_start = record.status == MeetingStatus.TRANSCRIPT_READY and stages.get("INTELLIGENCE") not in {"RUNNING", "COMPLETED"}
+    can_retry = record.status == MeetingStatus.FAILED and stages.get("INTELLIGENCE") == "FAILED"
+    if not (can_start or can_retry) or stages.get("SPEAKER_DIARIZATION") != "COMPLETED":
+        raise HTTPException(status_code=409, detail="Cần bản ghi đã hoàn tất và bước AI chưa chạy hoặc đã gặp lỗi.")
 
-    # The pipeline reuses completed media, speech, and RAG checkpoints. Mark
-    # the meeting as processing before queueing so a refresh cannot offer a
-    # second retry while the task is waiting for a worker.
+    # Dùng lại checkpoint ASR/diarization, chỉ bổ sung phần AI còn thiếu.
+    # Đổi trạng thái trước khi gửi tác vụ để ngăn yêu cầu trùng khi người dùng tải lại.
+    previous_status = record.status
     record.status = transition(record.status, MeetingStatus.EXTRACTING_LLM)
     await meeting_service.save(record)
     try:
@@ -199,7 +204,7 @@ async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
             queue="meeting-processing",
         )
     except Exception as exc:
-        record.status = MeetingStatus.FAILED
+        record.status = previous_status
         await meeting_service.save(record)
         raise HTTPException(status_code=503, detail="Chưa thể gửi yêu cầu xử lý. Vui lòng thử lại.") from exc
 
@@ -210,9 +215,10 @@ async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
 @router.post("/{meeting_id}/diarization/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
 async def retry_diarization(meeting_id: str, request: DiarizationRetryRequest) -> PipelineDispatchResponse:
     """Run the selected diarizer again, reusing saved audio and ASR."""
-    if settings.diarization_provider not in {"pyannote", "nemotron"}:
+    capabilities = diarization_capabilities(settings.diarization_provider)
+    if not capabilities["canRetry"]:
         raise HTTPException(status_code=409, detail="Hãy bật pyannote hoặc Nemotron để nhận diện lại người nói.")
-    if settings.diarization_provider == "nemotron" and (request.min_speakers is not None or request.max_speakers is not None):
+    if not capabilities["supportsSpeakerBounds"] and (request.min_speakers is not None or request.max_speakers is not None):
         raise HTTPException(status_code=422, detail="Nemotron tự nhận diện số người; không hỗ trợ khoảng số người.")
     if request.min_speakers is not None and request.max_speakers is not None and request.min_speakers > request.max_speakers:
         raise HTTPException(status_code=422, detail="minSpeakers must not exceed maxSpeakers")
@@ -245,11 +251,17 @@ async def retry_diarization(meeting_id: str, request: DiarizationRetryRequest) -
 @router.get("/{meeting_id}/summary")
 async def get_summary(meeting_id: str) -> dict[str, object]:
     """Trả biên bản hiện tại của cuộc họp nếu đã được tạo."""
-    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
     return record.summary
+
+
+@router.get("/{meeting_id}/transcript/preview")
+async def transcript_preview(meeting_id: str) -> dict:
+    """Provisional ASR text, separate from citeable diarized utterances."""
+    await _record(meeting_id)
+    return await meeting_service.transcript_preview(meeting_id)
 
 
 @router.get("/{meeting_id}/transcript", response_model=TranscriptResponse)
@@ -270,6 +282,23 @@ async def get_transcript(meeting_id: str) -> TranscriptResponse:
             for row in rows
         ],
     )
+
+
+@router.post("/{meeting_id}/speakers/merge", response_model=SpeakerMergeResponse)
+async def merge_speakers(meeting_id: str, request: SpeakerMergeRequest) -> SpeakerMergeResponse:
+    await _record(meeting_id)
+    try:
+        count = await meeting_service.merge_speakers(meeting_id, request.source_speaker, request.target_speaker)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    await event_hub.publish(meeting_id, "transcript.speakers.merged", {
+        "sourceSpeaker": request.source_speaker, "targetSpeaker": request.target_speaker,
+        "updatedUtterances": count,
+    })
+    return SpeakerMergeResponse(meeting_id=meeting_id, source_speaker=request.source_speaker,
+                                target_speaker=request.target_speaker, updated_utterances=count)
 
 
 @router.get("/{meeting_id}/assets", response_model=list[AssetResponse])
@@ -370,7 +399,6 @@ async def complete_upload(meeting_id: str, request: UploadCompleteRequest) -> As
 @router.post("/{meeting_id}/review", response_model=MeetingResponse)
 async def review_summary(meeting_id: str, request: ReviewRequest) -> MeetingResponse:
     """Ghi nhận chỉnh sửa của người duyệt đối với biên bản."""
-    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None or record.status not in {MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED}:
         raise HTTPException(status_code=409, detail="verified summary is required before review")
@@ -395,7 +423,6 @@ async def confirm_summary(meeting_id: str) -> MeetingResponse:
 @router.patch("/{meeting_id}/action-items/{task_id}")
 async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequest) -> dict[str, object]:
     """Cập nhật một việc cần làm của cuộc họp theo yêu cầu người dùng."""
-    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -424,7 +451,6 @@ async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequ
 @router.post("/{meeting_id}/action-items")
 async def create_action(meeting_id: str, request: ActionCreateRequest) -> dict[str, object]:
     """Tạo việc cần làm thủ công trong biên bản cuộc họp."""
-    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -468,23 +494,23 @@ def _rank_citations(question: str, rows: list[dict[str, object]], limit: int) ->
     return [{**row, "score": min(1.0, score / max(len(terms), 1))} for score, row in ranked[:limit]]
 
 
-def _answer_from_citations(question: str, citations: list[dict[str, object]]) -> str:
-    """Tạo câu trả lời chỉ dựa trên các trích dẫn đã chọn."""
-    if not citations:
-        return "Mình chưa tìm thấy thông tin có bằng chứng phù hợp trong bản ghi cuộc họp."
-    snippets = " ".join(f"[{row['sourceId']}] {row['text']}" for row in citations)
-    return f"Dựa trên bản ghi cho câu hỏi ‘{question}’: {snippets}"
+async def _answer_from_citations(question: str, citations: list[dict[str, object]]) -> tuple[str, list[dict[str, object]]]:
+    """Gọi LLM ngoài vòng lặp async; trả lỗi rõ ràng nếu provider không hoạt động."""
+    try:
+        return await run_in_threadpool(answer_from_evidence, question, citations, settings)
+    except ChatLlmError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.post("/{meeting_id}/chat", response_model=ChatResponse)
 async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
     """Trả lời câu hỏi từ các đoạn transcript được xếp hạng làm bằng chứng."""
-    _require_llm_features()
     await _record(meeting_id)
     rows = await meeting_service.utterances(meeting_id)
     citations = _rank_citations(request.question, rows, request.limit)
+    answer, citations = await _answer_from_citations(request.question, citations)
     return ChatResponse(
-        answer=_answer_from_citations(request.question, citations),
+        answer=answer,
         citations=[CitationResponse(source_ids=[str(row["sourceId"])], quote=str(row["text"]), start_time=float(row["startTime"]), end_time=float(row["endTime"]), score=float(row["score"])) for row in citations],
     )
 
@@ -492,11 +518,10 @@ async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
 @router.get("/{meeting_id}/chat/stream")
 async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> StreamingResponse:
     """Trả lời câu hỏi theo luồng sự kiện SSE có trích dẫn."""
-    _require_llm_features()
     await _record(meeting_id)
     rows = await meeting_service.utterances(meeting_id)
     citations = _rank_citations(question, rows, limit)
-    answer = _answer_from_citations(question, citations)
+    answer, citations = await _answer_from_citations(question, citations)
 
     async def events():
         """Trả các sự kiện tiến trình đã lưu để client phát lại."""
@@ -514,7 +539,6 @@ async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> Streami
 @router.post("/{meeting_id}/exports", response_model=ExportResponse)
 async def export_meeting(meeting_id: str, request: ExportRequest) -> ExportResponse:
     """Tạo bản xuất cuộc họp theo định dạng được yêu cầu."""
-    _require_llm_features()
     record = await _record(meeting_id)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
@@ -598,6 +622,11 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
     audio_buffer = bytearray()
     chunk_count = 0
     latest_duration_seconds = 0.0
+    pending_segment = None
+    preview = await meeting_service.transcript_preview(meeting_id)
+    preview_text = str(preview.get("text", "")) if preview.get("source") == "recording" else ""
+    preview_end = float(preview.get("endSeconds", 0)) if preview.get("source") == "recording" else 0.0
+    preview_segments = list(preview.get("segments", [])) if preview.get("source") == "recording" else []
 
     async def publish_live_transcript(*, final: bool) -> None:
         """Phát sự kiện tiến trình tới người theo dõi cuộc họp."""
@@ -634,6 +663,75 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
             message = await websocket.receive()
             binary_payload = message.get("bytes")
             if binary_payload:
+                if pending_segment is not None:
+                    offset, duration, sequence = pending_segment
+                    pending_segment = None
+                    if len(binary_payload) > 4_000_000:
+                        await websocket.send_json({"eventType": "realtime.error", "payload": {"message": "Đoạn ghi âm xem trước quá lớn."}})
+                        continue
+                    record = await meeting_service.get(meeting_id)
+                    if record.status != MeetingStatus.RECORDING or offset < preview_end - 0.2:
+                        await websocket.send_json({"type": "audio.ack", "sequence": sequence})
+                        continue
+                    processing_snapshot = {
+                        "text": preview_text,
+                        "segments": preview_segments,
+                        "isFinal": False,
+                        "processingStatus": "RUNNING",
+                        "source": "recording",
+                        "endSeconds": preview_end,
+                    }
+                    await meeting_service.save_recording_preview(meeting_id, processing_snapshot)
+                    await event_hub.publish(meeting_id, "transcript.processing", processing_snapshot)
+                    try:
+                        result = await realtime_asr.transcribe(binary_payload, duration_seconds=duration)
+                        preview_text = " ".join(filter(None, [preview_text, result.text]))
+                        preview_end = offset + duration
+                        for index, segment in enumerate(result.segments, start=1):
+                            text = str(segment.get("text", "")).strip()
+                            if not text:
+                                continue
+                            local_start = min(duration, max(0.0, float(segment.get("startTime", 0.0))))
+                            local_end = min(duration, max(local_start, float(segment.get("endTime", duration))))
+                            preview_segments.append({
+                                "sourceId": f"recording-{sequence}-{index}",
+                                "startTime": offset + local_start,
+                                "endTime": offset + min(duration, local_end),
+                                "text": text,
+                                # Streaming ASR providers in the current project do not diarize.
+                                # Do not expose their placeholder speaker as a real assignment.
+                                "speakerLabel": "SPEAKER_UNKNOWN",
+                                "isFinal": False,
+                            })
+                        if result.text and not result.segments:
+                            preview_segments.append({
+                                "sourceId": f"recording-{sequence}-1",
+                                "startTime": offset,
+                                "endTime": offset + duration,
+                                "text": result.text,
+                                "speakerLabel": "SPEAKER_UNKNOWN",
+                                "isFinal": False,
+                            })
+                        snapshot = {
+                            "text": preview_text,
+                            "segments": preview_segments,
+                            "isFinal": False,
+                            "processingStatus": "IDLE",
+                            "source": "recording",
+                            "endSeconds": preview_end,
+                        }
+                        await meeting_service.save_recording_preview(meeting_id, snapshot)
+                        await event_hub.publish(meeting_id, "transcript.preview", snapshot)
+                    except RealtimeAsrError:
+                        processing_snapshot["processingStatus"] = "IDLE"
+                        await meeting_service.save_recording_preview(meeting_id, processing_snapshot)
+                        await event_hub.publish(meeting_id, "transcript.processing", processing_snapshot)
+                        await event_hub.publish(meeting_id, "realtime.error", {"message": "Chưa nhận dạng được đoạn mới. Bản thu đầy đủ vẫn được giữ để xử lý khi dừng."})
+                    await websocket.send_json({"type": "audio.ack", "sequence": sequence})
+                    continue
+                if len(audio_buffer) + len(binary_payload) > 20_000_000:
+                    await websocket.close(code=1009)
+                    break
                 audio_buffer.extend(binary_payload)
                 chunk_count += 1
                 # The first two MediaRecorder chunks establish a valid WebM
@@ -647,7 +745,13 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
                 continue
             message = json.loads(raw_text)
             message_type = message.get("type")
-            if message_type == "audio.chunk":
+            if message_type == "audio.segment":
+                offset, duration = float(message.get("offsetSeconds", 0)), float(message.get("durationSeconds", 0))
+                if not math.isfinite(offset) or not math.isfinite(duration) or offset < 0 or not 0 < duration <= 60:
+                    await websocket.close(code=1003)
+                    break
+                pending_segment = (offset, duration, message.get("sequence"))
+            elif message_type == "audio.chunk":
                 latest_duration_seconds = max(
                     latest_duration_seconds,
                     float(message.get("durationSeconds", 0.0) or 0.0),
@@ -659,7 +763,7 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
                 await publish_live_transcript(final=True)
                 await event_hub.publish(meeting_id, "meeting.recording.stop.requested", {})
                 break
-    except (WebSocketDisconnect, RuntimeError):
+    except (WebSocketDisconnect, RuntimeError, ValueError, TypeError):
         pass
     finally:
         forwarder.cancel()

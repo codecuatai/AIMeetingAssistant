@@ -38,6 +38,8 @@ Token dùng HS256, issuer cấu hình qua `JWT_ISSUER`, secret qua `JWT_SECRET`,
 | POST | `/api/v1/meetings/{meetingId}/pipeline` | Gửi Celery task | `202 QUEUED`, cần worker/Redis |
 | GET | `/api/v1/meetings/{meetingId}/summary` | Đọc summary đã xử lý | `409` nếu chưa có summary |
 | GET | `/api/v1/meetings/{meetingId}/transcript` | Đọc utterance | source ID, timestamp, speaker, text |
+| POST | `/api/v1/meetings/{meetingId}/diarization/retry` | Chạy lại nhận diện người nói từ audio/checkpoint ASR | `minSpeakers`/`maxSpeakers` chỉ dùng khi capabilities hỗ trợ |
+| POST | `/api/v1/meetings/{meetingId}/speakers/merge` | Gộp hai nhãn đã nghe xác nhận | giữ text/source ID/timestamp, lưu mapping theo revision |
 | GET | `/api/v1/meetings/{meetingId}/assets` | Liệt kê asset và signed URL | TTL cấu hình, mặc định 900 giây |
 | POST | `/api/v1/meetings/{meetingId}/assets` | Upload trực tiếp | kiểm tra filename, size, magic bytes |
 | POST | `/api/v1/meetings/{meetingId}/upload-session` | Tạo signed PUT URL | tạo asset placeholder |
@@ -52,6 +54,32 @@ Token dùng HS256, issuer cấu hình qua `JWT_ISSUER`, secret qua `JWT_SECRET`,
 | GET | `/api/v1/meetings/{meetingId}/exports/{exportId}` | Đọc export asset/signed URL | local MVP |
 | GET | `/api/v1/meetings/{meetingId}/exports/{exportId}/download` | Tải nội dung export | chưa có auth guard |
 | GET | `/api/v1/meetings/{meetingId}/events` | Replay tối đa 100 event gần nhất | query `after_event_id` |
+
+### Capabilities AI và tự động đối chiếu
+
+`GET /api/v1/system/ai-capabilities` trả `aiMode` (`auto`, `api_key`, `local`) và `diarization` gồm `canRetry`, `supportsSpeakerBounds`. Trong `auto`, khả năng diarization là phần giao của API và local fallback. Trường `speakerAutoMerge` chỉ có trong `auto`, là `true` khi bật `SPEAKER_AUTO_MERGE` và local fallback diarization là Nemotron. UI xử lý trường thiếu như `false`.
+
+```json
+{
+  "aiMode": "auto",
+  "diarization": {"canRetry": true, "supportsSpeakerBounds": false},
+  "speakerAutoMerge": true
+}
+```
+
+Capabilities chỉ mô tả cấu hình, không xác nhận model đang khỏe hoặc một nhãn đã được gộp. Worker tự chạy đối chiếu khi đủ điều kiện; không cần request gộp tay. Audit `SPEAKER_AUTO_MERGE` nằm trong checkpoint, chưa có endpoint audit riêng. Không trả key/token/endpoint model trong capabilities.
+
+### Contract gộp nhãn thủ công
+
+Request `POST /api/v1/meetings/{meetingId}/speakers/merge`:
+
+```json
+{"sourceSpeaker": "SPEAKER_01", "targetSpeaker": "SPEAKER_02"}
+```
+
+Response HTTP 200 gồm `meetingId`, `sourceSpeaker`, `targetSpeaker`, `updatedUtterances`. Chỉ cho phép khi meeting là `TRANSCRIPT_READY`, `VERIFIED_READY` hoặc `EXPORTED`; trạng thái đang thay đổi trả `409`. Hai nhãn phải khác nhau, đang có trong transcript và không là `SPEAKER_UNKNOWN`, nếu sai trả `422`; meeting không tồn tại trả `404`.
+
+Mapping lưu tại stage `SPEAKER_CORRECTIONS` theo revision, áp dụng lại khi retry và ưu tiên hơn mapping tự động. Thao tác chỉ đổi nhãn, không tạo revision hoặc gọi model. Event `transcript.speakers.merged` có `sourceSpeaker`, `targetSpeaker`, `updatedUtterances`. Đây là gộp nhãn trong bản ghi, chưa phải API đổi tên thật/đăng ký giọng. [Báo cáo 29/10](../report/ai-auto-and-speaker-corrections-2026-10-29.md) mô tả kiểm thử và giới hạn.
 
 ## 4. Local vertical slice
 
@@ -83,7 +111,15 @@ Meeting output dùng `packages/contracts/json/meeting-output.schema.json`. Decis
 
 Endpoint: `/api/v1/meetings/{meetingId}/stream`.
 
-Client nào sử dụng endpoint này sẽ gửi metadata JSON rồi gửi binary WebM từ `MediaRecorder`. UI ghi âm hiện tại không gọi endpoint này; UI upload file khi dừng và dispatch pipeline batch:
+UI ghi âm dùng endpoint này để gửi từng đoạn audio preview; mỗi đoạn được gửi dưới dạng metadata JSON, sau đó là binary WebM độc lập:
+
+```json
+{ "type": "audio.segment", "sequence": 1, "offsetSeconds": 0, "durationSeconds": 2.5 }
+```
+
+Sau binary, server phản hồi `audio.ack` và lưu text preview theo revision. Client vẫn upload file ghi âm đầy đủ khi người dùng dừng; pipeline batch sẽ tạo transcript chính thức. Đường upload video/audio cũng ghi preview vào cùng resource, nhưng không dùng các chunk ghi âm này.
+
+Client tích hợp cũ có thể tiếp tục gửi `audio.chunk`:
 
 ```json
 { "type": "audio.chunk", "sequence": 1, "durationSeconds": 3.0 }
@@ -116,7 +152,13 @@ Server dùng event envelope:
 }
 ```
 
-Realtime hiện có `connected`, `audio.ack`, `transcript.partial`, `transcript.finalized`, `realtime.error` và các event từ `MeetingEventHub`. Đây chưa phải PCM 16 kHz streaming tới Soniox; `transcript_retract`, sequence reconciliation và authenticated WebSocket là planned.
+Đọc preview bền qua REST:
+
+```text
+GET /api/v1/meetings/{meetingId}/transcript/preview
+```
+
+Response gồm `meetingId`, `revision`, `status`, `text`, `segments` (mốc thời gian tuyệt đối và speaker chưa xác định), `source` (`recording` hoặc batch), `isFinal` và `endSeconds`. `isFinal` chỉ true khi batch đã chốt transcript. Resource này giữ bản ghi trực tiếp; transcript chính thức vẫn ở `GET /transcript`. API hiện có `connected`, `audio.ack`, `transcript.partial`, `transcript.finalized`, `realtime.error` và `transcript.preview` từ `MeetingEventHub`. Browser hiện gửi các container WebM độc lập khoảng 2,5 giây; đây chưa phải PCM streaming liên tục hoặc diarization streaming. Batch chạy sau khi dừng để chốt lời nói và speaker. `transcript_retract`, sequence reconciliation và authenticated WebSocket vẫn planned.
 
 ## 7. NoteChat SSE contract hiện tại
 

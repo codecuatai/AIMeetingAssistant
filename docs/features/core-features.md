@@ -1,6 +1,8 @@
 # Các tính năng chính
 
-Tài liệu kỹ thuật cho sáu tính năng cốt lõi. Để hiểu sản phẩm bằng ngôn ngữ thông thường, đọc [trang giới thiệu](../README.md).
+Tài liệu kỹ thuật cho sáu tính năng cốt lõi. Mỗi mục nêu trạng thái, luồng hiện tại, phần đã kiểm tra và giới hạn còn lại. Để hiểu sản phẩm bằng ngôn ngữ thông thường, đọc [trang giới thiệu](../README.md).
+
+**Chọn tính năng:** [tạo cuộc họp và upload](#upload) · [ghi âm và transcript](#ghi-am) · [phân biệt người nói](#nguoi-noi) · [tóm tắt có bằng chứng](#bang-chung) · [hỏi đáp](#hoi-dap) · [xem lại và xuất biên bản](#xem-lai).
 
 <a id="upload"></a>
 
@@ -55,14 +57,14 @@ Production cần hoàn thiện authorization theo organization/member, transacti
 
 ## Thu âm cuộc họp và xử lý transcript theo pipeline
 
-| Trạng thái | Implemented locally / Batch after recording |
+| Trạng thái | Implemented locally / Live chunked preview; batch final transcript and diarization |
 | --- | --- |
 | Dành cho | Product, Frontend, Backend, AI/audio |
 | Bằng chứng | UI MediaRecorder/upload, worker batch và WebSocket backend; chưa có latency/quality benchmark |
 
 ### Tóm tắt cho người dùng
 
-Người dùng mở tab **Ghi âm**, chọn nguồn âm thanh và bấm một nút để bắt đầu. Sau khi dừng, file ghi âm được phát lại ngay từ browser và được upload thành `ORIGINAL_MEDIA`. Worker chạy tuần tự media/audio → transcript; sau đó extraction và RAG chạy song song.
+Người dùng mở tab **Ghi âm**, chọn nguồn âm thanh và bấm một nút để bắt đầu. Trong lúc ghi, bản ghi trực tiếp cập nhật theo các chunk ngắn; sau khi dừng, file gốc được phát lại ngay từ browser và upload thành `ORIGINAL_MEDIA`. Worker chạy tuần tự media/audio → transcript/speaker cuối; sau đó extraction và RAG chạy song song.
 
 ### 1. Mục tiêu
 
@@ -79,15 +81,15 @@ Thu đồng thời microphone/system audio trong browser và lưu một file ghi
 ### 3. Luồng hiện tại
 
 1. Tab `Ghi âm` xin quyền microphone và system/tab audio.
-2. `MediaRecorder` lưu các chunk vào bộ nhớ trình duyệt.
-3. Khi dừng, client ghép chunk thành file WebM, tạo `Blob URL` để nghe ngay, rồi upload lên API.
-4. API dispatch chuỗi bắt buộc `process_media → process_speech`.
+2. `MediaRecorder` chính lưu các chunk; một recorder phụ gửi đoạn audio khoảng 2,5 giây qua WebSocket để cập nhật bản ghi trực tiếp.
+3. UI giữ component ghi âm chạy khi đổi tab; preview xem được trong tab ASR. Khi dừng, client ghép file WebM, phát bằng player audio gốc và upload lên API.
+4. API dispatch chuỗi bắt buộc `process_media → process_speech`; ASR batch cập nhật cùng preview resource trong lúc provider trả kết quả.
 5. Khi transcript/speaker alignment xong, `extract_meeting` và `index_rag` chạy độc lập bằng Celery chord.
-6. API lưu transcript sau `process_speech`, trước khi hai nhánh summary/RAG hoàn tất. UI hỏi trạng thái từng bước và tải bản ghi khi bước ASR hoàn thành; phần tóm tắt xuất hiện sau khi nhánh trích xuất lưu kết quả.
+6. API lưu transcript chính thức sau `process_speech`, trước khi hai nhánh summary/RAG hoàn tất. Preview là text tạm, chưa có speaker cuối; batch có thể thay thế nội dung. Player mỗi nguồn audio độc lập; phát một nguồn sẽ tự dừng nguồn đang phát khác. Player đang phát tiếp tục chạy khi chuyển tab.
 
 ### 4. Trạng thái
 
-**Implemented locally:** capture, upload và batch pipeline đã được nối. WebSocket transcription có route/backend riêng nhưng UI ghi âm hiện không gọi route này.
+**Implemented locally:** capture, preview text theo đoạn khi ghi âm, preview text trong ASR batch, upload và batch pipeline đã được nối. Preview ghi âm nhận dạng từng đoạn độc lập; file đầy đủ vẫn được xử lý lại sau khi dừng.
 
 ### 5. Liên kết implementation
 
@@ -99,7 +101,7 @@ Thu đồng thời microphone/system audio trong browser và lưu một file ghi
 
 ### 6. Target chưa hoàn thiện
 
-AudioWorklet PCM 16 kHz, Soniox streaming, AEC runtime và benchmark chất lượng/latency vẫn là target/planned.
+AudioWorklet PCM 16 kHz, Soniox streaming liên tục, AEC runtime, nối ngữ cảnh giữa các đoạn preview và benchmark chất lượng/latency vẫn là target/planned.
 
 <a id="nguoi-noi"></a>
 
@@ -108,11 +110,11 @@ AudioWorklet PCM 16 kHz, Soniox streaming, AEC runtime và benchmark chất lư�
 | Trạng thái | Partial / Prototype |
 | --- | --- |
 | Dành cho | Product, AI/audio, Backend |
-| Bằng chứng | Energy provider + alignment code/test; chưa có DER benchmark |
+| Bằng chứng | Provider/alignment tests và E2E gộp nhãn với Nemotron thật; chưa có DER benchmark |
 
 ### Tóm tắt cho người dùng
 
-Tính năng này cố gắng cho biết câu nói thuộc về người nào. Bản hiện tại mới tạo nhãn tạm theo vùng có tiếng nói; chưa đủ chính xác để tự động khẳng định danh tính từng người trong cuộc họp.
+Tính năng chia các lượt nói thành nhãn giọng trong cùng cuộc họp. Đã có phân biệt nhiều giọng bằng Gemini/Pyannote/Nemotron, tự gộp nhãn ngắn trong điều kiện phù hợp và gộp tay khi cần. Nhãn không xác nhận tên thật hay danh tính qua nhiều cuộc họp.
 
 ### 1. Mục tiêu
 
@@ -120,14 +122,14 @@ Tách các voice span, gán speaker ổn định cho utterance và hỗ trợ co
 
 ### 2. Kỹ thuật và công nghệ hiện tại
 
-- Diarization provider hiện tại là energy-based fallback.
-- Majority-overlap alignment ghép utterance với speaker turn dựa trên vùng thời gian giao nhau lớn nhất.
-- Worker offline hiện gán `SPEAKER_00` cho mỗi voice span do energy provider tạo ra; realtime ASR dùng `SPEAKER_01` như nhãn tạm. Đây chưa phải phân tách nhiều người nói thật sự.
+- Provider theo profile API/local/auto; mặc định auto ưu tiên API, fallback local khi HTTP 429/402. Energy chỉ là provider một nhãn, không phân biệt nhiều giọng.
+- Alignment ghép utterance với speaker turn theo overlap và tách tại ranh giới speaker khi có word timestamps.
+- `SPEAKER_AUTO_MERGE` đối chiếu nhãn ngắn bằng Nemotron độc lập trong auto khi cấu hình local fallback phù hợp; mapping gộp tay theo revision ưu tiên hơn tự động. Realtime ASR dùng nhãn tạm, chưa tương đương diarization batch.
 - Port provider được tách khỏi pipeline để có thể thay bằng model khác.
 
 ### 3. Trạng thái
 
-**Partial / prototype:** energy voice-span detection và majority-overlap alignment đã có. Pyannote/server diarization, sequential VRAM management, voice sample 3–5 giây và speaker rename xuyên suốt meeting chưa được nối hoàn chỉnh.
+**Partial:** đã có provider nhiều giọng, alignment, retry và chỉnh nhãn. Tự động gộp tập trung nhãn 0,5–3 giây với giọng tham chiếu đủ dài; chưa bảo đảm sửa mọi lỗi. Sequential VRAM management, voice enrollment/tên thật và benchmark DER còn thiếu. Xem [báo cáo 29/10](../report/ai-auto-and-speaker-corrections-2026-10-29.md) cho điều kiện và bằng chứng E2E.
 
 ### 4. Liên kết implementation
 

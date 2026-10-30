@@ -1,5 +1,7 @@
 # Báo cáo triển khai phân biệt người nói trong transcript
 
+**Phạm vi lịch sử:** phần dưới ghi nhận đợt tích hợp Pyannote ban đầu, gồm cấu hình và số test tại thời điểm đó. Hiện runtime có thêm Gemini/Nemotron, gộp nhãn thủ công và tự động đối chiếu nhãn ngắn. Xem [cập nhật 29/10/2026](ai-auto-and-speaker-corrections-2026-10-29.md) và [cấu hình hiện hành](../07-operations/ai-mode-configuration.md); không dùng tên biến cũ bên dưới để cấu hình runtime mới.
+
 ## Mục tiêu và phạm vi
 
 Thêm khả năng gán `SPEAKER_00`, `SPEAKER_01`, ... cho từng lượt nói trong một bản ghi cuộc họp. Bản triển khai này dùng [pyannote Community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) để tìm speaker turns, rồi căn chỉnh chúng với transcript ASR. Nhãn chỉ có nghĩa trong cùng một cuộc họp; chưa nhận diện tên thật hoặc liên kết một người qua nhiều cuộc họp.

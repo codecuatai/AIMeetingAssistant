@@ -40,7 +40,10 @@ class FasterWhisperAsrProvider:
         self.store = store
         self._model: Any | None = None
 
-    def transcribe(self, audio_object_key: str, glossary: Sequence[str]) -> list[TranscriptSegment]:
+    def transcribe_with_progress(self, audio_object_key, glossary=(), *, on_progress):
+        return self.transcribe(audio_object_key, glossary, on_progress=on_progress)
+
+    def transcribe(self, audio_object_key: str, glossary: Sequence[str], *, on_progress=None) -> list[TranscriptSegment]:
         """Chạy Faster-Whisper trên audio và trả từng đoạn văn bản kèm mốc thời gian."""
         media = self.store.get(audio_object_key)
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as audio_file:
@@ -57,7 +60,7 @@ class FasterWhisperAsrProvider:
                 condition_on_previous_text=False,
                 word_timestamps=True,
             )
-            return [
+            converted = (
                 TranscriptSegment(
                     source_id=f"s{index}",
                     start_time=float(segment.start),
@@ -72,7 +75,13 @@ class FasterWhisperAsrProvider:
                 )
                 for index, segment in enumerate(segments, start=1)
                 if str(segment.text).strip()
-            ]
+            )
+            output = []
+            for segment in converted:
+                output.append(segment)
+                if on_progress is not None:
+                    on_progress(" ".join(row.text for row in output))
+            return output
         finally:
             audio_path.unlink(missing_ok=True)
 

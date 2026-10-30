@@ -1,6 +1,6 @@
 # Tự host một bản triển khai cho mỗi doanh nghiệp
 
-Tài liệu này mô tả **mô hình triển khai mục tiêu và điều kiện cần hoàn thành**, không phải lệnh cài production đã sẵn sàng. Với hiện trạng ngày 2026-10-20, repository chỉ có [Compose cho phát triển](../../docker-compose.yml). Dùng [README](../../README.md#khởi-động-toàn-bộ-dự-án-trên-windows-môi-trường-phát-triển) để chạy thử bằng dữ liệu mẫu; chưa đưa bản ghi họp mật vào stack đó.
+Tài liệu này mô tả **mô hình triển khai mục tiêu và điều kiện cần hoàn thành**, không phải lệnh cài production đã sẵn sàng. Với hiện trạng ngày 2026-10-20, repository chỉ có [Compose cho phát triển](../../docker-compose.yml). Dùng [hướng dẫn bắt đầu](../00-getting-started.md#4-chạy-toàn-bộ-dự-án-với-asr-và-llm-local) để chạy thử bằng dữ liệu mẫu; chưa đưa bản ghi họp mật vào stack đó.
 
 ## 1. Ranh giới của mỗi bản cài
 
@@ -32,9 +32,9 @@ Sơ đồ là topology **cần xây dựng**. Compose hiện tại không có re
 | `NEXT_PUBLIC_API_BASE_URL` | URL API nhìn thấy từ trình duyệt, gồm `/api`; giá trị được đóng vào image lúc build web. |
 | `S3_PUBLIC_ENDPOINT` | URL object storage nhìn thấy từ trình duyệt để truy cập signed URL. |
 | `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION` | Kết nối và thông tin xác thực object storage bền thay cho LocalStack. |
-| `LLM_API_KEY` | Bắt buộc nếu chọn `LLM_PROVIDER=gemini`; với Ollama local, dùng giá trị giả mà adapter chấp nhận. |
+| `LLM_API_KEY` | Key Gemini cho `AI_MODE=api_key`; `LLM_LOCAL_API_KEY` dành cho endpoint local. |
 
-`ASR_MODEL`, `ASR_DEVICE`, `ASR_COMPUTE_TYPE`, `ASR_LANGUAGE`, `LLM_PROVIDER`, `LLM_BASE_URL` và `MEETING_LLM_MODEL` chỉ cần chỉnh khi đổi model, phần cứng hoặc LLM endpoint. Redis dùng địa chỉ service nội bộ mặc định; `REDIS_URL` là tùy chọn nếu topology khác. Compose hiện vẫn gắn service PostgreSQL và LocalStack cục bộ, nên việc điền URL/secret vào `.env` **chưa biến file Compose phát triển thành manifest production**. Khi dùng PostgreSQL bên ngoài hoặc object storage thực, tạo manifest riêng, cấp endpoint và secret tương ứng, đóng cổng dịch vụ dữ liệu và kiểm tra cấu hình cuối.
+`ASR_LOCAL_MODEL`, `ASR_LOCAL_DEVICE`, `ASR_LOCAL_COMPUTE_TYPE`, `ASR_LANGUAGE`, `LLM_LOCAL_PROVIDER`, `LLM_LOCAL_BASE_URL` và `LLM_LOCAL_MODEL` chỉ cần chỉnh khi đổi model, phần cứng hoặc LLM endpoint. Redis dùng địa chỉ service nội bộ mặc định; `REDIS_URL` là tùy chọn nếu topology khác. Compose hiện vẫn gắn service PostgreSQL và LocalStack cục bộ, nên việc điền URL/secret vào `.env` **chưa biến file Compose phát triển thành manifest production**. Khi dùng PostgreSQL bên ngoài hoặc object storage thực, tạo manifest riêng, cấp endpoint và secret tương ứng, đóng cổng dịch vụ dữ liệu và kiểm tra cấu hình cuối.
 
 Đổi `POSTGRES_PASSWORD` trong `.env` sau khi volume PostgreSQL đã khởi tạo không tự xoay mật khẩu trong database. Cần đổi credential tại database rồi cập nhật API/worker đồng bộ. Đổi `NEXT_PUBLIC_API_BASE_URL` phải build lại image `web`.
 
@@ -50,7 +50,7 @@ Sơ đồ là topology **cần xây dựng**. Compose hiện tại không có re
 
 Nếu muốn **người khác clone repo và nhận luôn weights**, trạng thái hiện tại chưa đáp ứng: `.gitignore` loại cả hai thư mục model. Có thể thiết kế kho Git private với Git LFS và LFS server nội bộ, chốt file/model revision rồi yêu cầu `git lfs pull`; cần kiểm tra dung lượng, license, checksum, quyền truy cập và cơ chế backup. Đây là thay đổi cần triển khai thêm, **chưa có `.gitattributes`/LFS pipeline trong repo**. Phương án khác là phát hành source cùng một gói weights có version trong kho artifact nội bộ; script cài đặt kiểm checksum và copy vào `models/asr/` hoặc volume Ollama. Với môi trường không Internet, gói cài phải mang sẵn cả image, dependency và weights, không dựa vào `ollama pull` lúc chạy.
 
-Sau khi image và model đã nằm tại máy/registry nội bộ, suy luận local không cần cloud provider. Điều đó **chưa chứng minh** hệ thống hoàn toàn offline: cần chặn và quan sát egress ở hạ tầng, thử toàn bộ luồng trên môi trường không Internet, và xác minh không còn URL cloud trong cấu hình cuối. `LLM_PROVIDER=gemini` sẽ gửi nội dung transcript dùng để trích xuất tới Gemini. `LLM_PROVIDER=openai_compatible` chỉ local khi `LLM_BASE_URL` thực sự trỏ tới Ollama trong mạng riêng.
+Sau khi image và model đã nằm tại máy/registry nội bộ, suy luận local không cần cloud provider. Điều đó **chưa chứng minh** hệ thống hoàn toàn offline: cần chặn và quan sát egress ở hạ tầng, thử toàn bộ luồng trên môi trường không Internet, và xác minh không còn URL cloud trong cấu hình cuối. `LLM_LOCAL_PROVIDER=gemini` sẽ gửi nội dung transcript dùng để trích xuất tới Gemini. `LLM_LOCAL_PROVIDER=ollama` chỉ local khi `LLM_LOCAL_BASE_URL` thực sự trỏ tới Ollama trong mạng riêng.
 
 ## 3. Khoảng cách phải đóng trước dữ liệu thật
 

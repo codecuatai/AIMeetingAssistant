@@ -29,14 +29,8 @@ import {
   Loader2,
   AlertCircle,
   Clock3,
-  Play,
-  Pause,
   ArrowRight,
-  LockKeyhole,
 } from "lucide-react";
-
-const llmFeaturesEnabled = process.env.NEXT_PUBLIC_ENABLE_LLM_FEATURES !== "false";
-const llmTabs = new Set<MeetingTab>(["summary", "actions", "decisions", "chat"]);
 
 const tabItems: Array<{ key: MeetingTab; label: string; description: string; icon: ReactNode }> = [
   { key: "recording", label: "Ghi âm", description: "Lưu tệp ghi âm hoặc video gốc để nghe lại và xử lý.", icon: <Mic size={16} /> },
@@ -51,11 +45,13 @@ const tabItems: Array<{ key: MeetingTab; label: string; description: string; ico
 const validTabs = new Set<MeetingTab>(tabItems.map((item) => item.key));
 
 /** Định nghĩa dữ liệu tab progress truyền giữa các thành phần. */
-type TabProgress = "complete" | "processing" | "failed" | "pending" | "blocked";
+type TabProgress = "complete" | "processing" | "failed" | "pending";
 
 /** Suy ra tiến trình từng tab từ trạng thái các giai đoạn pipeline. */
 function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress> {
   const status = fixture.status;
+  const liveRecording = status === "RECORDING";
+  const liveAsrRunning = liveRecording && fixture.transcriptPreview?.processingStatus === "RUNNING";
   /** Tìm trạng thái của một giai đoạn pipeline. */
   const stage = (name: string) => fixture.pipelineStages?.find((item) => item.stage === name)?.status;
   const hasOriginal = fixture.assets?.some((asset) => asset.kind === "ORIGINAL_MEDIA") ?? false;
@@ -68,13 +64,15 @@ function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress
   const transcriptFinished = ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(status);
   const llmFinished = ["VERIFIED_READY", "EXPORTED"].includes(status);
   const hasNormalized = fixture.assets?.some((asset) => asset.kind === "NORMALIZED_AUDIO") ?? false;
-  const recording: TabProgress = hasOriginal ? "complete" : status === "FAILED" ? "failed" :
-    ["RECORDING", "UPLOADING"].includes(status) ? "processing" : "pending";
+  const recording: TabProgress = status === "RECORDING" ? "processing" :
+    hasOriginal ? "complete" : status === "FAILED" ? "failed" :
+    status === "UPLOADING" ? "processing" : "pending";
   const audio: TabProgress = stage("MEDIA_INGESTION") === "FAILED" || audioRun === "FAILED" ? "failed" :
+    liveRecording ? "processing" :
     audioRun === "RUNNING" ? "processing" :
     audioRun === "COMPLETED" || hasNormalized ? "complete" :
     hasOriginal && status === "UPLOADING" ? "processing" : "pending";
-  const transcript: TabProgress = speakerRetryRun === "RUNNING" || status === "ALIGNING_SPEAKERS" ? "processing" :
+  const transcript: TabProgress = speakerRetryRun === "RUNNING" || status === "ALIGNING_SPEAKERS" || liveAsrRunning ? "processing" :
     speechRun === "FAILED" || speakerRun === "FAILED" || speakerRetryRun === "FAILED" ? "failed" :
     speakerRun === "COMPLETED" || (transcriptFinished && !speechRun) ? "complete" :
     speechRun === "RUNNING" || speakerRun === "RUNNING" ||
@@ -87,17 +85,15 @@ function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress
   const chat: TabProgress = ragRun === "FAILED" ? "failed" :
     ragRun === "COMPLETED" || (llmFinished && !ragRun) ? "complete" :
     ragRun === "RUNNING" ? "processing" : "pending";
-  if (!llmFeaturesEnabled) return { recording, audio, transcript, summary: "blocked", actions: "blocked", decisions: "blocked", chat: "blocked" };
   return { recording, audio, transcript, summary, actions: extracted, decisions: extracted, chat };
 }
 
 const progressLabels: Record<TabProgress, string> = {
-  complete: "Đã xong", processing: "Đang xử lý", failed: "Gặp lỗi", pending: "Chờ xử lý", blocked: "Tạm tắt",
+  complete: "Đã xong", processing: "Đang xử lý", failed: "Gặp lỗi", pending: "Chờ xử lý",
 };
 
 /** Tìm thông tin chi tiết của giai đoạn pipeline. */
 function stageDetail(tab: MeetingTab, fixture: MeetingFixture): string | null {
-  if (!llmFeaturesEnabled && llmTabs.has(tab)) return "Tính năng đang tạm tắt. Chỉ ASR và nhận diện người nói đang hoạt động.";
   /** Xác định giai đoạn pipeline đã gặp lỗi hay chưa. */
   const failed = (stage: string) => fixture.pipelineStages?.some((item) => item.stage === stage && item.status === "FAILED");
   if (tab === "recording" && fixture.status === "FAILED" && !fixture.assets?.some((asset) => asset.kind === "ORIGINAL_MEDIA")) return "Chưa lưu được tệp nguồn để bắt đầu xử lý.";
@@ -172,10 +168,9 @@ export function MeetingWorkspace({
   // explicit deep link to another tab.
   const [activeTab, setActiveTab] = useState<MeetingTab>(tabFromHash("recording"));
   const [activeSource, setActiveSource] = useState("s2");
-  const [currentTime, setCurrentTime] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDuration, setMediaDuration] = useState(0);
   const [localAudioUrl, setLocalAudioUrl] = useState<string>();
+  const [recordingActive, setRecordingActive] = useState(false);
   const [isRetryingSummary, setIsRetryingSummary] = useState(false);
   const [summaryRetryError, setSummaryRetryError] = useState<string | null>(null);
   const [speakerRetryError, setSpeakerRetryError] = useState<string | null>(null);
@@ -192,9 +187,8 @@ export function MeetingWorkspace({
     const isNewMeeting = meetingIdRef.current !== fixture.id;
     setCurrentFixture((previous) => keepStableAssetUrls(previous, fixture));
     if (isNewMeeting) {
-      setCurrentTime(0);
       setActiveSource("s2");
-      setIsPlaying(false);
+      setLocalAudioUrl(undefined);
       setMediaDuration(fixture.transcript.at(-1)?.endTime ?? 0);
       setActiveTab(tabFromHash("recording"));
     }
@@ -202,9 +196,20 @@ export function MeetingWorkspace({
   }, [fixture]);
 
   const output = currentFixture.output.executiveSummary8Groups;
-  const transcript = currentFixture.transcript;
+  const previewVisibleDuringFinalize = ["RECORDING", "UPLOADING", "PROCESSING_SPEECH", "ALIGNING_SPEAKERS"].includes(currentFixture.status)
+    && currentFixture.transcript.length === 0;
+  const livePreviewSegments = previewVisibleDuringFinalize && currentFixture.transcriptPreview?.source === "recording"
+    ? (currentFixture.transcriptPreview.segments ?? []).map((segment) => ({
+        ...segment,
+        isRetracted: false,
+        isLive: true,
+        isFinal: segment.isFinal ?? false,
+      }))
+    : [];
+  const transcript = [...currentFixture.transcript, ...livePreviewSegments]
+    .sort((left, right) => left.startTime - right.startTime);
   const duration = mediaDuration || transcript.at(-1)?.endTime || 0;
-  const audioUrl = localAudioUrl ?? currentFixture.audioUrl;
+  const originalAudioUrl = localAudioUrl ?? currentFixture.audioUrl;
   const speakerCount = new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0]).filter((label) => label !== "SPEAKER_UNKNOWN")).size;
   const uploadedMedia = [...(currentFixture.assets ?? [])].reverse().find((asset) => asset.kind === "ORIGINAL_MEDIA");
   const isUploadedMeeting = currentFixture.operationalMode !== "REALTIME_STREAMING";
@@ -225,12 +230,12 @@ export function MeetingWorkspace({
     const source = transcript.find((row) => row.sourceId === sourceId);
     if (!source) return;
     setActiveSource(sourceId);
-    setCurrentTime(source.startTime);
-    if (audioUrl) {
-      if (activeTab !== "recording") changeTab("recording");
-      setIsPlaying(true);
+    const audio = document.getElementById("original-meeting-audio") as HTMLAudioElement | null;
+    if (audio && originalAudioUrl) {
+      audio.currentTime = source.startTime;
+      void audio.play().catch(() => undefined);
     }
-  }, [activeTab, audioUrl, transcript]);
+  }, [originalAudioUrl, transcript]);
 
   /** Chuyển tab và cập nhật URL hash. */
   function changeTab(tab: MeetingTab) {
@@ -246,7 +251,6 @@ export function MeetingWorkspace({
 
   /** Yêu cầu chạy lại pipeline tạo biên bản. */
   async function retrySummary() {
-    if (!llmFeaturesEnabled) return;
     if (isRetryingSummary) return;
     setIsRetryingSummary(true);
     setSummaryRetryError(null);
@@ -274,6 +278,15 @@ export function MeetingWorkspace({
     } finally {
       setIsRetryingSpeakers(false);
     }
+  }
+
+  async function mergeSpeakers(source: string, target: string) {
+    await api.mergeSpeakers(currentFixture.id, source, target);
+    setCurrentFixture((previous) => ({
+      ...previous,
+      transcript: previous.transcript.map((row) => row.speakerLabel === source ? { ...row, speakerLabel: target } : row),
+    }));
+    await onRefresh?.();
   }
 
   /** Tạo và tải xuống bản xuất cuộc họp. */
@@ -349,7 +362,6 @@ export function MeetingWorkspace({
       <div className="workspace-page">
         <MeetingHeader
           fixture={currentFixture}
-          llmFeaturesEnabled={llmFeaturesEnabled}
           speakerCount={speakerCount}
           setActiveTab={changeTab}
           onApprove={approveMeeting}
@@ -372,11 +384,10 @@ export function MeetingWorkspace({
             >
               <span>{tab.key === "recording" && isUploadedMeeting ? (currentFixture.mediaKind === "VIDEO" ? <FileVideo size={16} /> : <FileAudio size={16} />) : tab.icon}</span>
               {tab.key === "recording" && isUploadedMeeting ? "Tệp tải lên" : tab.label}
-              {tab.key === "actions" && llmFeaturesEnabled && <em>{output.actionItems.length}</em>}
+              {tab.key === "actions" && <em>{output.actionItems.length}</em>}
               {tabProgress[tab.key] !== "pending" && (
                 <span className={`meeting-tab-progress is-${tabProgress[tab.key]}`} aria-hidden="true">
-                  {tabProgress[tab.key] === "blocked" ? <LockKeyhole size={15} /> :
-                    tabProgress[tab.key] === "complete" ? <CheckCircle2 size={15} /> :
+                  {tabProgress[tab.key] === "complete" ? <CheckCircle2 size={15} /> :
                     tabProgress[tab.key] === "processing" ? <Loader2 size={15} className="animate-spin" /> :
                     <AlertCircle size={15} />}
                 </span>
@@ -391,26 +402,21 @@ export function MeetingWorkspace({
         </div>
 
         <main className="meeting-content panel-surface">
-          {!llmFeaturesEnabled && llmTabs.has(activeTab) && (
-            <section className="tab-view empty-state" role="status" aria-live="polite">
-              <LockKeyhole size={28} />
-              <h2>{activeTabItem.label} đang tạm tắt</h2>
-              <p>Hiện chỉ xử lý ASR và nhận diện người nói. Mục này sẽ hoạt động lại khi bật tính năng LLM; không có yêu cầu AI nào được gửi từ tab này.</p>
-              <button className="button button-primary" type="button" onClick={() => changeTab("transcript")}>Xem bản ghi</button>
-            </section>
-          )}
-          {activeTab === "recording" && (
-            currentFixture.operationalMode === "REALTIME_STREAMING" ? (
+          {recordingActive && activeTab !== "recording" && <div className="processing-banner" role="status"><Loader2 size={16} className="animate-spin" /><strong>Đang ghi âm · tiền xử lý capture liên tục, ASR nhận dạng theo đoạn</strong><button type="button" className="button button-ghost" onClick={() => changeTab("recording")}>Về điều khiển ghi âm</button></div>}
+          {currentFixture.operationalMode === "REALTIME_STREAMING" && <div hidden={activeTab !== "recording"}>
               <LiveRecordingPanel
+                key={currentFixture.id}
                 meetingId={currentFixture.id}
                 meetingStatus={currentFixture.status}
                 onRefresh={onRefresh}
+                onRecordingChange={setRecordingActive}
                 onAudioReady={(file, recordedDuration) => {
                   setLocalAudioUrl(URL.createObjectURL(file));
                   if (recordedDuration > 0) setMediaDuration(recordedDuration);
                 }}
               />
-            ) : (
+            </div>}
+          {activeTab === "recording" && currentFixture.operationalMode !== "REALTIME_STREAMING" && (
               <section className="tab-view recording-upload-view" aria-label="Tệp cuộc họp đã tải lên">
                 <div className="uploaded-media-card">
                   <div className="uploaded-media-icon" aria-hidden="true">
@@ -432,10 +438,6 @@ export function MeetingWorkspace({
                       {mediaDetails.map((detail) => <span key={detail}>{detail}</span>)}
                     </div>}
                     <div className="uploaded-media-actions">
-                      <button className="button button-primary" type="button" onClick={() => setIsPlaying((playing) => !playing)} disabled={!audioUrl}>
-                        {isPlaying ? <Pause size={15} /> : <Play size={15} />}
-                        {isPlaying ? "Tạm dừng" : "Nghe tệp gốc"}
-                      </button>
                       <button className="button button-ghost" type="button" onClick={() => changeTab(transcript.length > 0 ? "transcript" : "audio")}>
                         {transcript.length > 0 ? "Xem bản ghi" : "Xem tiến trình xử lý"} <ArrowRight size={15} />
                       </button>
@@ -443,28 +445,35 @@ export function MeetingWorkspace({
                   </div>
                 </div>
               </section>
-            )
           )}
 
-          {activeTab === "audio" && <AudioProcessingPanel fixture={currentFixture} duration={duration} />}
+          <div hidden={activeTab !== "audio"}>
+            <AudioProcessingPanel fixture={currentFixture} duration={duration} />
+          </div>
 
           {activeTab === "transcript" && (
-            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} progress={tabProgress.transcript} pipelineStages={currentFixture.pipelineStages} onRetryDiarization={retryDiarization} retryingSpeakers={isRetryingSpeakers || currentFixture.status === "ALIGNING_SPEAKERS"} speakerRetryError={speakerRetryError} />
+            <TranscriptView transcript={transcript} activeSource={activeSource} onSeekTo={seekTo} progress={tabProgress.transcript} pipelineStages={currentFixture.pipelineStages} diarizationCapabilities={currentFixture.aiCapabilities?.diarization} onRetryDiarization={retryDiarization} retryingSpeakers={isRetryingSpeakers || currentFixture.status === "ALIGNING_SPEAKERS"} speakerRetryError={speakerRetryError} onMergeSpeakers={ ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status) ? mergeSpeakers : undefined} autoMergeSpeakers={currentFixture.aiCapabilities?.speakerAutoMerge} liveRecording={currentFixture.status === "RECORDING"} asrProcessing={currentFixture.status === "RECORDING" && currentFixture.transcriptPreview?.processingStatus === "RUNNING"} />
           )}
 
-          {llmFeaturesEnabled && activeTab === "summary" && (
+          {activeTab === "summary" && (
             <SummaryView
               output={output}
+              meetingTitle={currentFixture.title}
+              anchorDatetime={currentFixture.anchorDatetime}
+              durationSeconds={duration}
+              speakerCount={speakerCount}
+              transcriptCount={transcript.length}
               onSeekTo={seekTo}
               failed={tabProgress.summary === "failed"}
               processing={tabProgress.summary === "processing"}
+              readyToGenerate={currentFixture.status === "TRANSCRIPT_READY" && tabProgress.summary !== "complete"}
               onRetry={() => { void retrySummary(); }}
               retrying={isRetryingSummary}
               retryError={summaryRetryError}
             />
           )}
 
-          {llmFeaturesEnabled && activeTab === "actions" && (
+          {activeTab === "actions" && (
             <ActionItemsView
               actionItems={output.actionItems}
               onSeekTo={seekTo}
@@ -473,29 +482,27 @@ export function MeetingWorkspace({
             />
           )}
 
-          {llmFeaturesEnabled && activeTab === "decisions" && (
+          {activeTab === "decisions" && (
             <DecisionsView decisions={allDecisions} onSeekTo={seekTo} />
           )}
 
-          {llmFeaturesEnabled && activeTab === "chat" && <ChatView meetingId={currentFixture.id} onSeekTo={seekTo} />}
+          {activeTab === "chat" && <ChatView meetingId={currentFixture.id} onSeekTo={seekTo} />}
         </main>
 
-        {activeTab === "recording" && (
           <AudioPlayerBar
-            isPlaying={isPlaying}
-            onTogglePlay={() => {
-              if (audioUrl) setIsPlaying((v) => !v);
+            playerId="original-meeting-audio"
+            label="Audio gốc"
+            audioUrl={originalAudioUrl}
+            onRetryAudio={async () => {
+              if (!uploadedMedia?.objectKey) return undefined;
+              const refreshed = await api.listAssets(currentFixture.id);
+              return refreshed.find((item) => item.objectKey === uploadedMedia.objectKey)?.downloadUrl ?? undefined;
             }}
-            currentTime={currentTime}
-            duration={duration}
-            onSeek={(sec) => setCurrentTime(sec)}
-            audioUrl={audioUrl}
-            disabled={!audioUrl}
+            disabled={!originalAudioUrl || recordingActive}
             onDurationChange={(seconds) => {
               if (Number.isFinite(seconds) && seconds > 0) setMediaDuration(seconds);
             }}
           />
-        )}
       </div>
     </AppShell>
   );

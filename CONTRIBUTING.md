@@ -2,10 +2,10 @@
 
 ## Quy trình phát triển
 
-1. Đọc [`docs/00-getting-started.md`](docs/00-getting-started.md), chạy setup để tạo `.venv` ở root và tạo `.env` từ `.env.example`.
-2. Khởi động PostgreSQL, Redis và MinIO bằng `docker compose up -d postgres redis minio`.
-3. Chạy API test từ thư mục gốc repository với `PYTHONPATH` đã được ghi trong tài liệu.
-4. Chạy `ruff`, `pnpm typecheck`, `pnpm lint:web` và `pnpm build:web` trước khi mở pull request.
+1. Đọc [hướng dẫn bắt đầu](docs/00-getting-started.md). Nếu chạy native, dùng `scripts/setup-local.ps1` để tạo `.venv` và cài dependency; tạo `.env` từ `.env.example` nếu chưa có.
+2. Khởi động PostgreSQL, Redis và LocalStack bằng `docker compose up -d postgres redis storage` khi phát triển API/worker native.
+3. Chạy API và worker test từ thư mục gốc repository theo [các lệnh kiểm tra](docs/00-getting-started.md#5-lệnh-kiểm-tra).
+4. Chạy `ruff check`, `pnpm typecheck`, `pnpm lint:web` và `pnpm build:web` trước khi mở pull request.
 5. Đặt lời gọi model/provider phía sau adapter và dùng stub deterministic trong unit test.
 6. Cập nhật docs và contract fixture cùng trong thay đổi hành vi tương ứng.
 

@@ -37,13 +37,18 @@ class OpenAICompatibleAsrProvider:
         self.max_file_bytes = max(1_000_000, max_file_bytes)
         self.store = store
 
-    def transcribe(self, audio_object_key: str, glossary: Sequence[str]) -> list[TranscriptSegment]:
+    def transcribe_with_progress(self, audio_object_key, glossary=(), *, on_progress):
+        return self.transcribe(audio_object_key, glossary, on_progress=on_progress)
+
+    def transcribe(self, audio_object_key: str, glossary: Sequence[str], *, on_progress=None) -> list[TranscriptSegment]:
         """Chuyển audio thành các đoạn văn bản có mốc thời gian."""
         media = self.store.get(audio_object_key)
         chunks = self._chunks(media)
         output: list[TranscriptSegment] = []
         for offset, chunk, duration in chunks:
             output.extend(self._transcribe_chunk(chunk, glossary, offset=offset, duration=duration))
+            if on_progress is not None:
+                on_progress(" ".join(row.text for row in self._merge_segments(output)))
         return self._merge_segments(output)
 
     def _transcribe_chunk(
@@ -80,10 +85,9 @@ class OpenAICompatibleAsrProvider:
             with request.urlopen(req, timeout=180) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace").strip()
-            raise RuntimeError(f"ASR provider returned HTTP {exc.code}: {detail[:500]}") from exc
+            raise RuntimeError(f"ASR provider returned HTTP {exc.code}; kiểm tra key, hạn mức và cấu hình") from exc
         except error.URLError as exc:
-            raise RuntimeError(f"ASR provider request failed: {exc.reason}") from exc
+            raise RuntimeError("Không thể kết nối ASR API") from exc
         rows = data.get("segments", [])
         segments = [
             TranscriptSegment(

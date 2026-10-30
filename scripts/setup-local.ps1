@@ -42,6 +42,7 @@ if (-not (Test-Path $pythonPath)) {
 
 Write-Host "Installing API, worker and development dependencies into .venv..."
 Invoke-Checked $pythonPath @("-m", "pip", "install", "--upgrade", "pip")
+Invoke-Checked $pythonPath @("-m", "pip", "install", "-e", "packages/ai-runtime")
 
 $allDependencies = @()
 $allDependencies += Get-PyprojectDependencies $pythonPath "services/api/pyproject.toml"
