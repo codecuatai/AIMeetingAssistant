@@ -105,3 +105,32 @@ def test_preview_is_durable_but_not_written_as_final_utterances():
     assert runner.state.get("meeting", 3, "ASR_PREVIEW").output["isFinal"]
     assert saved[0]["text"] == "Xin chào"
     assert runner.state.get("meeting", 1, "ASR_PREVIEW") is None
+
+
+def test_realtime_pipeline_reuses_preview_instead_of_running_full_asr():
+    runner = PipelineRunner.__new__(PipelineRunner)
+    runner.state = MemoryPipelineStateStore()
+    saved = []
+    runner.meetings = SimpleNamespace(
+        meeting=lambda mid: {"meetingId": mid, "operationalMode": "REALTIME_STREAMING"},
+        replace_utterances=lambda mid, rows: saved.extend(rows),
+    )
+    runner.state.complete("meeting", 3, "ASR_PREVIEW", {
+        "source": "recording",
+        "text": "Xin chào realtime",
+        "endSeconds": 8.0,
+        "segments": [{
+            "sourceId": "recording-1-1",
+            "startTime": 0.4,
+            "endTime": 1.8,
+            "text": "Xin chào realtime",
+            "speakerLabel": "SPEAKER_UNKNOWN",
+        }],
+    })
+    runner.asr = SimpleNamespace(transcribe=lambda *args, **kwargs: pytest.fail("full ASR must not run"))
+
+    result = runner._transcribe("meeting", {"objectKey": "normalized.wav"}, 3)
+
+    assert result["source"] == "realtime_preview"
+    assert result["count"] == 1
+    assert saved[0]["text"] == "Xin chào realtime"

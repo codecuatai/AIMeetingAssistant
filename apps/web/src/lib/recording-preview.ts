@@ -21,12 +21,24 @@ export function startRecordingPreview(stream: MediaStream, meetingId: string, on
   let timer: ReturnType<typeof setTimeout> | undefined;
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let closingChunk = false;
+  let stopPromise: Promise<void> | undefined;
+  let resolveStop: (() => void) | undefined;
+
+  function maybeFinishStop() {
+    if (active || !resolveStop || busy || queue.length > 0 || closingChunk || (recorder && recorder.state !== "inactive")) return;
+    const resolve = resolveStop;
+    resolveStop = undefined;
+    socket.close();
+    resolve();
+  }
+
   const origin = performance.now();
   const socket = connectMeetingStream(url.href, (event) => {
     if (event.type === "audio.ack") {
       busy = false;
       clearTimeout(watchdog);
       flush();
+      maybeFinishStop();
     }
     if (event.eventType === "realtime.error") {
       const payload = event.payload as { message?: string } | undefined;
@@ -74,6 +86,7 @@ export function startRecordingPreview(stream: MediaStream, meetingId: string, on
         } finally {
           closingChunk = false;
           flush();
+          maybeFinishStop();
         }
       })();
     };
@@ -86,8 +99,11 @@ export function startRecordingPreview(stream: MediaStream, meetingId: string, on
     stop() {
       active = false;
       clearTimeout(timer);
+      stopPromise ??= new Promise<void>((resolve) => { resolveStop = resolve; });
       if (recorder && recorder.state !== "inactive") recorder.stop();
       else flush();
+      maybeFinishStop();
+      return stopPromise;
     },
     cancel() {
       cancelled = true;

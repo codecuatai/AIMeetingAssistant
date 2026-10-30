@@ -440,6 +440,52 @@ class PipelineRunner:
 
     def _transcribe(self, meeting_id: str, normalized: dict[str, Any], revision: int = 1) -> dict[str, Any]:
         """Nhận dạng audio thành các đoạn văn bản có mốc thời gian và lưu vào cuộc họp."""
+        meeting_reader = getattr(self.meetings, "meeting", None)
+        meeting = meeting_reader(meeting_id) if callable(meeting_reader) else {}
+        realtime_preview = self.state.get(meeting_id, revision, "ASR_PREVIEW")
+        if (
+            meeting.get("operationalMode") == "REALTIME_STREAMING"
+            and realtime_preview is not None
+            and realtime_preview.status == "COMPLETED"
+            and realtime_preview.output.get("source") == "recording"
+        ):
+            # Realtime meetings already paid the ASR cost window by window. Reuse
+            # that durable checkpoint after stop instead of transcribing the full
+            # recording a second time. Diarization still runs on the full audio
+            # below, so speaker labels can be finalized without losing realtime text.
+            preview_segments = list(realtime_preview.output.get("segments", []))
+            preview_text = str(realtime_preview.output.get("text", "")).strip()
+            if preview_segments or preview_text:
+                rows = [
+                    {
+                        "sourceId": str(segment.get("sourceId") or f"realtime-{index}"),
+                        "startTime": float(segment.get("startTime", 0.0)),
+                        "endTime": max(
+                            float(segment.get("startTime", 0.0)),
+                            float(segment.get("endTime", segment.get("startTime", 0.0))),
+                        ),
+                        "text": str(segment.get("text", "")).strip(),
+                        "confidence": segment.get("confidence"),
+                        "isRetracted": bool(segment.get("isRetracted", False)),
+                        "words": list(segment.get("words", [])),
+                    }
+                    for index, segment in enumerate(preview_segments, start=1)
+                    if str(segment.get("text", "")).strip()
+                ]
+                if not rows and preview_text:
+                    end_seconds = float(realtime_preview.output.get("endSeconds", 0.0) or 0.0)
+                    rows = [{
+                        "sourceId": "realtime-1",
+                        "startTime": 0.0,
+                        "endTime": max(0.0, end_seconds),
+                        "text": preview_text,
+                        "confidence": None,
+                        "isRetracted": False,
+                        "words": [],
+                    }]
+                self.meetings.replace_utterances(meeting_id, rows)
+                return {"segments": rows, "count": len(rows), "source": "realtime_preview"}
+
         self.state.invalidate(meeting_id, revision, "ASR_PREVIEW")
         self.state.start(meeting_id, revision, "ASR_PREVIEW")
         last_emit = 0.0

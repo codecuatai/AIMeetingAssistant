@@ -196,7 +196,9 @@ export function MeetingWorkspace({
   }, [fixture]);
 
   const output = currentFixture.output.executiveSummary8Groups;
-  const livePreviewSegments = currentFixture.status === "RECORDING" && currentFixture.transcriptPreview?.source === "recording"
+  const previewVisibleDuringFinalize = ["RECORDING", "UPLOADING", "PROCESSING_SPEECH", "ALIGNING_SPEAKERS"].includes(currentFixture.status)
+    && currentFixture.transcript.length === 0;
+  const livePreviewSegments = previewVisibleDuringFinalize && currentFixture.transcriptPreview?.source === "recording"
     ? (currentFixture.transcriptPreview.segments ?? []).map((segment) => ({
         ...segment,
         isRetracted: false,

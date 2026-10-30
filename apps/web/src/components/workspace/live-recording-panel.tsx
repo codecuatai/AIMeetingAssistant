@@ -128,7 +128,10 @@ export function LiveRecordingPanel({
 
       recorder.onerror = () => setError("Không thể ghi âm từ microphone.");
       recorder.onstop = () => {
-        previewRef.current?.stop();
+        // Drain the final realtime window before dispatching the post-stop
+        // pipeline. Otherwise the worker can start while the last live ASR
+        // segment is still in flight and the final transcript misses it.
+        const previewDrain = previewRef.current?.stop() ?? Promise.resolve();
         onRecordingChange?.(false);
         const type = recorder.mimeType || "audio/webm";
         const extension = type.includes("ogg") ? "ogg" : "webm";
@@ -144,14 +147,6 @@ export function LiveRecordingPanel({
         // object storage and running the worker pipeline can continue in the
         // background without blocking local playback.
         onAudioReady?.(file, durationSeconds);
-        microphoneStream?.getTracks().forEach((track) => track.stop());
-        meetingAudioStream?.getTracks().forEach((track) => track.stop());
-        mixedStream?.getTracks().forEach((track) => track.stop());
-        void audioContext?.close();
-        microphoneStreamRef.current = null;
-        meetingAudioStreamRef.current = null;
-        mixedStreamRef.current = null;
-        audioContextRef.current = null;
         recorderRef.current = null;
         if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
         recordingTimerRef.current = null;
@@ -159,6 +154,16 @@ export function LiveRecordingPanel({
 
         void (async () => {
           try {
+            await previewDrain;
+            previewRef.current = null;
+            microphoneStream?.getTracks().forEach((track) => track.stop());
+            meetingAudioStream?.getTracks().forEach((track) => track.stop());
+            mixedStream?.getTracks().forEach((track) => track.stop());
+            void audioContext?.close();
+            microphoneStreamRef.current = null;
+            meetingAudioStreamRef.current = null;
+            mixedStreamRef.current = null;
+            audioContextRef.current = null;
             setPhase("uploading");
             await api.uploadAsset(meetingId, file);
             await api.dispatchPipeline(meetingId);

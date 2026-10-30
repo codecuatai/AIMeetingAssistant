@@ -32,6 +32,10 @@ Các báo cáo đo mới: [lần 1](../../artifacts/e2e/realtime-latency-2026-10
 
 Thử nghiệm A/B trên cùng audio cho thấy cửa sổ 2,5 giây khiến cả Faster-Whisper và Gemini có thể đoán ra câu quảng bá video không có trong audio. Realtime preview hiện dùng cửa sổ 8 giây để giữ ngữ cảnh, cập nhật theo từng cửa sổ; API cũng lọc các mẫu CTA video rõ ràng trước khi lưu preview. Đây là lớp bảo vệ cho preview, còn transcript cuối vẫn chạy pipeline đầy đủ với VAD và bộ lọc batch.
 
+## Chốt sau khi dừng ghi
+
+Trước đây nút Dừng ghi âm upload file rồi dispatch pipeline, khiến worker chạy ASR toàn bộ audio lần thứ hai và thay thế nội dung realtime. Luồng REALTIME_STREAMING hiện chờ cửa sổ cuối hoàn tất, sau đó worker tái sử dụng checkpoint `ASR_PREVIEW` làm đầu vào `SPEECH_TO_TEXT`. Vì vậy không còn nhận dạng lại toàn bộ audio; pipeline sau dừng chỉ tiếp tục tiền xử lý cần cho diarization và chốt nhãn người nói. Trong thời gian đó giao diện vẫn giữ các câu realtime, không quay về màn hình rỗng.
+
 ## Giới hạn
 
-Độ trễ vẫn phụ thuộc thời gian thu chunk và provider ASR; với cửa sổ 8 giây hiện tại, người dùng sẽ thấy transcript trễ khoảng 8 giây thu audio + 3–4 giây xử lý trong cấu hình E2E này. Nếu provider chậm hoặc máy tải cao, độ trễ có thể tăng. Speaker diarization chưa chạy trực tiếp theo chunk, nên tên/nhãn speaker cuối cùng vẫn được chốt sau khi dừng ghi và chạy pipeline đầy đủ.
+Độ trễ vẫn phụ thuộc thời gian thu chunk và provider ASR; với cửa sổ 8 giây hiện tại, người dùng sẽ thấy transcript trễ khoảng 8 giây thu audio + 3–4 giây xử lý trong cấu hình E2E này. Nếu provider chậm hoặc máy tải cao, độ trễ có thể tăng. Speaker diarization chưa chạy trực tiếp theo chunk, nên tên/nhãn speaker cuối cùng vẫn được chốt sau khi dừng ghi và chạy hậu xử lý trên audio đầy đủ.

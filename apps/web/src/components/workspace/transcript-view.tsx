@@ -80,6 +80,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
   }, [transcript]);
 
   const turns = useMemo(() => groupSpeakerTurns(transcript), [transcript]);
+  const livePreviewVisible = transcript.some((segment) => segment.isLive);
   const mergeOptions = speakers.filter((speaker) => speaker !== "Tất cả" && speaker !== "SPEAKER_UNKNOWN");
   const selectedSource = mergeOptions.includes(mergeSource) ? mergeSource : "";
   const selectedTarget = mergeOptions.includes(mergeTarget) ? mergeTarget : "";
@@ -136,19 +137,19 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
         <div>
           <span className="eyebrow">Nội dung chính</span>
           <h2>Bản ghi cuộc họp</h2>
-          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : liveRecording ? asrProcessing ? "ASR đang xử lý đoạn mới; các câu đã nhận dạng được hiển thị ngay bên dưới. Nhãn người nói sẽ được chốt sau khi dừng ghi." : "Đang thu âm; bản ghi được bổ sung sau mỗi đoạn ASR. Nhãn người nói sẽ được chốt sau khi dừng ghi." : transcriptPending ? "Bản ghi và nhãn người nói sẽ xuất hiện khi các bước xử lý hoàn tất." : "Các câu liền mạch của cùng người được gom thành một lượt nói. Nhấn vào câu để nghe lại."}</p>
+          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : liveRecording ? asrProcessing ? "ASR đang xử lý đoạn mới; các câu đã nhận dạng được hiển thị ngay bên dưới. Nhãn người nói sẽ được chốt sau khi dừng ghi." : "Đang thu âm; bản ghi được bổ sung sau mỗi đoạn ASR. Nhãn người nói sẽ được chốt sau khi dừng ghi." : livePreviewVisible ? "Bản ghi realtime đã được giữ lại; hệ thống chỉ đang chốt nhãn người nói và các bước hậu xử lý." : transcriptPending ? "Bản ghi và nhãn người nói sẽ xuất hiện khi các bước xử lý hoàn tất." : "Các câu liền mạch của cùng người được gom thành một lượt nói. Nhấn vào câu để nghe lại."}</p>
         </div>
         <span className="ready-label">
-          <i /> {transcriptFailed ? "Gặp lỗi khi tạo bản ghi" : liveRecording ? asrProcessing ? "Đang nhận dạng..." : "Đang ghi âm" : transcriptPending ? "Đang tạo bản ghi..." : `${transcript.length} đoạn · ${turns.length} lượt nói`}
+          <i /> {transcriptFailed ? "Gặp lỗi khi tạo bản ghi" : liveRecording ? asrProcessing ? "Đang nhận dạng..." : "Đang ghi âm" : livePreviewVisible ? "Đang chốt người nói..." : transcriptPending ? "Đang tạo bản ghi..." : `${transcript.length} đoạn · ${turns.length} lượt nói`}
         </span>
       </div>
 
       <div className="transcript-stage-list" aria-label="Các bước tạo bản ghi">
-        <div data-status={asrProcessing ? "RUNNING" : stepStatus("SPEECH_TO_TEXT")}><strong>ASR · Nhận dạng lời nói</strong><span>Chuyển âm thanh thành văn bản.</span><em>{(asrProcessing || stepStatus("SPEECH_TO_TEXT") === "Đang xử lý") && <Loader2 size={13} className="animate-spin" />} {asrProcessing ? "Đang xử lý" : stepStatus("SPEECH_TO_TEXT")}</em></div>
+        <div data-status={livePreviewVisible && !liveRecording ? "COMPLETED" : asrProcessing ? "RUNNING" : stepStatus("SPEECH_TO_TEXT")}><strong>ASR · Nhận dạng lời nói</strong><span>Chuyển âm thanh thành văn bản.</span><em>{(!livePreviewVisible && (asrProcessing || stepStatus("SPEECH_TO_TEXT") === "Đang xử lý")) && <Loader2 size={13} className="animate-spin" />} {livePreviewVisible && !liveRecording ? "Đã nhận dạng realtime" : asrProcessing ? "Đang xử lý" : stepStatus("SPEECH_TO_TEXT")}</em></div>
         <div data-status={stepStatus("SPEAKER_DIARIZATION")}><strong>Xác định người nói</strong><span>Gắn nhãn người nói cho từng đoạn thoại.</span><em>{stepStatus("SPEAKER_DIARIZATION") === "Đang xử lý" && <Loader2 size={13} className="animate-spin" />} {stepStatus("SPEAKER_DIARIZATION")}</em></div>
       </div>
 
-      {!liveRecording && diarizationCapabilities?.canRetry && onRetryDiarization && transcript.length > 0 && (
+      {!liveRecording && !livePreviewVisible && diarizationCapabilities?.canRetry && onRetryDiarization && transcript.length > 0 && (
         <div className="diarization-retry" role="group" aria-label="Nhận diện lại người nói">
           <div><strong>Nhận diện lại người nói</strong><span>{supportsSpeakerBounds ? "Chọn khoảng số người dự kiến. Dùng audio và kết quả ASR đã lưu để phân tách lại người nói." : "Tự ước lượng số người từ audio đã lưu; không chạy lại ASR."}</span></div>
           {supportsSpeakerBounds && <label>Từ <input type="number" min={1} max={12} value={minSpeakers} onChange={(event) => setMinSpeakers(Number(event.target.value))} aria-label="Số người tối thiểu" /></label>}
@@ -195,7 +196,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
               key={speaker}
               onClick={() => setActiveSpeaker(speaker)}
             >
-              {speaker === "SPEAKER_UNKNOWN" && liveRecording ? "Đang xác định người nói" : speaker}
+              {speaker === "SPEAKER_UNKNOWN" && (liveRecording || livePreviewVisible) ? "Đang xác định người nói" : speaker}
             </button>
           ))}
         </div>
