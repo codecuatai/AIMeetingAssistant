@@ -183,7 +183,7 @@ export function MeetingHeader({ fixture, speakerCount, setActiveTab, onApprove, 
             <strong>{isLiveMeeting && fixture.status === "RECORDING" ? "Đang ghi âm cuộc họp" : isLiveMeeting && !canReview ? "Cuộc họp trực tiếp đã sẵn sàng" : "Bản ghi và nội dung cuộc họp đã sẵn sàng"}</strong>
             <span>
               {isLiveMeeting && fixture.status === "RECORDING"
-                ? "Bản ghi được cập nhật trực tiếp sau mỗi đoạn ASR; nhãn người nói sẽ được chốt sau khi dừng ghi."
+                ? "Chữ được cập nhật dần khi bạn nói; phần đang nhận dạng có thể thay đổi. Nhãn người nói được xác định sau khi dừng ghi."
                 : isLiveMeeting && !canReview
                 ? "Mở tab Ghi âm để thu âm cuộc họp. Bản ghi sẽ được cập nhật trực tiếp theo từng đoạn ASR."
                 : "Hãy xem lại những điều đã thống nhất và giao người phụ trách cho các việc còn thiếu."}

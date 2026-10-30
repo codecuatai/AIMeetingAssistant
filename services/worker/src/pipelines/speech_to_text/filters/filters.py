@@ -52,12 +52,25 @@ def deduplicate(segments: Iterable[TranscriptSegment]) -> list[TranscriptSegment
     return result
 
 
-def apply_filters(segments: Iterable[TranscriptSegment], glossary: dict[str, str] | None = None) -> list[TranscriptSegment]:
+def apply_filters(segments: Iterable[TranscriptSegment], glossary: dict[str, str] | None = None,
+                  *, audit: list[dict] | None = None) -> list[TranscriptSegment]:
     """Chuẩn hóa thuật ngữ và bỏ các đoạn ASR lặp hoặc bất thường."""
     cleaned: list[TranscriptSegment] = []
     for segment in segments:
         text = normalize_meeting_terms(segment.text, glossary)
-        if not text or is_repetitive(text) or is_implausibly_fast(text, segment.end_time - segment.start_time) or is_hallucination_signature(text):
+        duration = segment.end_time - segment.start_time
+        reason = None
+        if not text:
+            reason = "empty_text"
+        elif not math.isfinite(segment.start_time) or not math.isfinite(segment.end_time) or duration <= 0:
+            reason = "invalid_timing"
+        # Do not erase a whole turn just because it contains a signature phrase.
+        elif not segment.words and text.casefold().strip(" .!?,;:") in HALLUCINATION_SIGNATURES:
+            reason = "exact_hallucination_signature"
+        if audit is not None and (reason or is_implausibly_fast(text, duration) or is_repetitive(text)):
+            audit.append({"sourceId": segment.source_id, "action": "drop" if reason else "keep",
+                          "reason": reason or "unusual_speech_rate_or_repetition"})
+        if reason:
             continue
         cleaned.append(TranscriptSegment(segment.source_id, segment.start_time, segment.end_time, text, segment.confidence, segment.is_retracted, segment.words))
     return deduplicate(cleaned)

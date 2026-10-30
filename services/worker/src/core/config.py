@@ -32,6 +32,9 @@ class WorkerSettings(AiProfile):
     workspace_dir: str = field(default_factory=lambda: _env("WORKER_WORKSPACE", "/tmp/meeting-worker"))
     stage_delay_seconds: float = field(default_factory=lambda: max(0.0, float(_env("WORKER_STAGE_DELAY_SECONDS", "0.0"))))
     auto_merge_speakers: bool = field(default_factory=lambda: _env("SPEAKER_AUTO_MERGE", "true").lower() in {"1", "true", "yes"})
+    gemini_asr_chunk_seconds: int = field(default_factory=lambda: int(_env("GEMINI_ASR_CHUNK_SECONDS", "120")))
+    gemini_asr_rpm: int = field(default_factory=lambda: int(_env("GEMINI_ASR_RPM", "3")))
+    gemini_asr_tpm: int = field(default_factory=lambda: int(_env("GEMINI_ASR_TPM", "10000")))
 
     def __init__(self, **overrides) -> None:
         """Chụp một profile lúc khởi tạo; constructor cho phép tiêm adapter giả trong test."""

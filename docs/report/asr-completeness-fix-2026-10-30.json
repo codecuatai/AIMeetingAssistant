@@ -1,0 +1,37 @@
+{
+  "date": "2026-10-30",
+  "meetingId": "576721bc-6ed9-45ef-b1b2-1e63e018b2b4",
+  "revision": 4,
+  "status": "VERIFIED_READY",
+  "allStagesCompleted": true,
+  "audioDurationSeconds": 1357.0438125,
+  "processedAudioSeconds": 1357.0438125,
+  "coreChunks": 12,
+  "repairCount": 0,
+  "tailVerification": {
+    "checked": true,
+    "newWords": 1
+  },
+  "transcriptSegments": 54,
+  "transcriptCharacters": 20976,
+  "lastTranscriptEndSeconds": 1351.0,
+  "developerTeamRecovered": true,
+  "scrumMasterRecovered": true,
+  "filteredSentenceRecovered": true,
+  "closingAcknowledgementRecovered": true,
+  "filterDroppedSegments": 0,
+  "knownSpeakerLabels": 2,
+  "workerTestsPassed": 102,
+  "ruffPassed": true,
+  "sharedRedisRpmTpmPassed": true,
+  "uiVerification": {
+    "developerTeam": true,
+    "scrumMaster": true,
+    "previouslyFilteredSentence": true,
+    "closingAcknowledgement": true,
+    "endTime": true,
+    "noPageErrors": true
+  },
+  "wholeFileWordAccuracyAccepted": false,
+  "validationVersion": 3
+}

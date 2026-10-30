@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import List
 
 from modules.meetings.models import MeetingRecord
@@ -16,12 +17,19 @@ class InMemoryMeetingRepository:
         self._previews: dict[tuple[str, int], dict] = {}
 
     def transcript_preview(self, meeting_id, revision):
-        return self._previews.get((meeting_id, revision), {})
+        return deepcopy(self._previews.get((meeting_id, revision), {}))
 
     def save_recording_preview(self, meeting_id, revision, preview):
         record = self.get(meeting_id)
         if record and record.status.value == "RECORDING" and record.pipeline_revision == revision:
-            self._previews[(meeting_id, revision)] = preview
+            previous = self._previews.get((meeting_id, revision), {})
+            if previous.get("protocolVersion") == 2 and (
+                preview.get("protocolVersion") != 2 or preview.get("cursor", -1) < previous.get("cursor", -1)
+            ):
+                return False
+            self._previews[(meeting_id, revision)] = deepcopy(preview)
+            return True
+        return False
 
     def add(self, record: MeetingRecord) -> MeetingRecord:
         """Thêm bản ghi vào repository để các bước sau truy xuất được tại bộ nhớ."""
@@ -44,6 +52,9 @@ class InMemoryMeetingRepository:
 
     def delete(self, meeting_id: str) -> MeetingRecord | None:
         """Xóa bản ghi và dữ liệu phụ thuộc theo chính sách của repository tại bộ nhớ."""
+        for key in list(self._previews):
+            if key[0] == meeting_id:
+                del self._previews[key]
         return self._records.pop(meeting_id, None)
 
     def add_utterances(self, meeting_id: str, utterances: List[dict[str, object]]) -> None:

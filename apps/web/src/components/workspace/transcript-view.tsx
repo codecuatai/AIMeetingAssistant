@@ -1,7 +1,7 @@
 /** Hiển thị, lọc, sao chép và phát lại từng đoạn transcript. */
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Search, Play, Check, Copy, Loader2 } from "lucide-react";
 import type { TranscriptUtterance } from "../../features/meetings/model";
 import type { ApiPipelineStage } from "../../lib/api-client";
@@ -64,6 +64,12 @@ function formatTime(seconds: number): string {
 
 /** Hiển thị các phát ngôn, lọc theo speaker và tìm kiếm văn bản. */
 function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress, pipelineStages, diarizationCapabilities, onRetryDiarization, retryingSpeakers, speakerRetryError, onMergeSpeakers, autoMergeSpeakers, liveRecording, asrProcessing }: TranscriptViewProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const followTail = useRef(true);
+  useEffect(() => {
+    const list = listRef.current;
+    if (liveRecording && followTail.current && list) list.scrollTop = list.scrollHeight;
+  }, [transcript, liveRecording]);
   const [search, setSearch] = useState("");
   const [activeSpeaker, setActiveSpeaker] = useState("Tất cả");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -137,7 +143,7 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
         <div>
           <span className="eyebrow">Nội dung chính</span>
           <h2>Bản ghi cuộc họp</h2>
-          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : liveRecording ? asrProcessing ? "ASR đang xử lý đoạn mới; các câu đã nhận dạng được hiển thị ngay bên dưới. Nhãn người nói sẽ được chốt sau khi dừng ghi." : "Đang thu âm; bản ghi được bổ sung sau mỗi đoạn ASR. Nhãn người nói sẽ được chốt sau khi dừng ghi." : livePreviewVisible ? "Bản ghi realtime đã được giữ lại; hệ thống chỉ đang chốt nhãn người nói và các bước hậu xử lý." : transcriptPending ? "Bản ghi và nhãn người nói sẽ xuất hiện khi các bước xử lý hoàn tất." : "Các câu liền mạch của cùng người được gom thành một lượt nói. Nhấn vào câu để nghe lại."}</p>
+          <p>{transcriptFailed ? "Bước ASR hoặc xác định người nói gặp lỗi. Các đoạn đã nhận dạng vẫn được giữ lại bên dưới." : liveRecording ? asrProcessing ? "ASR đang xử lý đoạn mới; các câu đã nhận dạng được hiển thị ngay bên dưới. Nhãn người nói sẽ được chốt sau khi dừng ghi." : "Đang thu âm; chữ được cập nhật dần khi bạn nói. Phần đang nhận dạng có thể được chỉnh lại trước khi chốt." : livePreviewVisible ? "Bản ghi realtime đã được giữ lại; hệ thống chỉ đang chốt nhãn người nói và các bước hậu xử lý." : transcriptPending ? "Bản ghi và nhãn người nói sẽ xuất hiện khi các bước xử lý hoàn tất." : "Các câu liền mạch của cùng người được gom thành một lượt nói. Nhấn vào câu để nghe lại."}</p>
         </div>
         <span className="ready-label">
           <i /> {transcriptFailed ? "Gặp lỗi khi tạo bản ghi" : liveRecording ? asrProcessing ? "Đang nhận dạng..." : "Đang ghi âm" : livePreviewVisible ? "Đang chốt người nói..." : transcriptPending ? "Đang tạo bản ghi..." : `${transcript.length} đoạn · ${turns.length} lượt nói`}
@@ -202,7 +208,10 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
         </div>
       </div>
 
-      <div className="transcript-list" aria-label="Danh sách bản ghi" role="feed">
+      <div className="transcript-list" ref={listRef} onScroll={() => {
+        const list = listRef.current;
+        if (list) followTail.current = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+      }} aria-label="Danh sách bản ghi" role="feed">
         {filteredTurns.map((turn) => {
           const firstSource = turn.segments[0].sourceId;
           const isSelected = turn.segments.some((segment) => segment.sourceId === activeSource);
@@ -250,9 +259,9 @@ function TranscriptViewComponent({ transcript, activeSource, onSeekTo, progress,
                       {index > 0 && " "}
                       <button
                         type="button"
-                        className={`transcript-segment ${activeSource === segment.sourceId ? "active" : ""}`}
+                        className={`transcript-segment ${activeSource === segment.sourceId ? "active" : ""} ${segment.isLive && !segment.isFinal ? "is-partial" : ""}`}
                         onClick={(event) => { event.stopPropagation(); onSeekTo(segment.sourceId); }}
-                        title={`Nghe từ ${formatTime(segment.startTime)}`}
+                        title={`${segment.timestampSource === "capture_approximate" ? "Mốc thời gian ước lượng · " : ""}Nghe từ ${formatTime(segment.startTime)}`}
                       >{segment.text.trim()}</button>
                     </span>
                   ))}

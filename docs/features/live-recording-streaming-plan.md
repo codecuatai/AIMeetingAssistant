@@ -1,294 +1,232 @@
-# Kế hoạch ghi âm trực tiếp, ASR streaming và gắn nhãn người nói
+# Kế hoạch hoàn thiện ghi âm realtime: nói đến đâu, chữ hiện dần đến đó
 
-| Trạng thái | UI đang thu/đang xử lý và ẩn transcript preview đã triển khai; ASR streaming thật và live diarization còn planned |
-| --- | --- |
-| Dành cho | Product, Frontend, Backend, AI/audio, Research |
-| Phạm vi | Ghi âm trực tiếp trong workspace; không thay thế luồng upload và xử lý batch |
-| Tài liệu liên quan | [Quy trình xử lý âm thanh](audio-processing-flow.md), [lộ trình Audio → Text](audio-to-text-roadmap.md), [diarization](diarization.md), [API contract](../04-api/api-contract.md) |
+| Thuộc tính          | Quyết định                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| Cập nhật            | 30/10/2026                                                                           |
+| Trạng thái          | Đã triển khai PCM/API streaming v2 và thử nghiệm ngắn; xem báo cáo kết quả bên dưới  |
+| Mục tiêu            | Hiện chữ tạm theo từ hoặc nhóm từ nhỏ với độ trễ khoảng 1 giây; chốt nội dung sau    |
+| Phương án chính     | API ASR streaming; người dùng đã chọn ưu tiên tốc độ và chấp nhận chi phí dịch vụ    |
+| Thay thế yêu cầu cũ | Cho phép hiển thị partial; không chờ ASR final và speaker cùng hoàn tất mới hiện chữ |
 
-## 1. Mục tiêu sản phẩm
+Báo cáo hiện trạng: [triển khai PCM streaming ngày 30/10/2026](../report/pcm-streaming-implementation-2026-10-30.md). Các ngưỡng nghiệm thu trong kế hoạch vẫn là mục tiêu, không đồng nghĩa đã đạt trên mọi mạng/phiên dài.
 
-Khi người dùng bấm **Bắt đầu ghi âm**, audio được xử lý và gửi liên tục. Trong lúc họp, hệ thống đưa từng câu đã ổn định thành một utterance final kèm nhãn **Người nói 1**, **Người nói 2**. Không hiển thị khung văn bản nháp có thể bị thay toàn bộ sau khi dừng. Độ trễ ngắn để ASR chốt câu và diarization chốt speaker là có chủ đích; realtime không có nghĩa là không có độ trễ.
+## 1. Trải nghiệm cần đạt
 
-Trong giao diện chỉ hiện các đoạn đã chốt, gắn nhãn speaker và timestamp. Khi đang thu mà chưa có câu final, hiện trạng thái **“Đang nghe/Đang nhận dạng”** cùng spinner; phần giả thuyết chưa ổn định được giữ nội bộ, không đưa vào transcript. Nếu không đủ bằng chứng để chốt speaker trong giới hạn chờ, lưu đoạn với **“Chưa rõ người nói”** thay vì đoán.
-
-Giữ audio gốc để phát lại và đối chiếu, nhưng transcript do luồng realtime tạo ra là nguồn chính thức. Sau khi dừng, chỉ flush phần buffer cuối; không chạy batch rồi âm thầm thay transcript realtime. Luồng upload file có sẵn tiếp tục dùng pipeline batch.
-
-## 2. Hiện trạng và khoảng cách tới mục tiêu
-
-Trước thay đổi 30/10, browser vẫn thu file WebM đầy đủ và recorder phụ gửi đoạn khoảng 10 giây để tạo preview. Sau thay đổi đó, recorder phụ gửi chunk khoảng 2,5 giây và API lưu preview segment theo timestamp toàn cuộc họp. Khi dừng, client upload audio gốc, rồi worker vẫn chạy pipeline batch và có thể thay preview bằng transcript cùng speaker alignment cuối.
-
-Vì vậy trải nghiệm hiện tại là **preview theo đoạn**, chưa phải ASR streaming trên audio liên tục. Các đoạn preview chưa nối ngữ cảnh tốt, chưa có diarization trực tiếp, và thời gian chờ có thể xấp xỉ độ dài đoạn cộng với thời gian nhận dạng. Luồng upload và batch đã có vẫn cần cho file ghi sẵn và làm phương án đối chiếu.
-
-**Cập nhật triển khai 30/10/2026:** recorder phụ hiện gửi cửa sổ khoảng 8 giây để giữ ngữ cảnh cho ASR; API trả segment preview có mốc thời gian toàn cuộc họp và chặn các mẫu hallucination quảng bá video rõ ràng. UI không còn render preview text, hiển thị spinner cho tab Audio/ASR trong lúc ghi và chỉ hiện spinner ở từng stage đang chạy. Đây vẫn là ASR theo cửa sổ chunk, chưa phải streaming model. Speaker label realtime chưa có; transcript batch hiện còn được tạo sau khi dừng. Do đó chưa đạt yêu cầu transcript final có speaker ngay trong lúc ghi.
-
-## 3. Luồng đích
+Người dùng nói liên tục và thấy nội dung xuất hiện trong chính danh sách Bản ghi:
 
 ```text
-Microphone + tab/system audio
-              ↓
-Capture liên tục; giữ audio gốc để phát lại
-              ↓
-Xử lý streaming nhẹ: mix/cân mức, resample, VAD và xử lý nhiễu phù hợp
-              ↓
-WebSocket phiên ghi âm: audio frame có sequence và timestamp
-              ↓
-      ┌───────┴────────┐
-      ↓                ↓
- ASR streaming    Diarization streaming
-      └───────┬────────┘
-              ↓ căn chỉnh kết quả theo timestamp
- Chỉ phát utterance final khi ASR và speaker attribution ổn định
-              ↓ dừng ghi
- Flush phần cuối → đánh dấu transcript hoàn tất
-              ↓
- Extraction summary/action/decision và RAG
+Hôm nay
+Hôm nay chúng ta
+Hôm nay chúng ta bàn về
+Hôm nay chúng ta bàn về kế hoạch tuần tới.
 ```
 
-ASR và diarization có thể chạy song song trên cùng audio frame; sau đó ghép kết quả theo thời gian. Nếu provider/model hiện có chỉ hỗ trợ xử lý file hoặc đoạn hoàn chỉnh, cần adapter/model streaming riêng cho đường ghi trực tiếp. Không giả định mọi bộ lọc FFmpeg hiện tại đều chạy được trên frame trực tiếp.
+- Hiện ngay kết quả tạm mà provider trả về. Có thể nhận một từ hoặc vài từ mỗi lần; không cam kết đúng một event cho mỗi từ.
+- Phân biệt phần đang nhận dạng bằng kiểu chữ/trạng thái nhẹ. Cả giả thuyết của cụm đang nói có thể được sửa; không giới hạn cứng chỉ sửa ba từ cuối.
+- Khi provider chốt cụm/câu, chuyển chính đoạn đó thành final, không append thêm một bản sao.
+- Không thêm hiệu ứng gõ chữ giả để che việc đang đợi ASR.
+- Speaker tạm là “Đang xác định người nói”. Nhãn người nói cập nhật riêng, không giữ chữ lại để chờ diarization.
+- Dấu câu và viết hoa có thể hoàn thiện khi chốt. Không dùng LLM viết lại nội dung trong đường hiển thị nhanh.
+- Đổi tab trong workspace vẫn tiếp tục thu. Khi lỗi streaming, tiếp tục giữ bản thu và báo rõ trạng thái.
 
-## 4. Nguyên tắc thiết kế
+## 2. Hiện trạng đã kiểm tra
 
-1. **Streaming end-to-end:** browser gửi frame nhỏ và liên tục; không gom nhiều giây thành file độc lập để gọi ASR. Kích thước frame và nhịp gửi phải được xác nhận theo provider/model được chọn.
-2. **DSP tương thích streaming:** dùng xử lý có trạng thái và độ trễ thấp cho đường trực tiếp. Các bước cần toàn file, ví dụ một số filter FFmpeg hoặc phân tích lại toàn cục, chỉ dùng ở batch/final reconciliation.
-3. **Giữ timeline gốc:** mỗi audio frame và transcript segment có sequence/timestamp; mất kết nối hoặc nhận kết quả trễ không được làm đảo thứ tự hay cộng dồn sai thời gian.
-4. **Chỉ transcript final được hiển thị:** giả thuyết ASR chưa ổn định có thể tồn tại trong buffer nội bộ nhưng không được trình bày như nội dung transcript. Segment chỉ được phát và lưu chính thức sau khi đã qua điều kiện chốt ASR + speaker; một khi final thì không bị batch âm thầm ghi đè.
-5. **Nhãn là speaker ID, không phải danh tính:** mặc định hiển thị “Người nói 1/2”. Chỉ hiện tên thật nếu người dùng xác nhận hoặc có participant track đáng tin cậy. Không nhận diện xuyên cuộc họp trong phạm vi này.
-6. **Audio gốc vẫn được lưu:** streaming transcript không thay yêu cầu nghe lại audio. Việc giữ, xóa và thời hạn lưu tuân theo chính sách asset hiện hành.
-7. **Không chặn phần sau:** khi transcript được chốt, extraction summary/action/decision và RAG tiếp tục chạy độc lập như hiện tại.
+| Vị trí                                                       | Hành vi hiện tại                                                                             | Việc cần thay                                                                  |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `apps/web/src/lib/recording-preview.ts`                      | Recorder phụ gom cửa sổ 8 giây; gửi từng file độc lập; chờ ASR ack trước đoạn tiếp theo      | Capture PCM liên tục, frame ngắn, nhận/gửi đồng thời                           |
+| `apps/web/src/components/workspace/live-recording-panel.tsx` | Mix mic/tab; MediaRecorder giữ bản đầy đủ; khi dừng đợi preview drain rồi upload và dispatch | Giữ nhánh lưu audio; bổ sung handshake, stop barrier và timeout rõ             |
+| `services/api/src/api/routes/meetings.py`                    | Route stream nhận WebM; vòng receive đợi transcribe; có cả nhánh buffer cũ                   | Tách session streaming v2 khỏi nhánh preview cũ; đọc/gửi/nhận độc lập          |
+| `services/api/src/modules/realtime/asr.py`                   | Gọi ASR theo đoạn/file; Gemini qua Interactions và có polling kết quả                        | Adapter API streaming có trạng thái                                            |
+| `apps/web/src/components/workspace/meeting-page-client.tsx`  | Poll trạng thái và transcript preview mỗi 1 giây                                             | Transcript nhận trực tiếp bằng WebSocket; polling là phục hồi                  |
+| `apps/web/src/components/workspace/transcript-view.tsx`      | Đã có biểu diễn live/final và speaker chưa rõ                                                | Upsert partial/final theo ID; cập nhật phần đang nói                           |
+| `services/api/src/infrastructure/events/hub.py`              | History trong RAM 100 event, revision đang cố định 1, queue subscriber giới hạn 100          | Revision thật, snapshot/cursor bền vững, không để client chậm chặn ASR         |
+| `services/worker/src/pipelines/runner.py`                    | Có nhánh tái sử dụng ASR_PREVIEW cho REALTIME_STREAMING khi có text                          | Chỉ reuse khi stream đã finalize và xác minh đầy đủ; sửa phần thiếu khi có lỗi |
 
-## 5. Độ trễ và chất lượng mục tiêu
+Cấu hình `.env` tại lúc khảo sát chọn API Gemini cho ASR. Đây là cấu hình file, chưa xác nhận cấu hình hiệu lực của container đang chạy. Không đưa API key vào tài liệu.
 
-Đây là mục tiêu nghiệm thu ban đầu, cần đo trên máy và provider thực tế trước khi cam kết sản phẩm:
+Báo cáo E2E cũ ghi thời gian xuất hiện kết quả đầu khoảng 11,86 giây từ lúc bắt đầu ghi, gồm khoảng 8 giây gom audio. Đây là số liệu lịch sử, không phải phép đo lại trong lần lập kế hoạch này. Xem [báo cáo hiển thị transcript](../report/realtime-transcript-display-2026-10-30.md).
 
-| Chỉ số | Mục tiêu đề xuất | Ghi chú |
-| --- | --- | --- |
-| Utterance final đầu tiên | P95 ≤ 3 giây sau khi kết thúc một lượt/câu nói | Tính cả capture, mạng, ASR, diarization và bước chờ ngắn để chốt |
-| Speaker label final | P95 ≤ 3 giây sau khi kết thúc lượt nói | Overlap/âm thanh không rõ có thể chốt thành “Chưa rõ người nói” |
-| Chốt sau khi dừng | ≤ 3 giây cho phần audio cuối | Không chạy lại batch trên luồng ghi thành công; không mất buffer chưa flush |
-| Tính đầy đủ | Không mất/nhân đôi segment trong reconnect và finalize | Đối chiếu sequence, timestamp và transcript cuối |
-
-Các con số là mục tiêu nghiệm thu ban đầu, cần benchmark provider thật. Có thể hiển thị spinner khi chờ; không hạ tiêu chuẩn final để chạy theo số mili giây nếu phải đánh đổi bằng transcript hoặc speaker sai.
-
-## 6. Kế hoạch theo giai đoạn
-
-### Giai đoạn 0 — Chốt baseline và lựa chọn streaming
-
-- Đo đường hiện tại: thời gian từ đầu audio chunk 2,5 giây đến preview; so sánh baseline chunk 10 giây, batch latency, chất lượng ASR và speaker alignment.
-- Chọn một provider/model ASR có streaming thực sự và khả năng tiếng Việt phù hợp; xác minh partial/final semantics, giới hạn session, định dạng audio, reconnect, chi phí và quyền lưu dữ liệu.
-- Thử diarization streaming (ví dụ NeMo Streaming Sortformer) trên audio họp của dự án; đo speaker confusion, overlap và độ trễ. Không suy ra chất lượng từ benchmark không cùng dữ liệu.
-- Chọn rõ provider/model hỗ trợ ASR streaming và diarization streaming cùng dữ liệu tiếng Việt; nếu phải dùng hai model thì kiểm tra cách đồng bộ timestamp.
-- Quyết định fallback khi stream lỗi: mặc định giữ audio gốc, báo lỗi rõ và chỉ chuyển sang xử lý batch như đường khôi phục; không trình bày bản batch thay ngầm một transcript đã chốt.
-
-**Hoàn thành khi:** có baseline latency/quality, lựa chọn có lý do, ước lượng tài nguyên và quyết định fallback; provider chưa phù hợp thì chưa tuyên bố transcript final realtime.
-
-### Giai đoạn 1 — Hợp đồng audio session và vận chuyển frame
-
-- Mở rộng WebSocket ghi âm hiện tại thành session có trạng thái: connected, started, audio frame, stop/flush, finalized và error.
-- Chuẩn hóa frame format, sample rate/channel, sequence, timestamp, session ID, giới hạn buffer, backpressure và hành vi reconnect.
-- Tạo adapter từ browser capture sang định dạng provider cần. Ưu tiên PCM frame liên tục (AudioWorklet nếu browser hỗ trợ ổn định); giữ `MediaRecorder` để lưu file gốc.
-- Duy trì tương thích client chunk cũ trong thời gian chuyển tiếp hoặc trả lỗi contract rõ ràng; không làm ảnh hưởng upload và route batch.
-
-**Hoàn thành khi:** frame đến đúng thứ tự, reconnect không nhân đôi, stop flush hết buffer và file gốc vẫn upload/phát lại được.
-
-### Giai đoạn 2 — ASR streaming và transcript trực tiếp
-
-- Thêm streaming ASR adapter cạnh adapter batch hiện có; không đổi provider batch mặc định chỉ để đáp ứng realtime.
-- Chuyển output provider thành event domain thống nhất gồm segment ID, text, start/end time, `speakerId`, trạng thái `final`, revision và sequence.
-- Tích lũy các event vào transcript session; chống trùng lặp bằng sequence/segment identity và giữ nguyên timeline.
-- Giữ partial trong bộ đệm server; UI chỉ nhận event `transcript.segment.final` sau khi ASR đã chốt câu. Lỗi provider có trạng thái phục hồi rõ ràng.
-
-**Hoàn thành khi:** các utterance final xuất hiện tuần tự trong lúc họp, không lộ draft/partial, không mất hoặc nhân đôi chữ khi reconnect, và dừng ghi flush đúng câu cuối.
-
-### Giai đoạn 3 — Diarization streaming và ghép nhãn
-
-- Chạy diarization streaming trên cùng audio stream, độc lập với ASR; giữ state/cache speaker theo meeting session.
-- Ghép speech activity/turn theo timestamp với ASR segment. Một câu qua ranh giới speaker có thể được tách khi word timestamp đủ tin cậy; nếu không thì gắn nhãn chưa rõ.
-- Giữ nhãn Speaker 1, Speaker 2 ổn định theo lần xuất hiện đầu tiên trong session. Không gắn tên thật nếu người tham gia chưa xác nhận danh tính.
-- Chỉ cho phép phát utterance final khi speaker turn đã đủ ổn định hoặc hết thời gian chờ tối đa; trường hợp mơ hồ chốt `SPEAKER_UNKNOWN`/“Chưa rõ người nói”.
-- Xử lý overlap như trường hợp riêng. MVP có thể lưu nhãn chính và cờ overlap/uncertain; không tuyên bố chép chính xác hai luồng lời nói chồng nhau nếu model ASR không hỗ trợ.
-- Không thêm voice enrollment hoặc gán tên tự động trong giai đoạn này.
-
-**Hoàn thành khi:** speaker label final hiện cùng utterance trong lúc ghi, nhất quán qua nhiều frame; đoạn không chắc/overlap được đánh dấu rõ thay vì gán bừa.
-
-### Giai đoạn 4 — UI và finalize cuộc họp
-
-- Bỏ khung “Bản ghi tạm” và mọi lời nhắc rằng transcript sẽ bị thay sau xử lý. Tab ASR hiển thị trực tiếp utterance final và speaker label ngay khi được chốt.
-- Hiển thị timestamp/seek tới audio gốc; giả thuyết chưa final không render thành transcript. Cho phép sửa text và speaker label sau đó theo chức năng review hiện có.
-- Khi dừng: flush audio/session, chờ event cuối, đánh dấu transcript chính thức hoàn tất, rồi chạy extraction và indexing theo các nhánh hiện tại.
-- Không chạy batch ASR/diarization để ghi đè transcript của phiên streaming thành công. Chỉ chạy fallback batch khi phiên stream lỗi hoặc theo thao tác reprocess riêng; nêu khác biệt và revision rõ ràng.
-
-**Hoàn thành khi:** người dùng thấy các câu final có speaker trong tab ASR ngay khi chốt; sau khi dừng chỉ hoàn thiện buffer cuối; summary/RAG dùng chính transcript final đó.
-
-### Giai đoạn 5 — Đánh giá, rollout và vận hành
-
-- Đo latency P50/P95, WER/CER, DER, speaker confusion, tỷ lệ overlap, tỷ lệ sửa tay, tài nguyên và lỗi mất kết nối trên tập họp có đồng ý sử dụng.
-- So sánh transcript final realtime với kết quả batch offline trên cùng audio để QA; batch không được ghi đè transcript hiển thị.
-- Chạy thử theo feature flag hoặc môi trường nội bộ; theo dõi session lỗi, reconnect, buffer tăng, provider timeout và chi phí.
-- Có fallback rõ: nếu streaming không khả dụng, tiếp tục lưu audio gốc và hiện trạng thái “sẽ xử lý sau khi dừng”; không làm mất cuộc họp.
-- Chỉ bỏ đường chunk preview 2,5 giây sau khi provider streaming ổn định và có compatibility/rollback được kiểm chứng.
-
-**Hoàn thành khi:** đạt ngưỡng latency/quality đã được nhóm chấp nhận, có quy trình fallback và rollback, các luồng upload/batch không bị suy giảm.
-
-## 7. Hướng contract đề xuất (chưa phải API đã triển khai)
-
-Tái sử dụng endpoint `/api/v1/meetings/{meetingId}/stream` nếu implementation phù hợp; xác nhận khả năng trước khi đổi contract. Hợp đồng logic tối thiểu cho nội dung final:
+## 3. Kiến trúc và lựa chọn API
 
 ```text
-Client → server: stream.start(sessionId, audioFormat, sourceInfo)
-Client → server: audio.frame(sequence, timestamp, binaryFrame)
-Server → client: transcript.segment.final(segmentId, revision, text, start, end, speakerId, confidence?)
-Server → client: transcript.segment.uncertain(segmentId, reason)   # optional audit/status, not rendered as transcript text
-Server → client: pipeline.stage.updated(stage, status, progress?)
-Client → server: stream.stop(lastSequence)
-Server → client: transcript.finalized(transcriptRevision, lastSequence)
-Server → client: realtime.error(code, retryable)
+Micro + audio tab
+        |
+  AudioContext / mix
+        |------------------> MediaRecorder --> lưu audio gốc / phát lại
+        |
+  AudioWorklet --> resample có trạng thái --> PCM mono 16 kHz
+        |
+  frame 100 ms + sequence + mốc sample
+        |
+  WebSocket browser <--> API session <--> API ASR streaming
+                             |
+                 partial / final / speaker update
+                             |
+                  UI cập nhật trực tiếp
+                             |
+             final store --> diarization --> summary / RAG
 ```
 
-Event hiện có `transcript.partial`, `transcript.finalized` và envelope event có thể là nền tảng tương thích. `transcript.partial` không được dùng để render nội dung mà người dùng hiểu là bản ghi chính thức. Event final mới, stage progress, field, semantics retraction, auth WebSocket, idempotency và replay cần được chốt cùng implementation; ví dụ trên không đồng nghĩa contract đã tồn tại.
+**Ưu tiên thử Gemini Live Transcription** để tận dụng hệ sinh thái đang dùng. Tài liệu chính thức hiện có model `gemini-3.5-transcribe-live`, tiếng Việt `vi-VN`, input PCM và hai loại kết quả interim/final. Phải thử quyền truy cập, quota, model ID thực tế và semantics trên tài khoản dự án; không suy ra model file `gemini-3.5-transcribe` có thể stream chỉ bằng đổi tham số. [Google: Live Transcription](https://ai.google.dev/gemini-api/docs/live-api/live-transcribe)
 
-Không cần migration cho speaker label cơ bản nếu utterance hiện tại đã lưu `speakerLabel`, start/end và source ID. Cần xem xét schema/version riêng nếu lưu nhiều speaker cùng lúc, confidence, overlap span, transcript segment revision hoặc lịch sử chỉnh sửa trực tiếp.
+Nếu thử nghiệm không đạt, đánh giá Speechmatics Realtime trên cùng tập tiếng Việt và cùng cách đo. Speechmatics có kết quả partial/final và hỗ trợ tiếng Việt; số liệu độ trễ của nhà cung cấp chỉ là tham khảo. [Realtime quickstart](https://docs.speechmatics.com/speech-to-text/realtime/quickstart), [ngôn ngữ hỗ trợ](https://docs.speechmatics.com/speech-to-text/languages)
 
-## 8. Phạm vi chưa bao gồm
+Đây là thứ tự thử nghiệm, chưa phải kết luận provider nào nhanh/chính xác hơn. Không tích hợp đồng thời hai provider hoàn chỉnh trước khi có kết quả thử phương án đầu.
 
-- Gán tự động Speaker 1 thành tên thật hoặc nhận diện người xuyên các cuộc họp.
-- Tách chính xác hai người nói chồng nhau nếu model ASR/diarization không cung cấp đầu ra phù hợp.
-- Thay hoặc tối ưu toàn bộ chuỗi FFmpeg batch thành bộ DSP realtime.
-- Xóa audio gốc, thay retention policy, hoặc thay cách upload file có sẵn.
-- Thay pipeline batch cho file upload/video hoặc xóa cơ chế xử lý lại có chủ đích.
+### Nguyên tắc triển khai
 
-## 9. Rủi ro và quyết định cần xác nhận trước khi code
+- Server giữ credential và kết nối provider. Browser kết nối API của dự án.
+- Thêm cấu hình realtime riêng: provider, model, language, frame duration, timeout, queue limit và feature flag. Tên biến cuối cùng phải theo quy ước của `packages/ai-runtime`.
+- Vẫn tôn trọng `AI_MODE`: `api_key` dùng realtime API được cấu hình; `local` không được âm thầm gọi cloud; `auto` chỉ fallback theo khả năng được công bố. Fallback local hiện có không mặc nhiên đạt mục tiêu 1 giây.
+- API công bố capability realtime để UI biết có streaming thực sự, có partial và có giới hạn nào; không quảng bá chunk preview là chế độ 1 giây.
+- Dùng chung schema transcript, timeline, provider abstraction và các phép DSP tương thích streaming với luồng upload. Các filter cần toàn file không được nằm trên đường hiện chữ.
+- Browser hiện đã có echo cancellation/noise suppression trên mic; không xếp thêm bộ lọc nặng nếu chưa đo chất lượng và độ trễ.
+- Không dùng nhận dạng lại toàn bộ buffer đang lớn dần cho mỗi lần cập nhật.
 
-| Câu hỏi | Đề xuất cho MVP |
-| --- | --- |
-| Audio gốc có tiếp tục được lưu? | Có; cần nghe lại và xử lý lỗi. Bỏ khung transcript tạm riêng, không bỏ audio gốc. |
-| Batch có chạy lại sau khi dừng không? | Không trong phiên stream thành công. Chỉ chạy khi stream lỗi hoặc người dùng yêu cầu reprocess; không âm thầm thay utterance final. |
-| Speaker label có phải tên người thật? | Không; dùng Speaker 1/2 cho đến khi có xác nhận. |
-| Chất lượng hay độ trễ ưu tiên? | Ưu tiên utterance final đúng; đặt mục tiêu ban đầu P95 ≤ 3 giây sau khi kết thúc lượt nói cho cả text và speaker. Chấp nhận “Chưa rõ người nói” khi thiếu bằng chứng, không hiện draft text. |
-| Nguồn âm thanh nào? | Tiếp tục mic và tab/system audio; đo riêng mixed track. Nếu platform cung cấp participant tracks riêng, ưu tiên chúng nhưng không bắt buộc cho MVP. |
+## 4. Contract audio và transcript
 
-## 10. Điều kiện sẵn sàng bắt đầu triển khai
+### Session và audio
 
-- Đã chọn và chạy thử provider/model ASR streaming với tiếng Việt, gồm semantics utterance final.
-- Đã chứng minh diarization streaming và ổn định speaker ID trên dữ liệu họp đại diện; nếu chưa có thì không tuyên bố transcript final có speaker realtime.
-- Đã chốt latency/quality tradeoff, chính sách không ghi đè transcript final và fallback khi stream lỗi.
-- Đã thống nhất event/session contract, pipeline stage progress, final segment, reconnect và flush.
-- Đã rà soát quyền riêng tư, lưu audio gốc, secret/provider configuration và phạm vi dùng audio benchmark.
+Protocol v2 có các thông điệp chính: `session.start`, `session.ready`, `audio.frame`, `audio.ack`, `session.resume`, `session.stop`, `session.finalized`, `session.error`. Có thể dùng route v2 riêng để client cũ không bị hiểu sai dữ liệu.
 
-## 11. Trạng thái xử lý và spinner tại từng bước
+- `session.start`: meeting ID, session ID, pipeline revision, protocol version, encoding, sample rate, channels.
+- API chỉ trả `session.ready` sau khi provider sẵn sàng. UI phân biệt “Đang kết nối” và “Đang ghi”; nếu cho thu trong lúc kết nối phải có buffer giới hạn và tính phần chờ đó vào số liệu cold start.
+- `audio.frame`: sequence, `startSample`, `sampleCount`, payload PCM16 little-endian. Header và binary thuộc một frame có framing rõ ràng, không dùng một biến pending mơ hồ giữa nhiều session.
+- Khởi điểm 100 ms/frame, tương ứng 1.600 sample và 3.200 byte PCM mono 16 kHz. Điều chỉnh sau phép đo.
+- Timeline suy từ số sample sau resample; không suy từ thời điểm mạng nhận gói. Resample có state và anti-aliasing; xử lý đúng nguồn 44,1/48 kHz.
+- Nhánh PCM và file gốc dùng chung mốc capture; đo và lưu offset để seek/diarization cuối không lệch.
+- `audio.ack` xác nhận mức nhận/tiếp nhận frame theo contract, không có nghĩa text đã final. Có watermark riêng cho audio đã được ASR xử lý và phạm vi transcript đã chốt.
+- Không đợi một đoạn được ASR chép xong mới gửi frame tiếp theo. Server có send/receive task riêng và một đường serialize ghi WebSocket.
+- Không bỏ các đoạn im lặng làm mất timeline. Nếu dùng VAD để giảm tải phải giữ duration và prefix/hangover, đo lỗi mất âm đầu/cuối.
 
-Mỗi bước cần có trạng thái domain rõ ràng; frontend không tự suy ra “đang chạy” chỉ từ việc meeting còn mở.
+### Transcript events
 
-| Trạng thái | Biểu tượng | Ví dụ hiển thị |
-| --- | --- | --- |
-| `PENDING` | icon tĩnh / đồng hồ, không quay | Chờ xử lý |
-| `RUNNING` | vòng tròn quay (`LoaderCircle`, `animate-spin`) | Đang xử lý âm thanh… |
-| `COMPLETED` | dấu check tĩnh | Hoàn tất |
-| `FAILED` | cảnh báo tĩnh + mô tả/lối thử lại | Xử lý thất bại · Thử lại |
-| `SKIPPED` | icon tĩnh hoặc ẩn theo thiết kế | Đã bỏ qua |
+| Event                        | Ý nghĩa                                                                           |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| `transcript.partial`         | Upsert giả thuyết của một đoạn đang nói; thay thế giả thuyết cũ của chính đoạn đó |
+| `transcript.segment.final`   | Chốt text và lưu một lần; bỏ partial tương ứng                                    |
+| `transcript.speaker.updated` | Đổi speaker attribution theo source ID; không thay text đã chốt                   |
+| `transcript.finalized`       | Barrier toàn phiên: đã xử lý phần cuối và lưu các final cần thiết                 |
 
-Quy tắc trình bày:
+Envelope có `eventId`, cursor tăng dần, `meetingId`, `sessionId`, pipeline revision, `segmentId`, segment revision, loại event và payload. Dùng tên trường thống nhất với contracts hiện hành khi triển khai.
 
-- Trên từng tab/bước (Ghi âm, Xử lý âm thanh, ASR, AI tóm tắt, Việc cần làm, Quyết định, Hỏi đáp), vòng quay chỉ xuất hiện khi stage tương ứng thật sự `RUNNING`. `PENDING` không quay; completed/failed không animate. Bản triển khai UI hiện dùng trạng thái capture `RECORDING` cho tab Ghi âm/Audio, trạng thái `processingStatus` do API lưu quanh mỗi lần gọi preview ASR, và pipeline stage cho các bước hậu xử lý; đây là trạng thái vận hành hiện tại, chưa phải contract streaming end-to-end của mục tiêu.
-- Trong tab **Xử lý âm thanh**, từng card/stage (decode, giảm vọng, khử nhiễu, normalize, peaks) lấy trạng thái từ pipeline events/API và có spinner riêng ở stage đang chạy. Không để toàn tab chỉ báo chờ nếu đã có stage đang xử lý.
-- Tab ASR có các dòng riêng cho ASR và speaker attribution. Nếu chúng chạy song song, cả hai có thể quay đồng thời; transcript final chỉ xuất hiện sau khi ghép xong segment đó.
-- Ghi âm trực tiếp có hai trạng thái độc lập: **thu âm** và **nhận dạng**. Đang thu không có nghĩa ASR đang xử lý. Hiện cả hai trạng thái đúng theo session/worker.
-- API phát event `pipeline.stage.updated` khi chuyển trạng thái. Khởi tạo trang lấy snapshot hiện hành để spinner không phụ thuộc việc client có bắt event trước đó.
-- Dùng một `role="status"`/`aria-live="polite"` cho thay đổi trạng thái có ý nghĩa; không announce từng token. Tôn trọng `prefers-reduced-motion` bằng cách dừng animation nhưng giữ nhãn chữ “Đang xử lý”.
+- Chuẩn hóa adapter rõ output provider là delta hay snapshot; không nối partial mù quáng.
+- Server cấp segment ID ổn định khi provider thiếu ID. Final kế thừa ID của đoạn đang nói; tách/gộp cần mapping rõ, không match chỉ bằng text.
+- Text final và speaker final là hai trạng thái riêng. Không dùng một `isFinal` cho cả hai.
+- Timestamp của provider được map về timeline cuộc họp. Nếu chỉ có timestamp mức câu thì lưu đúng mức câu; không bịa word timestamp hoặc độ chính xác từng từ.
+- Chỉ partial mới được cập nhật tự động. Chỉnh sửa text final về sau phải qua review/revision rõ ràng và bảo toàn ID, citations, sửa tay.
+- Partial nằm trong bộ nhớ và snapshot định kỳ khoảng 1–2 giây khi cần; final lưu transaction/upsert idempotent. Không ghi lại toàn transcript vào DB cho từng từ.
+- Final commit và cursor/event phục hồi phải nhất quán; nếu phát event thất bại thì snapshot/replay vẫn trả lại được final đã lưu.
 
-**Điều kiện nghiệm thu:** kiểm tra được pending→running→completed và pending→running→failed ở từng tab; không có spinner mắc kẹt sau terminal state; state vẫn đúng khi refresh/chuyển tab.
+## 5. UI, độ bền và kết thúc phiên
 
-## 12. Transcript final realtime có speaker: cách hoạt động
+### Hiện chữ trực tiếp
 
-“Final realtime” ở đây nghĩa là mỗi utterance được commit sau một độ trễ ngắn và không bị bản batch thay thế sau khi dừng. Nó không có nghĩa chép chính xác ngay tại âm thanh đầu tiên. Giả thuyết ASR nội bộ có thể thay đổi; UI không đưa giả thuyết đó vào transcript. Chỉ segment đã chốt mới render.
+- Dùng một bộ state theo session ở cấp workspace/page để chuyển tab không đóng capture hoặc subscription.
+- Reducer áp dụng event theo segment ID + revision; bỏ event cũ, sai phiên hoặc sai pipeline revision. Polling snapshot không được ghi đè partial mới bằng dữ liệu cũ.
+- Chỉ render lại đoạn thay đổi. Auto-scroll khi người dùng đang ở cuối; người dùng đọc lại thì không kéo họ xuống.
+- Hiển thị partial tối đa theo nhịp render khoảng 50–100 ms, không trì hoãn để tạo hiệu ứng từng từ.
+- Một WebSocket session có thể vừa gửi audio vừa nhận transcript; không mở thêm kết nối nhận trùng khiến event áp dụng hai lần.
 
-```text
-PCM frame + meeting timestamp
-       ├── streaming audio preprocessing (AEC/denoise/VAD/resample)
-       ├── streaming ASR → hypothesis → committed words/segment + watermark
-       └── streaming diarization → speaker turns + stable-speaker watermark
-                         ↓
-     align word/segment timestamps with stable speaker turn
-                         ↓
-     commit transcript.segment.final(segment, speakerId)
-                         ↓
-     persist once → UI transcript → downstream summary/RAG
-```
+### Mất mạng, tải chậm và khôi phục
 
-Commit rule cho từng segment:
+- Bounded buffer ban đầu 5 giây cho audio chưa gửi; theo dõi `bufferedAmount`, tuổi frame và queue depth. Có thể gộp/bỏ partial lỗi thời trong hàng chờ, không bỏ final.
+- Khi vượt ngưỡng, báo streaming gián đoạn và đánh dấu khoảng audio cần phục hồi; tiếp tục giữ file gốc. Không tích lũy hàng đợi vô hạn để rồi gọi đó là realtime.
+- Browser reconnect gửi session ID, cursor và frame watermark. Server đối chiếu snapshot để biết frame nào cần gửi lại; frame được nhận nhưng chưa xử lý không được xem là đã chép xong.
+- Provider resume chỉ dùng nếu thực sự hỗ trợ. Khi phải mở stream mới, replay ngữ cảnh ngắn và map offset; chống nhân đôi bằng phạm vi sample, session epoch và segment identity.
+- Mỗi session có một owner và fencing token để socket cũ không tiếp tục commit sau reconnect. Khởi đầu một API worker cho pilot; trước rollout nhiều worker cần shared session routing/pubsub và transcript store bền vững.
+- API restart phục hồi final từ DB, còn khoảng chưa xử lý cần replay hoặc batch repair. History RAM 100 event hiện tại không đủ làm nguồn phục hồi.
+- Refresh trang không thể giữ nguyên microphone đang thu của trang cũ. UI phục hồi transcript đã lưu, báo đoạn bị gián đoạn và yêu cầu bắt đầu lượt thu mới trong cùng cuộc họp.
+- Nhánh audio gốc hiện chỉ giữ trong RAM browser. Bổ sung checkpoint cục bộ/IndexedDB theo sequence; kiểm tra khả năng khôi phục container WebM thực tế. Không hứa cứu audio chưa checkpoint hoặc khi người dùng xóa dữ liệu trình duyệt; không nối file WebM độc lập bằng phép nối byte.
 
-1. ASR đã đánh dấu các từ thuộc segment là committed, không còn sửa partial.
-2. Diarization đã chốt speaker turn phủ segment đó hoặc hết giới hạn chờ đã định. Nếu vẫn mơ hồ, commit `SPEAKER_UNKNOWN`/“Chưa rõ người nói”.
-3. API ghi segment idempotently theo `(meetingId, sessionId, segmentId)`, timeline và speaker; phát event final sau khi persist thành công.
-4. UI chỉ append segment final. Không dựng lại toàn bộ block text ở mỗi chunk và không thay đoạn final bằng kết quả batch.
-5. Khi stop, client/server flush mọi frame; hai model trả end-of-stream; server finalizes segment còn lại rồi phát `transcript.finalized`. Tóm tắt và RAG bắt đầu trên đúng revision này.
+### Stop và downstream
 
-ASR streaming và diarization streaming cần là model/provider có state qua frame. Gọi API nhận dạng trên từng file 2,5 giây không đủ để bảo đảm speaker ID nhất quán giữa các đoạn. Nếu chỉ có mixed track mic + system audio, diarization phải suy luận speaker từ giọng; nếu có participant track riêng, dùng channel identity sẽ ổn định hơn. Nhãn Speaker 1/2 là phân cụm giọng trong meeting, không tự suy ra tên người thật.
+1. Dừng lấy audio mới, flush frame cuối và ghi nhận `lastSequence`/`lastSample`.
+2. Gửi `session.stop`; provider drain phần cuối trong timeout có giới hạn, khởi điểm 5 giây để đo.
+3. Lưu final, watermark, trạng thái session và khoảng thiếu. Chỉ phát `transcript.finalized` sau durable commit; hết timeout thì trả trạng thái incomplete, không giả thành công.
+4. File gốc có thể hoàn tất lưu/upload song song sau khi đóng capture; không cần chờ provider drain mới bắt đầu upload.
+5. Worker chỉ tái sử dụng transcript khi session finalized đúng revision và không còn khoảng thiếu chưa xử lý. Có text preview không đủ chứng minh phiên hoàn chỉnh.
+6. Nếu thiếu, ưu tiên ASR sửa khoảng lỗi với ngữ cảnh, loại trùng ở biên và ghi provenance. Nếu phải chạy lại cả file, tạo revision phục hồi rõ ràng, không âm thầm ghi đè final và sửa tay.
+7. Diarization trên audio đầy đủ cập nhật speaker theo source ID. Summary/RAG chạy từ snapshot transcript đã chốt phù hợp với workflow hiện tại; partial không làm bằng chứng trích dẫn.
 
-**Có làm được không?** Có. Đây là kiến trúc triển khai được, nhưng app hiện tại chưa hoàn tất: ASR vẫn nhận từng container, speaker diarization chạy batch sau khi dừng, và một số tab chưa có state spinner đủ chi tiết. Cần chọn/benchmark streaming provider/model trước khi đặt tên tính năng là transcript final realtime.
+Dừng thu, chốt transcript, upload audio và hoàn tất summary là các mốc khác nhau. Không cam kết toàn bộ cuộc họp xử lý xong trong 1 giây.
 
-## 13. Kế hoạch triển khai chi tiết theo thứ tự phụ thuộc
+## 6. Chỉ số nghiệm thu
 
-### Bước A — Chuẩn hóa trạng thái từng stage (UI/API)
+Các ngưỡng dưới đây là mục tiêu đề xuất để kiểm thử, chưa phải số liệu ứng dụng đã đạt.
 
-- Rà soát `pipelineStages` và event hub: xác định stage nào đang có trạng thái queued/running/completed/failed, chỗ nào chỉ có status meeting tổng.
-- Bổ sung event trạng thái stage có `stage`, `status`, timestamp, optional progress/error; GET snapshot trả cùng state để refresh khôi phục được.
-- Dùng component status chung để vẽ spinner/check/warning trên tab và trong từng audio processing card.
-- Sửa status ghi âm thành hai indicator riêng: capture và live recognition; spinner ASR chỉ quay khi server báo ASR session đang hoạt động.
-- Thêm trạng thái accessible/reduced-motion; kiểm tra screen reader không bị đọc lại toàn transcript mỗi lần đổi.
+| Chỉ số                                                                        | Mục tiêu                                                                                                      |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Độ trễ chữ tạm từ cuối từ được nói đến lần đầu render đúng nội dung tương ứng | P50 ≤ 800 ms; P95 ≤ 1.000 ms trên điều kiện pilot được công bố                                                |
+| Render sau khi browser nhận event                                             | P95 ≤ 100 ms                                                                                                  |
+| Chốt text sau ranh giới kết thúc cụm được gán nhãn trong audio tham chiếu     | P95 ≤ 2 giây, không chờ speaker                                                                               |
+| Chốt phiên sau stop, khi mạng/provider bình thường                            | P95 ≤ 3 giây cho transcript; timeout 5 giây chuyển incomplete                                                 |
+| Chất lượng text final                                                         | CER không tăng quá 3 điểm phần trăm so với batch cùng audio; báo thêm WER với cùng quy tắc tách từ tiếng Việt |
+| Tính đầy đủ                                                                   | Không thiếu/trùng do transport, replay hoặc stop trên các ca nghiệm thu; lỗi ASR được đo riêng                |
+| Độ ổn định final                                                              | Không tự sửa text đã final bởi partial/reconnect/diarization                                                  |
+| Phiên dài                                                                     | Pilot 60 phút không có queue, history hoặc memory tăng vô hạn; thử rotation khi chạm giới hạn provider        |
 
-**Done:** mọi tab/card phản ánh đúng stage đang chạy, không cần đổi kiến trúc AI; test state transitions và refresh/resume.
+Ngân sách thiết kế cho 1 giây: gom frame 100 ms, DSP 50 ms, vận chuyển hai chiều 150 ms, ASR 550 ms, render 50 ms, dự phòng 100 ms. Đây là cách phân bổ mục tiêu, không phải cộng các percentile đã đo hay lời hứa về mạng ngoài kiểm soát.
 
-### Bước B — Chốt provider/model và dữ liệu đánh giá
+### Cách đo để tránh số liệu gây hiểu nhầm
 
-- Tạo bộ ghi âm có consent, nhãn transcript theo từ/câu, speaker turns, overlap, source type và thiết bị; tách train/dev/test theo meeting/người.
-- Đánh giá ASR streaming tiếng Việt và diarization online trên đúng audio dự án. Ghi WER/CER, DER, speaker confusion, overlap, P50/P95 final latency, RTF và tài nguyên.
-- Chọn provider đáp ứng cả streaming semantics, tiếng Việt, timestamp và retention; xác nhận chi phí, vùng xử lý, credential, quotas, giới hạn session.
-- Không chọn provider chỉ vì có `partial=true`; cần phân biệt hypothesis với committed/final result.
+- Phát audio mẫu theo nhịp thời gian thực, có mốc từ/cụm tham chiếu và thời gian bắt đầu capture tương ứng; dùng clock monotonic phía browser cho mốc render.
+- Đo text partial xuất hiện thật trong DOM; không đo từ lúc bấm nút tới event đầu tiên để thay cho độ trễ từng từ.
+- Tách time-to-first-text, cold connection/model setup, partial latency trong phiên, final latency và stop latency.
+- Tính cả trường hợp không có partial cho một từ; báo tỷ lệ coverage/failure để không làm đẹp P95 bằng cách bỏ từ bị mất. Báo thêm thời gian đến lần hiển thị đúng ổn định và tỷ lệ sửa partial.
+- Ghi điều kiện mạng, vị trí server, browser, model, phiên bản adapter, thời lượng và số session đồng thời. Số liệu mock không chứng minh tốc độ provider thật.
+- Trường hợp không đạt P95 1 giây: chỉ ra capture/mạng/provider/UI nào vượt ngân sách; thử điều chỉnh hoặc provider dự phòng trước khi công bố đã đạt.
+- Đo chi phí/giờ audio thực tế gồm reconnect/replay và phục hồi; không suy chi phí realtime từ giá batch.
 
-**Done:** có kết quả benchmark, nhà cung cấp/model được chọn và fallback được phê duyệt kỹ thuật.
+## 7. Thứ tự triển khai và điều kiện hoàn thành
 
-### Bước C — Capture và streaming audio-processing path
+| Bước                             | Nội dung                                                                                                                                                                     | Hoàn thành khi                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| P0 — Thử API và đo baseline      | Thử Gemini Live bằng audio Việt phát realtime; kiểm tra partial/final, quyền dùng, giới hạn phiên, timestamp, giá và quota; Speechmatics là ứng viên tiếp theo nếu không đạt | Có log mẫu, bảng latency/CER/chi phí, model và quyết định provider có căn cứ                           |
+| P1 — Contract và session backend | Schema v2, cấu hình realtime, adapter streaming, state machine, task send/receive riêng, frame/segment watermark, DB snapshot và final idempotent                            | Test protocol xác nhận revision, thứ tự, partial replacement và stop barrier; chưa ảnh hưởng client cũ |
+| P2 — Capture và UI đầu cuối      | AudioWorklet/resampler, frame 100 ms, WebSocket state, reducer partial/final, UI trực tiếp và checkpoint audio gốc                                                           | Nói thật thấy chữ trước stop; không đợi polling; mic/tab audio và chuyển tab đều hoạt động             |
+| P3 — Hoàn thiện worker           | Reuse chỉ khi coverage/finality hợp lệ; repair thiếu; speaker update theo ID; summary/RAG dùng final                                                                         | Không gọi lại full ASR trên phiên thành công; đoạn lỗi được phát hiện và phục hồi; citation không lệch |
+| P4 — Khôi phục và phiên dài      | Reconnect/rotation, duplicate owner, restart, bounded queues, cleanup, audio checkpoint và giới hạn đồng thời                                                                | Các thử nghiệm lỗi có trạng thái rõ, không nhân đôi/mất do hệ thống; 60 phút ổn định                   |
+| P5 — Benchmark và rollout        | E2E provider thật, so sánh batch, feature flag, dashboard latency/cost, cấu hình rollback                                                                                    | Đạt ngưỡng trên bộ audio và điều kiện pilot; công bố giới hạn còn lại                                  |
 
-- Giữ `MediaRecorder`/asset audio gốc cho playback và fallback; thêm AudioWorklet/PCM path chỉ phục vụ inference.
-- Chuẩn hóa sample rate/channel/PCM, timestamps, sequence; dùng streaming-compatible AEC/denoise/VAD. Không gọi FFmpeg batch cho mỗi frame.
-- Nếu có thể, giữ mic và system/participant channels riêng cho echo handling và speaker attribution; nếu phải mix, ghi rõ quality limitation.
-- Thêm bounded queue, backpressure, reconnect/resume cursor, stop flush và giới hạn session/buffer.
+Phụ thuộc: P0 → P1 → P2 → P3 → P4 → P5. Mỗi bước là một thay đổi có thể review; P0 quyết định provider trước khi đầu tư adapter hoàn chỉnh. Bản dùng thử thấy chữ sớm nằm ở P2; P3–P5 cần để gọi là hoàn thiện.
 
-**Done:** stream được audio frame liên tục, không mất/nhân đôi frame, original audio phát lại được, processing latency được đo.
+### Phạm vi file dự kiến
 
-### Bước D — Streaming ASR final segments
+- Capture/transport: `apps/web/src/lib/recording-preview.ts`, `websocket-client.ts`, worklet mới trong `apps/web/public/`, `live-recording-panel.tsx`.
+- State/UI: `meeting-page-client.tsx`, `meeting-workspace.tsx`, `transcript-view.tsx`, `apps/web/src/features/meetings/`, `apps/web/src/lib/api-client.ts`.
+- Contracts/config: `packages/contracts/`, `packages/ai-runtime/`, `services/api/src/core/config.py`, `.env.example`; giữ giá trị cấu hình minh họa không chứa secret.
+- Backend: `services/api/src/modules/realtime/`, route meetings, meeting service/ports, hai repository in-memory/Postgres, event hub và migration session/transcript mới.
+- Worker: `services/worker/src/pipelines/runner.py`, store và pipeline tasks liên quan.
+- Tài liệu: audio-processing-flow, API contract, environment reference, E2E/report mới. Cập nhật những mô tả cũ về ẩn partial và reuse preview.
 
-- Xây adapter có session lifetime, start/frame/stop, cancel/reconnect và provider error mapping; credentials chỉ ở server.
-- Tách `hypothesis` nội bộ khỏi `committed segment`; không gửi hypothesis vào transcript UI/store chính thức.
-- Chuẩn hóa word timestamps, segment id, confidence nếu có và event final theo meeting/session revision.
-- Test tiếng Việt nối từ qua frame boundary, dấu câu, người nói ngắt lời, im lặng, mất mạng, provider timeout và stop ngay giữa câu.
+## 8. Kiểm thử, rollout và phạm vi sau này
 
-**Done:** utterance final được phát incremental, mốc thời gian ổn định; chưa có speaker cũng phải chờ bước E hoặc commit nhãn unknown.
+### Kiểm thử cần có
 
-### Bước E — Streaming diarization và đồng bộ finality
+- Audio: mic đơn, mic + tab, nguồn 44,1/48 kHz, im lặng, câu ngắn, nói liên tục, tiếng Việt xen thuật ngữ Anh, đổi người nói, chồng lời và tiếng ồn.
+- Protocol: frame trùng/mất/sai thứ tự, delta vs snapshot, stale revision, partial sau final, final lặp, reconnect trước/sau ack, stop khi còn frame, delete meeting khi đang stream.
+- Độ bền: provider timeout/quota/ngắt session, buffer đầy, subscriber chậm, API restart, socket owner cũ, browser refresh và phục hồi audio đã checkpoint.
+- UI E2E: chữ xuất hiện trong DOM trước stop, partial chuyển final không trùng, không bị polling ghi đè, đổi tab vẫn thu, không auto-scroll cưỡng bức, lỗi không làm mất final đã lưu.
+- Worker: stream đầy đủ không gọi full ASR; stream thiếu không reuse mù; sửa speaker không đổi text/ID; summary chỉ dùng snapshot final.
+- Regression: luồng upload vẫn hoạt động với cấu hình batch; local không gọi API do bật nhầm realtime; cả repository in-memory và Postgres áp dụng cùng semantics.
+- Chạy typecheck/lint/contracts, focused API/worker tests và E2E hiện có phù hợp từng thay đổi. Chỉ benchmark API thật mới được dùng nghiệm thu độ trễ.
 
-- Chạy online diarization stateful trên cùng stream; ổn định speaker IDs theo thứ tự xuất hiện đầu tiên.
-- Duy trì speaker-turn watermark, align turn với ASR word timestamps và chỉ commit khi cả ASR lẫn diarization đều final.
-- Timeout có giới hạn: nếu turn vẫn mơ hồ, commit unknown để không chặn cuộc họp vô hạn; hỗ trợ sửa label sau cuộc họp.
-- Benchmark speaker confusion/overlap; không bật tên người thật nếu chưa có participant mapping hoặc xác nhận người dùng.
+### Rollout
 
-**Done:** các câu final hiển thị đúng speaker trên thử nghiệm đa người; không nhận nhầm speaker qua chunk boundaries; unknown xử lý an toàn.
+- Bật theo feature flag, trước tiên một session thật trên một API worker với môi trường mạng được ghi nhận; thử concurrency có giới hạn sau đó.
+- Ghi metrics latency, frame age, coverage, reconnect, partial revisions, stop timeout, memory và chi phí. Không cần ghi raw audio/text vào log vận hành.
+- Rollback về ghi âm và xử lý sau dừng hoặc đường chunk cũ với thông báo đúng khả năng; bảo toàn final, file gốc và revision đã lưu.
+- Chỉ bỏ đường preview cũ sau khi protocol v2 qua nghiệm thu và có đường khôi phục đã thử.
 
-### Bước F — Transcript store và downstream
+### Chưa nằm trên đường bắt buộc đạt 1 giây
 
-- Ghi final segment một lần, idempotent; schema giữ `segmentId`, start/end, text, speaker ID, final status, session/revision.
-- Thêm recovery/replay để reconnect lấy các event sau sequence đã nhận; chống duplicate khi event gửi lại.
-- `transcript.finalized` là barrier; summary/action/decision và RAG chỉ dùng revision final.
-- Tắt batch overwrite trên recording-stream path; upload-only path giữ batch như hiện tại. Fallback batch chỉ chạy sau stream failure hoặc thao tác reprocess rõ ràng.
+Diarization streaming, định danh người thật, transcription hoàn toàn local đạt cùng SLA và tóm tắt liên tục là các giai đoạn sau. Với bản đầu, người dùng thấy chữ ngay; phân người nói và biên bản hoàn thiện sau. Không đưa những bước này vào điều kiện phải đợi trước khi hiện chữ.
 
-**Done:** transcript final qua refresh/reconnect vẫn giống nhau; downstream citations trỏ đúng source/time; không mất sửa tay.
+## 9. Nguồn và lưu ý kỹ thuật
 
-### Bước G — E2E rollout và nghiệm thu
+- [Google Live Transcription](https://ai.google.dev/gemini-api/docs/live-api/live-transcribe): tham chiếu adapter API; xác minh lại SDK/model và giới hạn khi làm P0.
+- [Speechmatics realtime](https://docs.speechmatics.com/speech-to-text/realtime/quickstart) và [languages](https://docs.speechmatics.com/speech-to-text/languages): ứng viên benchmark dự phòng.
+- [MDN AudioWorklet](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorklet): xử lý audio trên luồng Web Audio riêng; yêu cầu secure context. Pilot dùng HTTPS hoặc localhost và kiểm tra browser mục tiêu.
 
-- E2E: spinner từng stage, capture tiếp tục khi đổi tab, final text/speaker xuất hiện trước stop, stop flush, refresh/reconnect, fallback khi stream hỏng.
-- Audio cases: một người, nhiều người, speaker change, overlap, mic xa/ồn, Việt xen Anh, hai kênh riêng và mixed track.
-- Feature flag theo environment/nhóm; log latency, queue depth, reconnect, unknown-speaker rate và provider cost, không log raw audio/transcript nhạy cảm không cần thiết.
-- Rollback chỉ tắt streaming session; original audio và batch upload vẫn hoạt động.
-
-**Done:** đạt ngưỡng latency/quality đã thống nhất, không batch overwrite, spinner đúng và fallback đã được thử trước rollout rộng.
+Quyết định đã chốt: ưu tiên API, cho hiện partial và nhắm độ trễ khoảng 1 giây. Quyết định cần bằng chứng ở P0: model/provider thực tế, SLA đo được, giới hạn session/concurrency và ngân sách vận hành theo giờ audio. Không cần quyết định local/cloud thêm lần nữa để bắt đầu P0.

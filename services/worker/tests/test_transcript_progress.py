@@ -116,15 +116,19 @@ def test_realtime_pipeline_reuses_preview_instead_of_running_full_asr():
         replace_utterances=lambda mid, rows: saved.extend(rows),
     )
     runner.state.complete("meeting", 3, "ASR_PREVIEW", {
+        "protocolVersion": 2,
+        "isFinal": True,
+        "coverageComplete": True,
         "source": "recording",
         "text": "Xin chào realtime",
         "endSeconds": 8.0,
         "segments": [{
-            "sourceId": "recording-1-1",
+            "sourceId": "s1",
             "startTime": 0.4,
             "endTime": 1.8,
             "text": "Xin chào realtime",
             "speakerLabel": "SPEAKER_UNKNOWN",
+            "isFinal": True,
         }],
     })
     runner.asr = SimpleNamespace(transcribe=lambda *args, **kwargs: pytest.fail("full ASR must not run"))
@@ -134,3 +138,39 @@ def test_realtime_pipeline_reuses_preview_instead_of_running_full_asr():
     assert result["source"] == "realtime_preview"
     assert result["count"] == 1
     assert saved[0]["text"] == "Xin chào realtime"
+    from pipelines.speaker_diarization.models import SpeakerTurn
+    runner.diarizer = SimpleNamespace(diarize=lambda *args: [SpeakerTurn(speaker_label="SPEAKER_01", start_time=0, end_time=8)])
+    runner._auto_merge_speakers = lambda *args: {}
+    aligned = runner._diarize("meeting", {"objectKey": "normalized.wav"}, result, 3)
+    assert aligned["segments"][0]["sourceId"] == "s1"
+    assert aligned["segments"][0]["text"] == "Xin chào realtime"
+    assert aligned["segments"][0]["speakerLabel"] == "SPEAKER_01"
+
+
+@pytest.mark.parametrize("snapshot", [
+    {"source": "recording", "text": "legacy preview"},
+    {"source": "recording", "protocolVersion": 2, "isFinal": False, "coverageComplete": False},
+    {"source": "recording", "protocolVersion": 2, "isFinal": True, "coverageComplete": False},
+    {"source": "recording", "protocolVersion": 2, "isFinal": True, "coverageComplete": True,
+     "segments": [{"text": "pending", "isFinal": False}]},
+])
+def test_incomplete_or_legacy_preview_cannot_skip_batch_asr(snapshot):
+    runner = PipelineRunner.__new__(PipelineRunner)
+    runner.state = MemoryPipelineStateStore()
+    calls = []
+    saved = []
+    runner.meetings = SimpleNamespace(
+        meeting=lambda mid: {"operationalMode": "REALTIME_STREAMING"},
+        replace_utterances=lambda mid, rows: saved.extend(rows),
+    )
+    runner.state.complete("meeting", 1, "ASR_PREVIEW", snapshot)
+    runner.events = SimpleNamespace(publish=lambda *args: None)
+
+    def transcribe(*args):
+        calls.append(args)
+        return [TranscriptSegment("s1", 0, 1, "Complete recording")]
+
+    runner.asr = SimpleNamespace(transcribe=transcribe)
+    result = runner._transcribe("meeting", {"objectKey": "normalized.wav"})
+    assert len(calls) == 1
+    assert result["segments"][0]["text"] == "Complete recording"

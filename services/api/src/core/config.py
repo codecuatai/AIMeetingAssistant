@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     asr_compute_type: str = "int8"
     asr_beam_size: int = 5
     asr_language: str = "vi"
+    realtime_asr_enabled: bool = True
+    realtime_asr_model: str = "gemini-3.5-transcribe-live"
+    realtime_asr_language: str = "vi-VN"
+    realtime_asr_connect_timeout_seconds: float = Field(default=15, gt=0, le=60)
+    realtime_asr_stop_timeout_seconds: float = Field(default=5, gt=0, le=30)
+    realtime_asr_reconnect_seconds: float = Field(default=10, gt=0, le=60)
+    realtime_asr_max_sessions: int = Field(default=4, ge=1, le=100)
+    realtime_asr_rotation_seconds: float = Field(default=480, gt=0, le=540)
     embedding_dimension: int = 1536
     default_organization_slug: str = "local"
     default_organization_name: str = "Local organization"

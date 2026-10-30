@@ -152,9 +152,11 @@ class MeetingApplicationService:
         snapshot = await self._call(self.repository.transcript_preview, meeting_id, record.pipeline_revision)
         return {**snapshot, "revision": record.pipeline_revision, "status": record.status.value}
 
-    async def save_recording_preview(self, meeting_id: str, preview: dict) -> None:
+    async def save_recording_preview(self, meeting_id: str, preview: dict, *, expected_revision: int | None = None) -> bool:
         record = await self.get(meeting_id)
-        await self._call(self.repository.save_recording_preview, meeting_id, record.pipeline_revision, preview)
+        if expected_revision is not None and record.pipeline_revision != expected_revision:
+            return False
+        return bool(await self._call(self.repository.save_recording_preview, meeting_id, record.pipeline_revision, preview))
 
     async def update_asset_sha256(self, meeting_id: str, asset_id: str, sha256: str) -> dict[str, object] | None:
         """Lưu tài sản sha256 trong kho dữ liệu của thành phần."""

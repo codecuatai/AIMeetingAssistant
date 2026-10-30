@@ -157,7 +157,11 @@ async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
     """Đưa cuộc họp vào hàng đợi xử lý batch và trả trạng thái dispatch."""
     record = await _record(meeting_id)
     previous_status, previous_revision = record.status, record.pipeline_revision
-    if record.status in {MeetingStatus.TRANSCRIPT_READY, MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED, MeetingStatus.FAILED}:
+    preview = await meeting_service.transcript_preview(meeting_id)
+    recovering_stream = (record.status == MeetingStatus.RECORDING
+                         and preview.get("protocolVersion") == 2
+                         and not (preview.get("isFinal") and preview.get("coverageComplete")))
+    if recovering_stream or record.status in {MeetingStatus.TRANSCRIPT_READY, MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED, MeetingStatus.FAILED}:
         # Lệnh xử lý TOÀN BỘ dùng revision mới; retry tóm tắt có endpoint riêng.
         record.pipeline_revision += 1
         record.status = MeetingStatus.UPLOADING
@@ -624,6 +628,9 @@ async def meeting_stream(websocket: WebSocket, meeting_id: str) -> None:
     latest_duration_seconds = 0.0
     pending_segment = None
     preview = await meeting_service.transcript_preview(meeting_id)
+    if preview.get("protocolVersion") == 2:
+        await websocket.close(code=4409)
+        return
     preview_text = str(preview.get("text", "")) if preview.get("source") == "recording" else ""
     preview_end = float(preview.get("endSeconds", 0)) if preview.get("source") == "recording" else 0.0
     preview_segments = list(preview.get("segments", [])) if preview.get("source") == "recording" else []

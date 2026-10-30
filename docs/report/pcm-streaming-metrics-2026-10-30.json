@@ -1,0 +1,107 @@
+{
+  "date": "2026-10-30",
+  "provider": "Gemini Live Transcription",
+  "model": "gemini-3.5-transcribe-live",
+  "input": "20-second Vietnamese meeting excerpt via timed Web Audio; real capture/resampling and provider",
+  "audioSha256": "5d36928efd4c00c78c9ee512739967395ff0963128df31af0879e069ed26c880",
+  "runs": {
+    "live": {
+      "status": "passed",
+      "firstTextMsFromAudioStart": 1009.5,
+      "partialUpdates": 34,
+      "finalSegments": 2,
+      "reconnected": false,
+      "coverageComplete": true,
+      "frames": 209,
+      "eventToDomP95Ms": 5.900000000372529,
+      "visibleBeforeStop": true,
+      "errors": []
+    },
+    "reconnect": {
+      "status": "passed",
+      "firstTextMsFromAudioStart": 1088.4000000003725,
+      "partialUpdates": 35,
+      "finalSegments": 2,
+      "reconnected": true,
+      "coverageComplete": true,
+      "frames": 209,
+      "eventToDomP95Ms": 5.3999999994412065,
+      "visibleBeforeStop": true,
+      "errors": []
+    },
+    "rotation": {
+      "status": "passed",
+      "firstTextMsFromAudioStart": 1092.8999999985099,
+      "partialUpdates": 33,
+      "finalSegments": 3,
+      "reconnected": false,
+      "rotations": 2,
+      "coverageComplete": true,
+      "frames": 210,
+      "eventToDomP95Ms": 7.200000001117587,
+      "visibleBeforeStop": true,
+      "errors": []
+    },
+    "recovery": {
+      "status": "passed",
+      "visibleBeforeStop": true,
+      "recoveryAfterRefresh": true,
+      "recoveredBytes": 72644,
+      "errors": []
+    },
+    "final-build": {
+      "status": "passed",
+      "firstTextMsFromAudioStart": 816.5,
+      "firstPartialEventMsFromAudioStart": 813.1999999992549,
+      "partialUpdates": 37,
+      "finalSegments": 1,
+      "reconnected": false,
+      "rotations": 0,
+      "coverageComplete": true,
+      "frames": 210,
+      "eventToDomP95Ms": 5.900000000372529,
+      "visibleBeforeStop": true,
+      "errors": []
+    }
+  },
+  "machineTimingDiagnostic": {
+    "kind": "diagnostic_only_machine_reference",
+    "reference": "local Faster-Whisper large-v3-turbo; machine reference, not human ground truth",
+    "referenceTokens": 56,
+    "finalTokens": 59,
+    "alignedTokens": 53,
+    "alignmentCoverage": 0.946,
+    "firstAppearance": {
+      "p50Ms": 671.8,
+      "p95Ms": 1307.7,
+      "negativeCount": 0,
+      "count": 53
+    },
+    "stableAppearance": {
+      "p50Ms": 671.8,
+      "p95Ms": 1307.7,
+      "negativeCount": 0,
+      "count": 53
+    },
+    "limitations": "Machine timestamp bias and repeated-token alignment affect these values. Unmatched words are reported in coverage, not silently treated as fast. Human timing/quality annotation is required for SLA acceptance."
+  },
+  "recoveredAudioDecode": {
+    "decoded": true,
+    "frames": 75,
+    "audioSeconds": 4.5,
+    "bytes": 72644
+  },
+  "postgresWorkerReuse": {
+    "status": "passed",
+    "count": 1,
+    "asrInvoked": false,
+    "provider": "gemini_live",
+    "apiTranscriptMatches": true
+  },
+  "limits": [
+    "Not a human-labelled word-latency SLA evaluation",
+    "Real-hour soak not run; deterministic simulated hour and accelerated provider rotations passed",
+    "Batch API reference attempt hit quota; local model used only as a diagnostic timing reference",
+    "Browser E2E intercepts pipeline dispatch; independent worker reuse verification and worker tests cover downstream behavior"
+  ]
+}

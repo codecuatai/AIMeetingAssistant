@@ -17,6 +17,7 @@ export interface ApiAiCapabilities {
   aiMode: "local" | "api_key" | "auto";
   speakerAutoMerge?: boolean;
   diarization: { canRetry: boolean; supportsSpeakerBounds: boolean };
+  realtime?: { available: boolean; protocolVersion: number; supportsPartials: boolean; frameMs: number };
 }
 
 export interface ApiTranscriptPreview {
@@ -28,12 +29,20 @@ export interface ApiTranscriptPreview {
     text: string;
     speakerLabel: string;
     isFinal?: boolean;
+    segmentRevision?: number;
+    timestampSource?: "provider" | "capture_approximate";
   }>;
   isFinal?: boolean;
   processingStatus?: "IDLE" | "RUNNING" | "FINALIZING" | "FAILED";
   revision: number;
   status: string;
   source?: "batch" | "recording";
+  protocolVersion?: number;
+  sessionId?: string;
+  cursor?: number;
+  coverageComplete?: boolean;
+  sequence?: number;
+  sampleCount?: number;
   endSeconds?: number;
 }
 

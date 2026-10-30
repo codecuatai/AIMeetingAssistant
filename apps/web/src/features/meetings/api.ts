@@ -86,5 +86,8 @@ export async function loadMeeting(meetingId: string): Promise<MeetingFixture> {
   )
     ? await api.getSummary(meetingId).catch(() => undefined)
     : undefined;
-  return { ...toMeetingFixture(meeting, transcriptResponse.utterances, summary, assets, pipelineStages), aiCapabilities, transcriptPreview };
+  const fixture = toMeetingFixture(meeting, transcriptResponse.utterances, summary, assets, pipelineStages);
+  const timing = new Map(transcriptPreview?.protocolVersion === 2 && transcriptPreview.coverageComplete
+    ? transcriptPreview.segments?.map((row) => [row.sourceId, row.timestampSource]) : []);
+  return { ...fixture, transcript: fixture.transcript.map((row) => ({ ...row, timestampSource: timing.get(row.sourceId) })), aiCapabilities, transcriptPreview };
 }

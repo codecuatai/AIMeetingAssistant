@@ -12,6 +12,7 @@ export interface TranscriptUtterance {
   isRetracted: boolean;
   isLive?: boolean;
   isFinal?: boolean;
+  timestampSource?: "provider" | "capture_approximate";
 }
 
 /** Định nghĩa dữ liệu meeting fixture truyền giữa các thành phần. */

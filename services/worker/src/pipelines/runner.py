@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -32,6 +33,7 @@ from providers.asr.factory import build_asr_provider
 from providers.diarization.factory import build_diarization_provider
 from providers.embeddings.factory import build_embedding_provider
 from providers.translation.factory import build_translation_provider
+from providers.asr.gemini_transcript import IncompleteTranscriptionError
 
 
 class PipelineRunner:
@@ -287,7 +289,7 @@ class PipelineRunner:
             if self.settings.stage_delay_seconds:
                 time.sleep(self.settings.stage_delay_seconds)
             output = operation()
-            metadata = self._ai_metadata(stage)
+            metadata = output.get("_ai") or self._ai_metadata(stage)
             if metadata:
                 output["_ai"] = metadata
             self.state.complete(meeting_id, revision, stage, output)
@@ -448,14 +450,16 @@ class PipelineRunner:
             and realtime_preview is not None
             and realtime_preview.status == "COMPLETED"
             and realtime_preview.output.get("source") == "recording"
+            and realtime_preview.output.get("protocolVersion") == 2
+            and realtime_preview.output.get("isFinal") is True
+            and realtime_preview.output.get("coverageComplete") is True
+            and all(segment.get("isFinal") is True for segment in realtime_preview.output.get("segments", []))
         ):
-            # Realtime meetings already paid the ASR cost window by window. Reuse
-            # that durable checkpoint after stop instead of transcribing the full
-            # recording a second time. Diarization still runs on the full audio
-            # below, so speaker labels can be finalized without losing realtime text.
+            # Reuse only a durably finalized v2 stream. An old chunk preview or
+            # a failed/pending tail is not proof that the full recording was heard.
             preview_segments = list(realtime_preview.output.get("segments", []))
             preview_text = str(realtime_preview.output.get("text", "")).strip()
-            if preview_segments or preview_text:
+            if preview_segments or preview_text or realtime_preview.output.get("sampleCount", 0) > 0:
                 rows = [
                     {
                         "sourceId": str(segment.get("sourceId") or f"realtime-{index}"),
@@ -484,7 +488,11 @@ class PipelineRunner:
                         "words": [],
                     }]
                 self.meetings.replace_utterances(meeting_id, rows)
-                return {"segments": rows, "count": len(rows), "source": "realtime_preview"}
+                return {"segments": rows, "count": len(rows), "source": "realtime_preview", "_ai": {
+                    "provider": str(realtime_preview.output.get("asrProvider", "gemini_live")),
+                    "model": str(realtime_preview.output.get("asrModel", "gemini-3.5-transcribe-live")),
+                    "mode": "streaming_api",
+                }}
 
         self.state.invalidate(meeting_id, revision, "ASR_PREVIEW")
         self.state.start(meeting_id, revision, "ASR_PREVIEW")
@@ -503,11 +511,28 @@ class PipelineRunner:
             self.events.publish(meeting_id, "transcript.preview", snapshot)
 
         preview("")
-        if hasattr(self.asr, "transcribe_with_progress"):
-            raw = self.asr.transcribe_with_progress(normalized["objectKey"], [], on_progress=preview)
-        else:
-            raw = self.asr.transcribe(normalized["objectKey"], [])
-        segments = apply_filters(raw)
+        try:
+            if hasattr(self.asr, "transcribe_with_progress"):
+                raw = self.asr.transcribe_with_progress(normalized["objectKey"], [], on_progress=preview)
+            else:
+                raw = self.asr.transcribe(normalized["objectKey"], [])
+        except Exception:
+            # A failed chunk must not erase validated chunks or become a final
+            # preview. The stage fails normally and downstream work does not run.
+            partial = getattr(self.asr, "partial_segments", [])
+            if partial:
+                self.meetings.replace_utterances(meeting_id, [
+                    {"sourceId": f"s{i}", "startTime": row["start"], "endTime": row["end"],
+                     "text": row["text"], "speakerLabel": "SPEAKER_UNKNOWN"}
+                    for i, row in enumerate(partial, 1)
+                ])
+            preview(last_text, final=False)
+            raise
+        if any(not math.isfinite(row.start_time) or not math.isfinite(row.end_time)
+               or row.start_time < 0 or row.end_time <= row.start_time for row in raw):
+            raise IncompleteTranscriptionError("ASR có timestamp không hợp lệ; bản ghi chưa đầy đủ")
+        filter_audit = []
+        segments = apply_filters(raw, audit=filter_audit)
         preview(" ".join(row.text for row in segments), final=True)
         rows = [
             {
@@ -525,7 +550,8 @@ class PipelineRunner:
             for segment in segments
         ]
         self.meetings.replace_utterances(meeting_id, rows)
-        return {"segments": rows, "count": len(rows)}
+        return {"segments": rows, "count": len(rows), "filterAudit": filter_audit,
+                "quality": getattr(self.asr, "quality", {})}
 
     def _auto_merge_speakers(self, meeting_id: str, revision: int, key: str, turns: list[SpeakerTurn]) -> dict[str, str]:
         """Đối chiếu acoustic cục bộ khi API tạo nhãn tách lẻ, không cần bấm gộp."""

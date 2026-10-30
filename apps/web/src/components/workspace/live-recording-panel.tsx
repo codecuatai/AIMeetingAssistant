@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Mic, Monitor, Radio, Square } from "lucide-react";
 import { api } from "../../features/meetings/api";
 import { startRecordingPreview } from "../../lib/recording-preview";
+import { startRecordingStream, type RecordingStream } from "../../lib/recording-stream";
+import type { ApiTranscriptPreview } from "../../lib/api-client";
+import { archiveRecordingChunk, clearRecordingArchive, hasActiveRecording, recordingHeartbeat, recoverRecording } from "../../lib/recording-archive";
 
 /** Định nghĩa dữ liệu recording phase truyền giữa các thành phần. */
 type RecordingPhase = "idle" | "requesting" | "recording" | "stopping" | "uploading" | "complete";
@@ -25,18 +28,24 @@ export function LiveRecordingPanel({
   onRefresh,
   onAudioReady,
   onRecordingChange,
+  pipelineRevision,
+  onTranscriptPreview,
 }: {
   meetingId: string;
   meetingStatus: string;
   onRefresh?: () => Promise<void>;
   onAudioReady?: (file: File, durationSeconds: number) => void;
   onRecordingChange?: (active: boolean) => void;
+  pipelineRevision: number;
+  onTranscriptPreview?: (preview: ApiTranscriptPreview) => void;
 }) {
   const [phase, setPhase] = useState<RecordingPhase>("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [error, setError] = useState("");
   const [previewError, setPreviewError] = useState("");
-  const previewRef = useRef<ReturnType<typeof startRecordingPreview> | null>(null);
+  const previewRef = useRef<RecordingStream | null>(null);
+  const [recoveredAudio, setRecoveredAudio] = useState<File>();
+  const archiveWritesRef = useRef<Promise<void>>(Promise.resolve());
   const [captureMode, setCaptureMode] = useState<CaptureMode>("full");
   const recorderRef = useRef<MediaRecorder | null>(null);
   const microphoneStreamRef = useRef<MediaStream | null>(null);
@@ -46,17 +55,31 @@ export function LiveRecordingPanel({
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingStartedAtRef = useRef<number | null>(null);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const ownerRef = useRef("");
+
+  useEffect(() => {
+    if (meetingStatus !== "RECORDING" || phase !== "idle") return;
+    let cancelled = false;
+    const check = () => {
+      if (hasActiveRecording(meetingId)) return;
+      void recoverRecording(meetingId).then((file) => { if (!cancelled) setRecoveredAudio(file); }).catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 2000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [meetingId, meetingStatus, phase]);
 
   useEffect(() => {
     return () => {
       previewRef.current?.cancel();
+      recordingHeartbeat(meetingId, ownerRef.current, false);
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
       microphoneStreamRef.current?.getTracks().forEach((track) => track.stop());
       meetingAudioStreamRef.current?.getTracks().forEach((track) => track.stop());
       mixedStreamRef.current?.getTracks().forEach((track) => track.stop());
       void audioContextRef.current?.close();
     };
-  }, []);
+  }, [meetingId]);
 
   /** Xin quyền thiết bị, tạo MediaRecorder và bắt đầu thu âm. */
   async function startRecording() {
@@ -124,6 +147,10 @@ export function LiveRecordingPanel({
       recorder.ondataavailable = (event) => {
         if (event.data.size === 0) return;
         recordingChunksRef.current.push(event.data);
+        const index = recordingChunksRef.current.length - 1;
+        archiveWritesRef.current = archiveWritesRef.current
+          .then(() => archiveRecordingChunk(meetingId, index, event.data))
+          .catch(() => setPreviewError("Không lưu được bản khôi phục trên trình duyệt; bản thu hiện tại vẫn tiếp tục."));
       };
 
       recorder.onerror = () => setError("Không thể ghi âm từ microphone.");
@@ -154,7 +181,8 @@ export function LiveRecordingPanel({
 
         void (async () => {
           try {
-            await previewDrain;
+            setPhase("uploading");
+            await Promise.all([previewDrain, api.uploadAsset(meetingId, file)]);
             previewRef.current = null;
             microphoneStream?.getTracks().forEach((track) => track.stop());
             meetingAudioStream?.getTracks().forEach((track) => track.stop());
@@ -164,31 +192,51 @@ export function LiveRecordingPanel({
             meetingAudioStreamRef.current = null;
             mixedStreamRef.current = null;
             audioContextRef.current = null;
-            setPhase("uploading");
-            await api.uploadAsset(meetingId, file);
+            await archiveWritesRef.current;
             await api.dispatchPipeline(meetingId);
+            await clearRecordingArchive(meetingId).catch(() => {});
             await onRefresh?.();
             // The recording tab ends when the source audio is saved and the
             // pipeline is queued. Audio preprocessing and ASR belong to the
             // separate processing tab and must not change this tab's state.
             setPhase("complete");
           } catch (reason) {
+            await archiveWritesRef.current;
             setPhase("idle");
             setError(reason instanceof Error ? reason.message : "Không thể lưu bản ghi cuộc họp.");
+          } finally {
+            recordingHeartbeat(meetingId, ownerRef.current, false);
+            microphoneStream?.getTracks().forEach((track) => track.stop());
+            meetingAudioStream?.getTracks().forEach((track) => track.stop());
+            mixedStream?.getTracks().forEach((track) => track.stop());
+            void audioContext?.close();
           }
         })();
       };
 
+      previewRef.current?.cancel();
+      try {
+        const capabilities = await api.getAiCapabilities();
+        if (capabilities.realtime?.available) {
+          previewRef.current = await startRecordingStream(recorderStream, meetingId, pipelineRevision, setPreviewError, (preview) => {
+            onTranscriptPreview?.(preview);
+          });
+        } else {
+          previewRef.current = startRecordingPreview(recorderStream, meetingId, setPreviewError);
+          setPreviewError("Đang dùng nhận dạng theo đoạn; chế độ streaming nhanh chưa khả dụng với cấu hình hiện tại.");
+        }
+      }
+      catch { setPreviewError("Không kết nối được luồng nhận dạng trực tiếp; audio gốc vẫn được lưu."); }
       recorder.start(1500);
+      ownerRef.current = crypto.randomUUID();
+      recordingHeartbeat(meetingId, ownerRef.current, true);
+      recordingStartedAtRef.current = Date.now();
       recorderRef.current = recorder;
       onRecordingChange?.(true);
-      // A second recorder creates complete short containers for ASR; it never splits the saved original.
-      previewRef.current?.cancel();
-      try { previewRef.current = startRecordingPreview(recorderStream, meetingId, setPreviewError); }
-      catch { setPreviewError("Không kết nối được luồng nhận dạng trực tiếp; audio gốc vẫn được lưu."); }
       setRecordingSeconds(0);
       setPhase("recording");
       recordingTimerRef.current = setInterval(() => {
+        recordingHeartbeat(meetingId, ownerRef.current, true);
         if (recordingStartedAtRef.current) {
           setRecordingSeconds(Math.floor((Date.now() - recordingStartedAtRef.current) / 1000));
         }
@@ -209,7 +257,31 @@ export function LiveRecordingPanel({
 
   /** Dừng thu âm, tải bản ghi lên và khởi chạy xử lý. */
   function stopRecording() {
-    if (phase === "recording") recorderRef.current?.stop();
+    if (phase === "recording" && recorderRef.current?.state === "recording") {
+      setPhase("stopping");
+      recorderRef.current.stop();
+    }
+  }
+
+  async function saveRecoveredAudio() {
+    if (!recoveredAudio) return;
+    if (hasActiveRecording(meetingId)) {
+      setError("Bản thu vẫn đang được ghi ở phiên khác. Hãy dừng ghi ở phiên đó trước khi khôi phục.");
+      return;
+    }
+    setPhase("uploading");
+    try {
+      onAudioReady?.(recoveredAudio, 0);
+      await api.uploadAsset(meetingId, recoveredAudio);
+      await api.dispatchPipeline(meetingId);
+      await clearRecordingArchive(meetingId).catch(() => {});
+      setRecoveredAudio(undefined);
+      setPhase("complete");
+      await onRefresh?.();
+    } catch {
+      setPhase("idle");
+      setError("Chưa lưu được bản thu khôi phục. Bạn có thể thử lại.");
+    }
   }
 
   const isRecording = phase === "recording";
@@ -248,7 +320,7 @@ export function LiveRecordingPanel({
               : serverRecording
                 ? "Cuộc họp đang được ghi âm ở một phiên khác. Hãy quay lại phiên đó để dừng ghi âm trước khi bắt đầu lại."
               : isRecording
-              ? "Đang thu và xử lý âm thanh trực tiếp. Bản ghi chỉ hiển thị câu đã chốt cùng người nói."
+              ? "Nội dung xuất hiện dần khi bạn nói. Phần đang nhận dạng có thể được chỉnh lại trước khi chốt."
               : captureMode === "full"
                 ? "Thu cả microphone của bạn và âm thanh từ tab/cửa sổ cuộc họp đã chia sẻ."
                 : "Chỉ thu microphone của bạn."}
@@ -309,13 +381,17 @@ export function LiveRecordingPanel({
 
       {isRecording && (
         <div className="live-recording-progress" aria-live="polite">
-          <Loader2 size={15} className="animate-spin" /> Đang ghi âm · tiền xử lý capture liên tục, ASR nhận dạng theo đoạn
+          <Loader2 size={15} className="animate-spin" /> Đang ghi âm · bản ghi đang cập nhật
         </div>
       )}
 
       {isRecording && (
-        <p className="live-recording-hint">Bạn có thể chuyển sang tab ASR / Bản ghi ngay khi đang thu âm. Phiên ghi vẫn tiếp tục; bản ghi chỉ hiện khi câu nói và người nói đã được chốt.</p>
+        <p className="live-recording-hint">Bạn có thể chuyển sang tab ASR / Bản ghi trong lúc thu. Chữ hiện ngay khi nhận dạng được; người nói được xác định sau.</p>
       )}
+      {recoveredAudio && phase === "idle" && <div className="live-recording-hint">
+        <p>Tìm thấy phần âm thanh đã lưu trước khi phiên ghi bị gián đoạn. Phần chưa kịp lưu có thể bị thiếu.</p>
+        <button type="button" className="button button-primary" onClick={() => void saveRecoveredAudio()}>Lưu và xử lý bản thu khôi phục</button>
+      </div>}
       {previewError && <p role="status" className="live-recording-hint">{previewError}</p>}
 
       {phase === "complete" && (

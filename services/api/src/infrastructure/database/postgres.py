@@ -196,20 +196,25 @@ class PostgresMeetingRepository:
             ), {"id": UUID(meeting_id), "revision": revision})).scalar_one_or_none()
         return result or {}
 
-    async def save_recording_preview(self, meeting_id: str, revision: int, preview: dict) -> None:
+    async def save_recording_preview(self, meeting_id: str, revision: int, preview: dict) -> bool:
         async with self.engine.begin() as connection:
             # Serialize with pipeline dispatch; late live results cannot overwrite batch ASR.
             record = (await connection.execute(text(
                 "SELECT status,pipeline_revision FROM meetings WHERE id=:id FOR UPDATE"
             ), {"id": UUID(meeting_id)})).mappings().one()
             if record["status"] != "RECORDING" or record["pipeline_revision"] != revision:
-                return
-            await connection.execute(text(
+                return False
+            result = await connection.execute(text(
                 "INSERT INTO pipeline_stage_runs (meeting_id,pipeline_revision,stage,status,output_json,completed_at) "
                 "VALUES (:id,:revision,'ASR_PREVIEW','COMPLETED',CAST(:output AS jsonb),now()) "
                 "ON CONFLICT (meeting_id,pipeline_revision,stage) DO UPDATE SET "
-                "output_json=EXCLUDED.output_json,updated_at=now()"
+                "output_json=EXCLUDED.output_json,updated_at=now() "
+                "WHERE COALESCE(pipeline_stage_runs.output_json->>'protocolVersion','1') <> '2' "
+                "OR (EXCLUDED.output_json->>'protocolVersion'='2' AND "
+                "COALESCE((EXCLUDED.output_json->>'cursor')::bigint,-1) >= "
+                "COALESCE((pipeline_stage_runs.output_json->>'cursor')::bigint,-1))"
             ), {"id": UUID(meeting_id), "revision": revision, "output": json.dumps(preview)})
+        return result.rowcount == 1
 
     async def stage_runs(self, meeting_id: str, revision: int) -> List[dict[str, object]]:
         """Liệt kê trạng thái các giai đoạn pipeline của cuộc họp."""

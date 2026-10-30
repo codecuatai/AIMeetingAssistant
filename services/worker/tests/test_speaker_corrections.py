@@ -22,9 +22,22 @@ def test_invalid_timestamps_are_still_rejected(start, end):
     assert apply_filters([TranscriptSegment("s1", start, end, "Xin chào")]) == []
 
 
-def test_one_second_floor_does_not_accept_long_impossible_bursts():
+def test_unusual_rate_is_audited_instead_of_silently_deleting_text():
     row = TranscriptSegment("s1", 0, 0.1, "Một đoạn lời nói quá dài không thể đọc hết trong khoảng thời gian rất ngắn như vậy")
-    assert apply_filters([row]) == []
+    audit = []
+    assert apply_filters([row], audit=audit) == [row]
+    assert audit == [{"sourceId": "s1", "action": "keep", "reason": "unusual_speech_rate_or_repetition"}]
+
+
+def test_video11_fast_vietnamese_sentence_is_not_deleted():
+    row = TranscriptSegment("s5", 153, 156.31,
+        "Chờ chờ em một chút, cái cây của chị là giống y chang cây của nhà em bên này á.")
+    assert apply_filters([row]) == [row]
+
+
+def test_signature_inside_a_real_sentence_does_not_erase_the_turn():
+    row = TranscriptSegment("s1", 0, 5, "Bạn ấy nói hãy đăng ký kênh rồi chuyển sang nội dung cuộc họp.")
+    assert apply_filters([row]) == [row]
 
 
 def test_manual_aliases_apply_on_retry_in_same_revision_and_preserve_evidence():

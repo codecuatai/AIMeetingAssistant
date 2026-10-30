@@ -4840,3 +4840,5 @@ html { color-scheme: light; }
 .speaker-merge[open] summary { margin-bottom: 12px; }
 .speaker-auto-status { padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--brand-soft); margin: 12px 0; font-size: 12px; }
 .speaker-auto-status p { margin: 6px 0 0; color: var(--muted); }
+
+.transcript-segment.is-partial { color: var(--muted); }
