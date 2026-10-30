@@ -160,6 +160,7 @@ print(json.dumps({'count':result['transcript']['count']}))
   await page.route(`**/api/v1/meetings/${rec}/pipeline`, route => route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ meetingId: rec, status: 'QUEUED', revision: 1, taskId: 'e2e-intercepted' }) }));
   await page.goto(`http://localhost:3000/meetings/${rec}#recording`);
   await page.getByRole('button', { name: /Chỉ microphone/ }).click();
+  const recordingStartedAt = Date.now();
   await page.getByRole('button', { name: 'Bắt đầu ghi âm', exact: true }).click();
   await page.getByRole('button', { name: /Dừng ghi âm/ }).waitFor({ state: 'visible', timeout: 15000 });
   await page.waitForTimeout(1500);
@@ -201,6 +202,16 @@ print(json.dumps({'count':result['transcript']['count']}))
   report.recordingPreviewBeforeStop = true;
   report.recordingContinuesAcrossTabs = true;
   report.recordingPreviewCharacters = recordingPreview.text.length;
+  const previewObservedAt = Date.now();
+  const coveredAudioMs = Math.max(0, Number(recordingPreview.endSeconds || 0) * 1000);
+  const wallElapsedMs = previewObservedAt - recordingStartedAt;
+  report.realtimeLatency = {
+    observedAfterMs: wallElapsedMs,
+    coveredAudioMs,
+    estimatedLagMs: Math.max(0, wallElapsedMs - coveredAudioMs),
+    estimatedLagSeconds: Math.round(Math.max(0, wallElapsedMs - coveredAudioMs) / 10) / 100,
+    windowSeconds: 8,
+  };
   const realtimePreviewText = String(recordingPreview.text || '').toLowerCase();
   assert(!realtimePreviewText.includes('subscribe cho kênh') && !realtimePreviewText.includes('đăng ký kênh để ủng hộ'), 'Realtime preview must reject common video-promo hallucinations');
   report.realtimeHallucinationGuard = true;

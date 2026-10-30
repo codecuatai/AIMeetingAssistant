@@ -22,8 +22,11 @@ API đã nhận dạng audio thành từng đoạn và lưu `transcriptPreview`,
 - Web typecheck và lint: passed.
 - Docker web production build: passed; container web được recreate.
 - Focused E2E: passed; xác nhận một câu từ preview xuất hiện trong `.transcript-list` trước khi dừng ghi, spinner ASR vẫn chạy, không tạo khung transcript tạm riêng và file gốc được upload sau khi dừng.
+- E2E đo độ trễ realtime (3 lần chạy liên tiếp): cả 3 lần đều `passed`. Kết quả đầu tiên xuất hiện sau trung bình **11,86 giây** kể từ lúc bắt đầu ghi; mỗi lần đã bao phủ khoảng **8,00 giây audio** và còn khoảng **3,85 giây** cho ASR + API + cập nhật UI. Khoảng đo thực tế là **3,54–4,13 giây**.
 
 Ảnh E2E: [Bản ghi đang cập nhật trong lúc ghi](../../artifacts/e2e/realtime-transcript-visible-2026-10-30/recording-without-draft.png).
+
+Các báo cáo đo mới: [lần 1](../../artifacts/e2e/realtime-latency-2026-10-30/live-transcript-and-audio.json), [lần 2](../../artifacts/e2e/realtime-latency-2026-10-30-run2/live-transcript-and-audio.json), [lần 3](../../artifacts/e2e/realtime-latency-2026-10-30-run3/live-transcript-and-audio.json).
 
 ## Sửa lỗi hallucination realtime
 
@@ -31,4 +34,4 @@ Thử nghiệm A/B trên cùng audio cho thấy cửa sổ 2,5 giây khiến c�
 
 ## Giới hạn
 
-Độ trễ vẫn phụ thuộc thời gian thu chunk và provider ASR; mỗi kết quả chỉ xuất hiện sau khi chunk đó được nhận dạng. Speaker diarization chưa chạy trực tiếp theo chunk, nên tên/nhãn speaker cuối cùng vẫn được chốt sau khi dừng ghi và chạy pipeline đầy đủ.
+Độ trễ vẫn phụ thuộc thời gian thu chunk và provider ASR; với cửa sổ 8 giây hiện tại, người dùng sẽ thấy transcript trễ khoảng 8 giây thu audio + 3–4 giây xử lý trong cấu hình E2E này. Nếu provider chậm hoặc máy tải cao, độ trễ có thể tăng. Speaker diarization chưa chạy trực tiếp theo chunk, nên tên/nhãn speaker cuối cùng vẫn được chốt sau khi dừng ghi và chạy pipeline đầy đủ.

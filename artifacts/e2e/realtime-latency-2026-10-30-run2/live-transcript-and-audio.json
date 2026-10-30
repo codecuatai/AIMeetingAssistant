@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "batchModel": "real Faster-Whisper",
+  "recordingModel": "configured API/auto/local",
+  "finalRecordingDispatchIntercepted": true,
+  "recordingTabSpinnerDuringRealtime": true,
+  "liveAudioCaptureSpinner": true,
+  "liveModeStagesAdapted": true,
+  "asrTabSpinnerWhileProviderRuns": true,
+  "recordingPreviewBeforeStop": true,
+  "recordingContinuesAcrossTabs": true,
+  "recordingPreviewCharacters": 80,
+  "realtimeLatency": {
+    "observedAfterMs": 12130,
+    "coveredAudioMs": 8004.900000000024,
+    "estimatedLagMs": 4125.099999999976,
+    "estimatedLagSeconds": 4.13,
+    "windowSeconds": 8
+  },
+  "realtimeHallucinationGuard": true,
+  "realtimeTranscriptVisibleBeforeStop": true,
+  "temporaryTranscriptHidden": true,
+  "fullRecordingUploaded": true
+}
