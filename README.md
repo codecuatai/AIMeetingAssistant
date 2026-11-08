@@ -23,7 +23,7 @@ docker compose ps
 Invoke-RestMethod http://localhost:8000/api/health/ready
 ```
 
-Nếu đã clone repository, bắt đầu từ lệnh tạo `.env`. File mẫu chọn `AI_MODE=auto`: Gemini xử lý speech/người nói và LLM trước, hệ thống tự chuyển bước đang xử lý sang local khi API hết quota (HTTP 429/402). Không cần đổi cấu hình hoặc bấm chạy lại khi fallback. Có thể chọn `AI_MODE=api_key` để chỉ dùng API, hoặc `AI_MODE=local` để chỉ dùng local. Nhóm local chọn Faster-Whisper `large-v3-turbo`, energy diarization và Ollama `qwen3:4b-instruct`; cần chuẩn bị model local trước khi dùng local/auto. Compose chạy web, API, worker, PostgreSQL, Redis và LocalStack; Ollama chạy riêng trên host. `.env` và model weights không được lưu trong Git.
+Nếu đã clone repository, bắt đầu từ lệnh tạo `.env`. File mẫu chọn `AI_MODE=auto`: Gemini xử lý speech/người nói và LLM trước; các bước xử lý file và hậu xử lý tự chuyển sang local khi API hết quota (HTTP 429/402). Không cần đổi cấu hình hoặc bấm chạy lại khi fallback batch. Phiên ghi âm Gemini Live đang chạy chưa tự chuyển sang local nếu streaming lỗi; file gốc vẫn được lưu để xử lý sau khi dừng. Có thể chọn `AI_MODE=api_key` để chỉ dùng API, hoặc `AI_MODE=local` để chỉ dùng local. Nhóm local chọn Faster-Whisper `large-v3-turbo`, energy diarization và Ollama `qwen3:4b-instruct`; cần chuẩn bị model local trước khi dùng local/auto. Compose chạy web, API, worker, PostgreSQL, Redis và LocalStack; Ollama chạy riêng trên host. `.env` và model weights không được lưu trong Git.
 
 Mở [trang tạo cuộc họp](http://localhost:3000/meetings/new), tải audio thử hoặc ghi âm, rồi bắt đầu xử lý trên giao diện. [Danh sách cuộc họp](http://localhost:3000/meetings) và [API docs](http://localhost:8000/docs) giúp kiểm tra kết quả. Nếu gặp lỗi, xem [hướng dẫn từng bước và bảng xử lý sự cố](docs/00-getting-started.md#44-khi-có-lỗi).
 
@@ -36,24 +36,24 @@ Không dùng `docker compose down -v` nếu cần giữ dữ liệu local. Khi �
 
 ## Chọn đường đọc
 
-| Mục tiêu | Tài liệu |
-| --- | --- |
-| Cài đặt, chạy native, kiểm tra và xử lý lỗi | [Bắt đầu với dự án](docs/00-getting-started.md) |
-| Chuyển giữa model local và Gemini API | [Cấu hình `AI_MODE`](docs/07-operations/ai-mode-configuration.md) |
-| Tìm biến môi trường | [Tra cứu cấu hình](docs/07-operations/environment-reference.md) |
-| Hiểu tính năng, kiến trúc và các tài liệu khác | [Mục lục tài liệu](docs/README.md) |
-| Sửa code hoặc gửi pull request | [Hướng dẫn đóng góp](CONTRIBUTING.md) |
+| Mục tiêu                                       | Tài liệu                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------- |
+| Cài đặt, chạy native, kiểm tra và xử lý lỗi    | [Bắt đầu với dự án](docs/00-getting-started.md)                   |
+| Chuyển giữa model local và Gemini API          | [Cấu hình `AI_MODE`](docs/07-operations/ai-mode-configuration.md) |
+| Tìm biến môi trường                            | [Tra cứu cấu hình](docs/07-operations/environment-reference.md)   |
+| Hiểu tính năng, kiến trúc và các tài liệu khác | [Mục lục tài liệu](docs/README.md)                                |
+| Sửa code hoặc gửi pull request                 | [Hướng dẫn đóng góp](CONTRIBUTING.md)                             |
 
 ## Cấu trúc repository
 
-| Thư mục | Vai trò |
-| --- | --- |
-| `apps/web/` | Giao diện Next.js |
-| `services/api/` | API FastAPI và quy tắc domain |
-| `services/worker/` | Pipeline media, ASR, diarization, LLM và export |
-| `packages/contracts/` | JSON Schema và kiểu dữ liệu dùng chung |
-| `infra/` | Docker và migration dữ liệu |
-| `docs/` | Sản phẩm, kiến trúc, vận hành và nghiên cứu |
-| `models/` | Cache model local, được Git ignore |
+| Thư mục               | Vai trò                                         |
+| --------------------- | ----------------------------------------------- |
+| `apps/web/`           | Giao diện Next.js                               |
+| `services/api/`       | API FastAPI và quy tắc domain                   |
+| `services/worker/`    | Pipeline media, ASR, diarization, LLM và export |
+| `packages/contracts/` | JSON Schema và kiểu dữ liệu dùng chung          |
+| `infra/`              | Docker và migration dữ liệu                     |
+| `docs/`               | Sản phẩm, kiến trúc, vận hành và nghiên cứu     |
+| `models/`             | Cache model local, được Git ignore              |
 
 Output do AI tạo phải được kiểm tra evidence và được con người xác nhận trước khi sử dụng. API vertical slice có kiểm tra source ID, quote và timestamp; các giới hạn còn lại được ghi trong [hướng dẫn bắt đầu](docs/00-getting-started.md). Repository hiện chưa có giấy phép open source.

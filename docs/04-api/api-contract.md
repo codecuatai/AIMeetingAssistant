@@ -111,7 +111,7 @@ Meeting output dùng `packages/contracts/json/meeting-output.schema.json`. Decis
 
 Endpoint: `/api/v1/meetings/{meetingId}/stream`.
 
-UI ghi âm dùng endpoint này để gửi từng đoạn audio preview; mỗi đoạn được gửi dưới dạng metadata JSON, sau đó là binary WebM độc lập:
+UI ghi âm chỉ dùng endpoint này làm đường dự phòng khi capability PCM streaming v2 không khả dụng. Mỗi đoạn preview được gửi dưới dạng metadata JSON, sau đó là binary WebM độc lập:
 
 ```json
 {

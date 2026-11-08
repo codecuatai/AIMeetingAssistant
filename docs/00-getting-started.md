@@ -1,6 +1,6 @@
 # Bắt đầu với dự án
 
-Trang này là hướng dẫn đầy đủ để **chạy và phát triển local bằng dữ liệu thử**. [README repository](../README.md) có lệnh chạy nhanh; các bước bên dưới giải thích cấu hình, cách kiểm tra, chạy native và xử lý lỗi. Mặc định `AI_MODE=auto` ưu tiên API và tự chạy tiếp bằng local khi hết quota (HTTP 429/402), không cần thao tác chuyển mode. Mục 4 hướng dẫn chọn `local` để chỉ chạy model trên máy. Xem [cấu hình `AI_MODE`](07-operations/ai-mode-configuration.md) và [tra cứu biến môi trường](07-operations/environment-reference.md) khi cần tùy chỉnh. Bản triển khai cho dữ liệu thật còn thiếu các điều kiện trong [hướng dẫn tự host](07-operations/self-hosted-deployment.md).
+Trang này là hướng dẫn đầy đủ để **chạy và phát triển local bằng dữ liệu thử**. [README repository](../README.md) có lệnh chạy nhanh; các bước bên dưới giải thích cấu hình, cách kiểm tra, chạy native và xử lý lỗi. Mặc định `AI_MODE=auto` ưu tiên API và tự chạy tiếp bằng local khi bước batch hết quota (HTTP 429/402), không cần thao tác chuyển mode. Phiên Gemini Live đang ghi không có fallback local tức thì. Mục 4 hướng dẫn chọn `local` để chỉ chạy model trên máy. Xem [cấu hình `AI_MODE`](07-operations/ai-mode-configuration.md) và [tra cứu biến môi trường](07-operations/environment-reference.md) khi cần tùy chỉnh. Bản triển khai cho dữ liệu thật còn thiếu các điều kiện trong [hướng dẫn tự host](07-operations/self-hosted-deployment.md).
 
 **Đi thẳng đến phần cần đọc:** [điều kiện cần](#3-điều-kiện-cần-và-những-gì-clone-repo-không-mang-theo) · [chạy Docker](#4-chạy-toàn-bộ-dự-án-với-asr-và-llm-local) · [xử lý lỗi](#44-khi-có-lỗi) · [chạy native](#45-cách-chạy-khác-cho-phát-triển) · [kiểm tra](#5-lệnh-kiểm-tra) · [vị trí sửa code](#7-nên-thay-đổi-ở-đâu).
 
@@ -8,7 +8,7 @@ Trang này là hướng dẫn đầy đủ để **chạy và phát triển loca
 
 AI Meeting Assistant là trợ lý họp kỹ thuật tiếng Việt, hỗ trợ hai đường làm việc:
 
-- ghi âm/upload với ASR preview tạm trong lúc xử lý; ghi âm gửi đoạn khoảng 10 giây và batch cuối chốt transcript;
+- ghi âm với PCM streaming v2 khi Gemini Live khả dụng; nếu không, UI dùng preview WebM theo đoạn khoảng 8 giây. Upload file có preview trong lúc batch xử lý;
 - audit sau cuộc họp với biên bản, quyết định và action item dựa trên transcript chính thức.
 
 Player audio gốc tiếp tục phát khi chuyển tab; mỗi artifact ở bước xử lý có player riêng và phát nguồn này sẽ tự dừng nguồn khác. Xem [quy trình audio và preview](features/audio-processing-flow.md) để hiểu giới hạn preview.
@@ -17,17 +17,17 @@ Repository hiện cung cấp local MVP slice deterministic xoay quanh meeting li
 
 ## 2. Trạng thái hiện tại
 
-| Khu vực | Mức trạng thái | Ý nghĩa thực tế |
-| --- | --- | --- |
-| Khung workspace Next.js | Implemented locally | Danh sách, tạo mới và chi tiết meeting dùng API; fixture chỉ giữ cho demo/test deterministic. |
-| Health và meeting vertical slice bằng FastAPI | Verified locally | Có test API cho lifecycle/evidence slice. |
-| Evidence validation và contract serialization | Verified cho API vertical slice | Có test source ID, quote, timestamp và output schema; worker verifier còn thiếu kiểm tra mọi source ID. |
-| Celery task, checkpoint và pipeline boundary | Implemented locally | Có Celery chain và PostgreSQL state store; cần kiểm tra integration khi chạy đầy đủ stack. |
-| PostgreSQL/Redis/S3-compatible storage | Partial | Compose dùng adapter bền; native `.env` mặc định API dùng memory. |
-| FFmpeg, ASR, diarization, LLM và RAG | Prototype / Partial | Có local/provider-compatible path; chưa có benchmark chất lượng production. |
-| AI auto và sửa nhãn người nói | Verified locally trong phạm vi đã thử | API trước, quota fallback local; tự đối chiếu nhãn ngắn và gộp tay theo revision. [Báo cáo 29/10](report/ai-auto-and-speaker-corrections-2026-10-29.md) ghi E2E và giới hạn. |
-| Đăng ký/đăng nhập/JWT | Verified locally | Register/login/me có test; đây chưa phải authorization đầy đủ cho meeting. |
-| Tenant authorization trên meeting resource | Planned / incomplete | Meeting routes hiện chưa bắt buộc JWT và chưa lọc đầy đủ theo organization. |
+| Khu vực                                       | Mức trạng thái                        | Ý nghĩa thực tế                                                                                                                                                              |
+| --------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Khung workspace Next.js                       | Implemented locally                   | Danh sách, tạo mới và chi tiết meeting dùng API; fixture chỉ giữ cho demo/test deterministic.                                                                                |
+| Health và meeting vertical slice bằng FastAPI | Verified locally                      | Có test API cho lifecycle/evidence slice.                                                                                                                                    |
+| Evidence validation và contract serialization | Verified cho API vertical slice       | Có test source ID, quote, timestamp và output schema; worker verifier còn thiếu kiểm tra mọi source ID.                                                                      |
+| Celery task, checkpoint và pipeline boundary  | Implemented locally                   | Có Celery chain và PostgreSQL state store; cần kiểm tra integration khi chạy đầy đủ stack.                                                                                   |
+| PostgreSQL/Redis/S3-compatible storage        | Partial                               | Compose dùng adapter bền; native `.env` mặc định API dùng memory.                                                                                                            |
+| FFmpeg, ASR, diarization, LLM và RAG          | Prototype / Partial                   | Có local/provider-compatible path; chưa có benchmark chất lượng production.                                                                                                  |
+| AI auto và sửa nhãn người nói                 | Verified locally trong phạm vi đã thử | API trước, quota fallback local; tự đối chiếu nhãn ngắn và gộp tay theo revision. [Báo cáo 29/10](report/ai-auto-and-speaker-corrections-2026-10-29.md) ghi E2E và giới hạn. |
+| Đăng ký/đăng nhập/JWT                         | Verified locally                      | Register/login/me có test; đây chưa phải authorization đầy đủ cho meeting.                                                                                                   |
+| Tenant authorization trên meeting resource    | Planned / incomplete                  | Meeting routes hiện chưa bắt buộc JWT và chưa lọc đầy đủ theo organization.                                                                                                  |
 
 ## 3. Điều kiện cần và những gì clone repo không mang theo
 
@@ -35,14 +35,14 @@ Repository hiện cung cấp local MVP slice deterministic xoay quanh meeting li
 
 Bản clone từ Git **không có model weights, không cài Ollama và không tự `ollama pull`**. `.env` cũng bị ignore khỏi Git. `.env.example` chọn Ollama local với `qwen3:4b-instruct`; cần cài Ollama và tải model này trên mỗi máy. Các thư mục `models/asr/` và `models/ollama/` không làm model xuất hiện tự động. Ollama mặc định lưu model trong kho riêng của nó; chỉ dùng `models/ollama/` nếu đã cấu hình `OLLAMA_MODELS` cho runtime Ollama trước khi tải model. ASR Faster-Whisper `large-v3-turbo` sẽ tải vào `models/asr/` ở lần xử lý đầu, hoặc có thể tải trước theo bước 4.3.
 
-| Hoạt động | Kết nối bên ngoài | Có gửi dữ liệu cuộc họp không? |
-| --- | --- | --- |
-| `docker compose up -d --build` lần đầu | Docker registry cho image nền/service; PyPI và npm registry cho dependency | Không phải bước trích xuất cuộc họp. |
-| Tải Faster-Whisper `large-v3-turbo` lần đầu | Hugging Face | Tải weights; audio không được gửi tới Hugging Face bởi adapter local. |
-| Tải PhoWhisper-large CTranslate2 lần đầu (nếu chọn trong `ASR_LOCAL_MODEL`) | Hugging Face | Tải weights; audio không được gửi tới Hugging Face bởi adapter local. |
-| `ollama pull qwen3:4b-instruct` | Ollama model registry | Tải weights; lệnh này không gửi transcript. |
-| Worker trích xuất với `AI_MODE=api_key` và Gemini | Gemini API | **Có gửi nội dung transcript dùng cho trích xuất.** |
-| Worker trích xuất với `LLM_LOCAL_PROVIDER=ollama` và URL Ollama local | Ollama trên máy host | Xử lý trong máy; cấu hình phát triển hiện chưa áp dụng chính sách chặn mọi kết nối ra ngoài. |
+| Hoạt động                                                                   | Kết nối bên ngoài                                                          | Có gửi dữ liệu cuộc họp không?                                                               |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `docker compose up -d --build` lần đầu                                      | Docker registry cho image nền/service; PyPI và npm registry cho dependency | Không phải bước trích xuất cuộc họp.                                                         |
+| Tải Faster-Whisper `large-v3-turbo` lần đầu                                 | Hugging Face                                                               | Tải weights; audio không được gửi tới Hugging Face bởi adapter local.                        |
+| Tải PhoWhisper-large CTranslate2 lần đầu (nếu chọn trong `ASR_LOCAL_MODEL`) | Hugging Face                                                               | Tải weights; audio không được gửi tới Hugging Face bởi adapter local.                        |
+| `ollama pull qwen3:4b-instruct`                                             | Ollama model registry                                                      | Tải weights; lệnh này không gửi transcript.                                                  |
+| Worker trích xuất với `AI_MODE=api_key` và Gemini                           | Gemini API                                                                 | **Có gửi nội dung transcript dùng cho trích xuất.**                                          |
+| Worker trích xuất với `LLM_LOCAL_PROVIDER=ollama` và URL Ollama local       | Ollama trên máy host                                                       | Xử lý trong máy; cấu hình phát triển hiện chưa áp dụng chính sách chặn mọi kết nối ra ngoài. |
 
 Vì vậy, “model local” và “hoàn toàn offline” là hai mức khác nhau. Muốn vận hành không có kết nối ra ngoài cần chuẩn bị sẵn image, package, weights, kiểm soát egress và xác minh toàn bộ dependency trước khi chạy; hướng dẫn này chưa triển khai chế độ đó.
 
@@ -125,7 +125,7 @@ docker compose exec worker python -c "import json,urllib.request; d=json.load(ur
 
 Lệnh tải ASR nạp đúng model đã chọn trong `.env` vào volume bind `models/asr/` **trước** khi có audio; chạy lại sẽ dùng cache đã có. Lệnh cuối phải liệt kê `qwen3:4b-instruct`: nó kiểm tra **từ worker container** tới Ollama, điều mà `ollama list` trên host không kiểm tra được. Health của API kiểm tra process, PostgreSQL và Redis; kiểm tra object storage hiện chỉ xác nhận adapter đã cấu hình, chưa thử thao tác S3. Health cũng chưa chứng minh ASR hay LLM đã tạo kết quả tốt trên audio. Compose khởi động `web`, `api`, `worker`, PostgreSQL/pgvector, Redis và LocalStack S3-compatible; **Ollama không nằm trong Compose**. Compose cấp PostgreSQL/S3 cho các container. Storage local có endpoint `http://localhost:4566`.
 
-Mở `http://localhost:3000/meetings/new` để tạo cuộc họp, upload audio/video hoặc ghi âm trong trình duyệt. ASR preview hiện trong tab `ASR / Bản ghi`; với ghi âm, hãy chuyển sang tab này trong khi vẫn thu âm để xem các đoạn chữ tạm. Khi dừng, bản ghi đầy đủ được upload và xử lý batch để chốt transcript/speaker. Thanh phát bên dưới giữ audio đang nghe khi chuyển các tab của cuộc họp. Xem `http://localhost:3000/meetings` để vào cuộc họp đã lưu và bản tóm tắt. API docs nằm tại `http://localhost:8000/docs`. Nếu bỏ qua bước tải ASR trước, lần xử lý audio đầu sẽ tải model đang chọn trong `.env` vào `models/asr/`. Có thể theo dõi worker bằng:
+Mở `http://localhost:3000/meetings/new` để tạo cuộc họp, upload audio/video hoặc ghi âm trong trình duyệt. Với key Gemini và `REALTIME_ASR_ENABLED=true`, UI gửi PCM 100 ms tới Gemini Live; chữ tạm/chốt hiện ngay trong tab `ASR / Bản ghi` và phần phụ đề ở tab `Ghi âm`. Nếu streaming không khả dụng, UI báo và dùng preview WebM theo đoạn khoảng 8 giây. Khi dừng, bản ghi đầy đủ được upload; worker chỉ dùng lại transcript v2 đã chốt và đủ coverage, còn các phiên khác được nhận dạng lại từ file. Speaker và các bước hậu xử lý vẫn chạy sau khi dừng. Thanh phát bên dưới giữ audio đang nghe khi chuyển các tab của cuộc họp. Xem `http://localhost:3000/meetings` để vào cuộc họp đã lưu và bản tóm tắt. API docs nằm tại `http://localhost:8000/docs`. Nếu bỏ qua bước tải ASR trước, lần xử lý file bằng Faster-Whisper đầu tiên sẽ tải model đang chọn trong `.env` vào `models/asr/`. Có thể theo dõi worker bằng:
 
 ```powershell
 docker compose logs -f worker
@@ -135,14 +135,14 @@ Sau khi kiểm tra, nhấn `Ctrl+C` để ngừng xem log; worker vẫn chạy. 
 
 ### 4.4. Khi có lỗi
 
-| Triệu chứng | Kiểm tra và xử lý |
-| --- | --- |
-| `docker compose ps` không có đủ service hoặc API readiness `degraded` | Xem `docker compose logs --tail=100 api worker postgres redis storage`; chờ dependency khởi động xong và kiểm tra cổng 3000, 8000, 5432, 6379, 4566 có bị ứng dụng khác chiếm không. |
-| Worker báo không kết nối được Ollama | Xác nhận Ollama đang chạy bằng `/api/tags` trên host, rồi chạy lại lệnh kiểm tra `docker compose exec worker ...` ở trên. Kiểm tra `LLM_LOCAL_BASE_URL` là `host.docker.internal:11434/v1` trong Docker, không phải `localhost`; trên Windows, Docker Desktop phải truy cập được dịch vụ host. |
-| Worker báo `model not found` hoặc JSON lỗi | So khớp `ollama list` với `LLM_LOCAL_MODEL`; kiểm tra model hỗ trợ JSON output và xem `docker compose logs worker`. |
-| Bước AI tóm tắt báo `timed out` | Model local chưa trả lời trước giới hạn thời gian. Kiểm tra `ollama ps` và log worker; cấu hình `LLM_REQUEST_TIMEOUT_SECONDS` (mặc định 300 giây) trong `.env`, rồi tạo lại worker bằng `docker compose up -d --build worker` và bấm **Tóm tắt lại**. Transcript dài hoặc máy thiếu tài nguyên có thể cần thời gian lớn hơn. |
-| ASR lỗi khi tải model hoặc không ghi được vào cache | Kiểm tra mạng ở lần chạy đầu, dung lượng đĩa, thư mục `models/asr/` và log worker. Model không được đóng gói trong repo/image. |
-| UI mở được nhưng không có bản tóm tắt | Kiểm tra đã upload/ghi âm và dispatch pipeline; xem `docker compose logs worker`, sau đó xác nhận cả ASR và LLM đã sẵn sàng. Trang `/api/health/ready` tự nó chưa kiểm tra model. |
+| Triệu chứng                                                           | Kiểm tra và xử lý                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker compose ps` không có đủ service hoặc API readiness `degraded` | Xem `docker compose logs --tail=100 api worker postgres redis storage`; chờ dependency khởi động xong và kiểm tra cổng 3000, 8000, 5432, 6379, 4566 có bị ứng dụng khác chiếm không.                                                                                                                                         |
+| Worker báo không kết nối được Ollama                                  | Xác nhận Ollama đang chạy bằng `/api/tags` trên host, rồi chạy lại lệnh kiểm tra `docker compose exec worker ...` ở trên. Kiểm tra `LLM_LOCAL_BASE_URL` là `host.docker.internal:11434/v1` trong Docker, không phải `localhost`; trên Windows, Docker Desktop phải truy cập được dịch vụ host.                               |
+| Worker báo `model not found` hoặc JSON lỗi                            | So khớp `ollama list` với `LLM_LOCAL_MODEL`; kiểm tra model hỗ trợ JSON output và xem `docker compose logs worker`.                                                                                                                                                                                                          |
+| Bước AI tóm tắt báo `timed out`                                       | Model local chưa trả lời trước giới hạn thời gian. Kiểm tra `ollama ps` và log worker; cấu hình `LLM_REQUEST_TIMEOUT_SECONDS` (mặc định 300 giây) trong `.env`, rồi tạo lại worker bằng `docker compose up -d --build worker` và bấm **Tóm tắt lại**. Transcript dài hoặc máy thiếu tài nguyên có thể cần thời gian lớn hơn. |
+| ASR lỗi khi tải model hoặc không ghi được vào cache                   | Kiểm tra mạng ở lần chạy đầu, dung lượng đĩa, thư mục `models/asr/` và log worker. Model không được đóng gói trong repo/image.                                                                                                                                                                                               |
+| UI mở được nhưng không có bản tóm tắt                                 | Kiểm tra đã upload/ghi âm và dispatch pipeline; xem `docker compose logs worker`, sau đó xác nhận cả ASR và LLM đã sẵn sàng. Trang `/api/health/ready` tự nó chưa kiểm tra model.                                                                                                                                            |
 
 ### 4.5. Cách chạy khác cho phát triển
 
@@ -223,16 +223,16 @@ Candidate input có thể tái sử dụng là [`sprint14_process.json`](../serv
 
 ## 7. Nên thay đổi ở đâu
 
-| Loại thay đổi | Bắt đầu tại |
-| --- | --- |
-| HTTP request/response | `services/api/src/api` và module phụ trách dưới `modules/` |
-| Lifecycle hoặc evidence rule | `services/api/src/domain` hoặc domain layer của module phụ trách |
-| Media/ASR/diarization/RAG stage | `services/worker/src/pipelines/` |
-| External SDK integration | `services/worker/src/providers/` |
-| Browser feature | `apps/web/src/features/` |
-| Cross-language payload | `packages/contracts/` |
-| Thay đổi database | `infra/postgres/migrations/` cùng repository/integration test |
-| Quyết định kiến trúc | `02-architecture/accepted-decisions.md` |
+| Loại thay đổi                   | Bắt đầu tại                                                      |
+| ------------------------------- | ---------------------------------------------------------------- |
+| HTTP request/response           | `services/api/src/api` và module phụ trách dưới `modules/`       |
+| Lifecycle hoặc evidence rule    | `services/api/src/domain` hoặc domain layer của module phụ trách |
+| Media/ASR/diarization/RAG stage | `services/worker/src/pipelines/`                                 |
+| External SDK integration        | `services/worker/src/providers/`                                 |
+| Browser feature                 | `apps/web/src/features/`                                         |
+| Cross-language payload          | `packages/contracts/`                                            |
+| Thay đổi database               | `infra/postgres/migrations/` cùng repository/integration test    |
+| Quyết định kiến trúc            | `02-architecture/accepted-decisions.md`                          |
 
 ## 8. Đọc tiếp
 
