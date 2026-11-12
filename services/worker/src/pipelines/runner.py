@@ -26,7 +26,9 @@ from pipelines.media_ingestion.validator import detect_media_format
 from pipelines.rag.indexing.service import RagIndexer
 from pipelines.speaker_diarization.alignment import split_transcript_at_speaker_turns
 from pipelines.speaker_diarization.auto_merge import build_verification_audio, has_short_speaker_fragment, verified_short_speaker_merges
+from pipelines.speaker_diarization.acoustic import verify_audio_speakers
 from pipelines.speaker_diarization.models import SpeakerTurn
+from pipelines.speaker_diarization.numbering import normalize_one_based_speakers
 from pipelines.speech_to_text.filters.filters import apply_filters
 from providers.llm.config import LlmSettings
 from providers.asr.factory import build_asr_provider
@@ -60,7 +62,9 @@ class PipelineRunner:
                          else build_diarization_provider(settings, self.objects))
         self.translator = build_translation_provider(settings)
         self.embedder = build_embedding_provider(settings)
-        self.extractor = LlmExtractor(LlmSettings.from_runtime(settings))
+        self.extractor = LlmExtractor(LlmSettings.from_runtime(settings),
+                                      max_window_chars=settings.discussion_max_window_chars,
+                                      discussion_enabled=settings.discussion_summary_v2_enabled)
         self.verifier = GroundingVerifier(settings.quote_threshold)
         self.normalizer = FfmpegNormalizer(max_bytes=settings.media_max_bytes)
 
@@ -168,11 +172,15 @@ class PipelineRunner:
         try:
             turns = self.diarizer.diarize(normalized["objectKey"], min_speakers=min_speakers, max_speakers=max_speakers)
             automatic = self._auto_merge_speakers(meeting_id, revision, normalized["objectKey"], turns)
-            rows = self._correct_speakers(meeting_id, revision, split_transcript_at_speaker_turns(transcript.output["segments"], turns), automatic)
+            aligned = split_transcript_at_speaker_turns(transcript.output["segments"], turns)
+            aligned, speaker_verification = self._verify_acoustic(normalized["objectKey"], aligned)
+            aligned = normalize_one_based_speakers(aligned)
+            rows = self._correct_speakers(meeting_id, revision, aligned, automatic)
             output = {
                 "segments": rows,
                 "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
                 "speakerRange": {"min": min_speakers, "max": max_speakers},
+                "speakerVerification": speaker_verification,
                 "_ai": self._ai_metadata("SPEAKER_DIARIZATION"),
             }
             self.meetings.replace_utterances(meeting_id, rows)
@@ -249,7 +257,7 @@ class PipelineRunner:
         self.meetings.save_asset(meeting_id, asset)
         return asset
 
-    def _ai_metadata(self, stage: str) -> dict[str, str]:
+    def _ai_metadata(self, stage: str) -> dict[str, Any]:
         """Ghi nguồn xử lý vào checkpoint, không ghi key/endpoint hoặc đường dẫn model."""
         component = {"SPEECH_TO_TEXT": "asr", "SPEAKER_DIARIZATION": "diarization", "INTELLIGENCE": "llm"}.get(stage)
         if component is None:
@@ -262,7 +270,11 @@ class PipelineRunner:
         model = getattr(self.settings, f"{component}_model")
         # Model có thể là đường dẫn weights local; metadata chỉ ghi tên cuối đường dẫn.
         model = model.replace("\\", "/").rsplit("/", 1)[-1]
-        return {"mode": self.settings.ai_mode, "provider": getattr(self.settings, f"{component}_provider"), "model": model}
+        metadata = {"mode": self.settings.ai_mode, "provider": getattr(self.settings, f"{component}_provider"), "model": model}
+        if component == "llm" and getattr(self.extractor.provider, "models_used", None):
+            metadata["model"] = self.extractor.provider.last_model
+            metadata["modelsUsed"] = sorted(self.extractor.provider.models_used)
+        return metadata
 
     def _stage(
         self,
@@ -469,6 +481,7 @@ class PipelineRunner:
                             float(segment.get("endTime", segment.get("startTime", 0.0))),
                         ),
                         "text": str(segment.get("text", "")).strip(),
+                        "speakerLabel": str(segment.get("speakerLabel") or "SPEAKER_UNKNOWN"),
                         "confidence": segment.get("confidence"),
                         "isRetracted": bool(segment.get("isRetracted", False)),
                         "words": list(segment.get("words", [])),
@@ -483,16 +496,23 @@ class PipelineRunner:
                         "startTime": 0.0,
                         "endTime": max(0.0, end_seconds),
                         "text": preview_text,
+                        "speakerLabel": "SPEAKER_UNKNOWN",
                         "confidence": None,
                         "isRetracted": False,
                         "words": [],
                     }]
                 self.meetings.replace_utterances(meeting_id, rows)
-                return {"segments": rows, "count": len(rows), "source": "realtime_preview", "_ai": {
-                    "provider": str(realtime_preview.output.get("asrProvider", "gemini_live")),
-                    "model": str(realtime_preview.output.get("asrModel", "gemini-3.5-transcribe-live")),
-                    "mode": "streaming_api",
-                }}
+                return {
+                    "segments": rows,
+                    "count": len(rows),
+                    "source": "realtime_preview",
+                    "liveDiarized": bool(realtime_preview.output.get("liveSpeakerDiarized")),
+                    "_ai": {
+                        "provider": str(realtime_preview.output.get("asrProvider", "gemini_live")),
+                        "model": str(realtime_preview.output.get("asrModel", "gemini-3.5-transcribe-live")),
+                        "mode": "streaming_api",
+                    },
+                }
 
         self.state.invalidate(meeting_id, revision, "ASR_PREVIEW")
         self.state.start(meeting_id, revision, "ASR_PREVIEW")
@@ -596,23 +616,159 @@ class PipelineRunner:
         """Giữ gộp thủ công trong cùng revision, không suy đoán giọng từ câu ngắn."""
         saved = self.state.get(meeting_id, revision, "SPEAKER_CORRECTIONS")
         aliases = saved.output.get("aliases", {}) if saved and saved.status == "COMPLETED" else {}
+        utterances = saved.output.get("utterances", {}) if saved and saved.status == "COMPLETED" else {}
         automatic = automatic or {}
-        return [{**row, "speakerLabel": aliases.get(row.get("speakerLabel"), aliases.get(
-            automatic.get(row.get("speakerLabel")), automatic.get(row.get("speakerLabel"), row.get("speakerLabel"))
-        ))} for row in rows]
+        corrected = []
+        for row in rows:
+            original = row.get("speakerLabel")
+            label = aliases.get(original, aliases.get(automatic.get(original), automatic.get(original, original)))
+            override = utterances.get(row.get("sourceId"))
+            if isinstance(override, str):  # Checkpoints written before utterance fingerprints existed.
+                label = override
+            elif isinstance(override, dict) and (override.get("text") == row.get("text")
+                    and abs(float(override.get("startTime", -999)) - float(row.get("startTime", 0))) <= 0.5
+                    and abs(float(override.get("endTime", -999)) - float(row.get("endTime", 0))) <= 0.5):
+                label = override.get("speakerLabel", label)
+            corrected.append({**row, "speakerLabel": label})
+        return corrected
+
+    def _verify_acoustic(self, key: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        settings = getattr(self, "settings", None)
+        if not settings or not settings.acoustic_verify_speakers or settings.diarization_provider != "gemini":
+            return rows, {"status": "skipped", "reason": "disabled_or_non_gemini"}
+        try:
+            return verify_audio_speakers(rows, self.objects.get(key), model_dir=settings.acoustic_model_dir)
+        except Exception:
+            logging.getLogger(__name__).warning("Acoustic speaker verification unavailable; retaining primary labels", exc_info=True)
+            return rows, {"status": "unavailable"}
+
+    def _uses_gemini_batch_diarizer(self) -> bool:
+        """Trả về True khi diarizer chính thực chất là Gemini batch ASR+diarization."""
+        if not hasattr(self, "settings"):
+            return False
+        from providers.asr.gemini import GeminiSpeechProvider
+
+        diarizer = getattr(self, "diarizer", None)
+        if isinstance(diarizer, GeminiSpeechProvider):
+            return True
+        return isinstance(getattr(diarizer, "primary", None), GeminiSpeechProvider)
+
+    def _realtime_diarize(self, object_key: str) -> tuple[list[SpeakerTurn], dict[str, Any]]:
+        """Tách người nói cục bộ cho bản ghi live, tránh upload lại toàn bộ audio lên Gemini batch."""
+        import os
+        from pathlib import Path
+        from providers.diarization.energy import EnergyDiarizationProvider
+
+        local = getattr(self.settings, "local_fallback", None)
+        model_dir = (
+            (local.diarization_model_dir if local else "")
+            or getattr(self.settings, "diarization_model_dir", "")
+            or os.getenv("DIARIZATION_LOCAL_MODEL_DIR", "")
+            or os.getenv("DIARIZATION_MODEL_DIR", "")
+        )
+        local_model = (local.diarization_model if local else "") or os.getenv("DIARIZATION_LOCAL_MODEL", "")
+        model = (
+            local_model
+            if "pyannote" in (local_model or "")
+            else "pyannote/speaker-diarization-community-1"
+        )
+        token = (
+            (local.hf_token if local else "")
+            or getattr(self.settings, "hf_token", "")
+            or os.getenv("DIARIZATION_LOCAL_HF_TOKEN", "")
+            or os.getenv("HF_TOKEN", "")
+        )
+        if model_dir:
+            snapshots = Path(model_dir).expanduser().resolve() / f"models--{model.replace('/', '--')}" / "snapshots"
+            if snapshots.is_dir() and any(snapshots.iterdir()):
+                try:
+                    from providers.diarization.pyannote import PyannoteDiarizationProvider
+
+                    provider = PyannoteDiarizationProvider(
+                        store=self.objects,
+                        model=model,
+                        device=(local.diarization_device if local else os.getenv("DIARIZATION_LOCAL_DEVICE", self.settings.diarization_device)),
+                        num_speakers=(local.diarization_num_speakers if local else self.settings.diarization_num_speakers),
+                        min_speakers=(local.diarization_min_speakers if local else self.settings.diarization_min_speakers),
+                        max_speakers=(local.diarization_max_speakers if local else self.settings.diarization_max_speakers),
+                        model_dir=model_dir,
+                        token=token,
+                    )
+                    return provider.diarize(object_key), {
+                        "mode": self.settings.ai_mode,
+                        "provider": "pyannote",
+                        "model": model.replace("\\", "/").rsplit("/", 1)[-1],
+                        "executionMode": "local",
+                    }
+                except Exception:
+                    logging.getLogger(__name__).warning(
+                        "Local pyannote realtime diarizer failed; falling back to energy", exc_info=True
+                    )
+        return EnergyDiarizationProvider(self.objects).diarize(object_key), {
+            "mode": self.settings.ai_mode,
+            "provider": "energy",
+            "model": "energy",
+            "executionMode": "local",
+        }
+
+    def _has_usable_live_speakers(self, transcript: dict[str, Any]) -> bool:
+        if transcript.get("source") != "realtime_preview":
+            return False
+        segments = [row for row in transcript.get("segments", ()) if not row.get("isRetracted")]
+        if not segments:
+            return False
+        known = [
+            row for row in segments
+            if str(row.get("speakerLabel") or "SPEAKER_UNKNOWN") != "SPEAKER_UNKNOWN"
+        ]
+        if not known:
+            return False
+        return len(known) / len(segments) >= 0.75
 
     def _diarize(self, meeting_id: str, normalized: dict[str, Any], transcript: dict[str, Any], revision: int = 1) -> dict[str, Any]:
-        """Gắn nhãn người nói cho đoạn ASR bằng thời gian chồng lấp với lượt nói."""
-        turns = self.diarizer.diarize(normalized["objectKey"])
-        automatic = self._auto_merge_speakers(meeting_id, revision, normalized["objectKey"], turns)
-        rows = self._correct_speakers(meeting_id, revision, split_transcript_at_speaker_turns(transcript["segments"], turns), automatic)
+        """Gắn nhãn người nói cho đoạn ASR bằng thời gian chồng lấp hoặc dùng nhãn live đã chốt."""
+        ai_meta: dict[str, Any] | None = None
+        if self._has_usable_live_speakers(transcript):
+            aligned = [
+                {
+                    **{k: v for k, v in row.items() if k != "words"},
+                    "asrSourceId": row["sourceId"],
+                    "speakerLabel": str(row.get("speakerLabel") or "SPEAKER_UNKNOWN"),
+                }
+                for row in transcript["segments"]
+            ]
+            automatic: dict[str, str] = {}
+            mode = getattr(getattr(self, "settings", None), "ai_mode", "auto")
+            ai_meta = {
+                "mode": mode,
+                "provider": "wespeaker_live",
+                "model": "wespeaker-voxceleb-resnet34-LM",
+                "executionMode": "local",
+            }
+        else:
+            if transcript.get("source") == "realtime_preview" and self._uses_gemini_batch_diarizer():
+                turns, ai_meta = self._realtime_diarize(normalized["objectKey"])
+            else:
+                turns = self.diarizer.diarize(normalized["objectKey"])
+            automatic = self._auto_merge_speakers(meeting_id, revision, normalized["objectKey"], turns)
+            aligned = split_transcript_at_speaker_turns(transcript["segments"], turns)
+        aligned, speaker_verification = self._verify_acoustic(normalized["objectKey"], aligned)
+        aligned = normalize_one_based_speakers(aligned)
+        rows = self._correct_speakers(meeting_id, revision, aligned, automatic)
         self.meetings.replace_utterances(meeting_id, rows)
-        return {"segments": rows, "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"})}
+        output: dict[str, Any] = {
+            "segments": rows,
+            "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
+            "speakerVerification": speaker_verification,
+        }
+        if ai_meta is not None:
+            output["_ai"] = ai_meta
+        return output
 
     def _extract_and_verify(self, meeting: dict[str, Any], aligned: dict[str, Any]) -> dict[str, Any]:
         """Trích xuất nội dung và kiểm tra nguồn dẫn trước khi lưu biên bản."""
         rows = aligned["segments"]
-        transcript = [(row["sourceId"], row["text"], row["startTime"], row["endTime"]) for row in rows]
+        transcript = [(row["sourceId"], row["text"], row["startTime"], row["endTime"], row.get("speakerLabel")) for row in rows]
         proposal = dict(self.extractor.extract(transcript, schema_version="1.0.0"))
         verified, rejected = self.verifier.verify(proposal, rows)
         summary = build_meeting_output(meeting=meeting, utterances=rows, proposal=verified, rejected=rejected)

@@ -1,184 +1,144 @@
-/* ============================================
-   AI Meeting Assistant — Design Tokens
-   ============================================ */
+/* ==========================================================================
+   AI Meeting Assistant — Editorial Audio Ledger Design Tokens
+   ========================================================================== */
 
 :root {
-  /* ── Color: Brand ── */
-  --color-brand-50: #eeedff;
-  --color-brand-100: #dcdaff;
-  --color-brand-200: #b9b5ff;
-  --color-brand-300: #9591ff;
-  --color-brand-400: #7676eb;
-  --color-brand-500: #5b5bd6;
-  --color-brand-600: #4545b8;
-  --color-brand-700: #35359a;
-  --color-brand-800: #26267c;
-  --color-brand-900: #1a1a5e;
+  /* ── Surface & Canvas (Warm Archival Stone) ── */
+  --bg-canvas: #f7f6f2;
+  --bg-surface: #ffffff;
+  --bg-subtle: #efece5;
+  --bg-hover: #e7e3da;
+  --bg-overlay: rgba(22, 27, 34, 0.45);
 
-  /* ── Color: Neutral ── */
-  --color-neutral-0: #ffffff;
-  --color-neutral-50: #f6f7fb;
-  --color-neutral-100: #f0f2f8;
-  --color-neutral-200: #e4e7ef;
-  --color-neutral-300: #cfd5e3;
-  --color-neutral-400: #9aa2b2;
-  --color-neutral-500: #6f7789;
-  --color-neutral-600: #50586c;
-  --color-neutral-700: #3a4050;
-  --color-neutral-800: #202638;
-  --color-neutral-900: #131520;
+  /* ── Ink & Typography ── */
+  --ink-primary: #161b22;
+  --ink-secondary: #434c59;
+  --ink-muted: #687280;
+  --ink-faint: #8f96a3;
+  --ink-inverse: #ffffff;
 
-  /* ── Color: Semantic ── */
-  --color-success-50: #e8f7ef;
-  --color-success-500: #2e9b69;
-  --color-success-600: #267a55;
-  --color-success-700: #1e5f42;
+  /* ── Brand Accent: Archival Pine Jade ── */
+  --accent-primary: #0f5c4d;
+  --accent-primary-hover: #0a463a;
+  --accent-soft: #e6f2ee;
+  --accent-border: #b6d8cd;
 
-  --color-warning-50: #fff5df;
-  --color-warning-500: #b87a21;
-  --color-warning-600: #98631c;
-  --color-warning-700: #7a4f16;
+  /* ── Signal Accent: Studio Vermilion (Recording / Live / Alerts) ── */
+  --accent-signal: #c84b31;
+  --accent-signal-hover: #a83b24;
+  --accent-signal-soft: #fcedea;
+  --accent-signal-border: #f2bfb5;
 
-  --color-danger-50: #fff0f2;
-  --color-danger-500: #c94e61;
-  --color-danger-600: #af4052;
-  --color-danger-700: #953544;
+  /* ── Semantic Status ── */
+  --status-ok: #16794f;
+  --status-ok-soft: #e7f5ee;
+  --status-warn: #9a5b13;
+  --status-warn-soft: #fdf3e2;
+  --status-err: #b83232;
+  --status-err-soft: #fbeaea;
 
-  /* ── Semantic Aliases (Light Theme) ── */
-  --bg: var(--color-neutral-50);
-  --surface: var(--color-neutral-0);
-  --surface-soft: var(--color-neutral-100);
-  --surface-tint: #f4f3ff;
-  --border: var(--color-neutral-200);
-  --border-strong: var(--color-neutral-300);
-  --text: var(--color-neutral-800);
-  --text-secondary: var(--color-neutral-600);
-  --muted: var(--color-neutral-500);
-  --faint: var(--color-neutral-400);
-  --brand: var(--color-brand-500);
-  --brand-dark: var(--color-brand-600);
-  --brand-soft: var(--color-brand-50);
-  --success: var(--color-success-500);
-  --success-soft: var(--color-success-50);
-  --warning: var(--color-warning-500);
-  --warning-soft: var(--color-warning-50);
-  --danger: var(--color-danger-500);
-  --danger-soft: var(--color-danger-50);
+  /* ── Speaker Thread Palette (Distinguishable, Restrained) ── */
+  --speaker-1: #0f5c4d;
+  --speaker-2: #2457a6;
+  --speaker-3: #9a5b13;
+  --speaker-4: #7a3e78;
+  --speaker-5: #b83232;
 
-  /* ── Spacing (4px base grid) ── */
-  --space-0: 0px;
-  --space-0-5: 2px;
+  /* ── Hairlines & Borders ── */
+  --hairline: #e2dfd7;
+  --hairline-strong: #cbc6ba;
+
+  /* ── Typography Families (Injected by next/font in layout.tsx) ── */
+  --font-sans: var(--font-be-vietnam), "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-lora), "Lora", Georgia, serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+
+  /* ── Type Scale ── */
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.8125rem;    /* 13px */
+  --text-base: 0.9375rem;  /* 15px */
+  --text-md: 1.0625rem;    /* 17px */
+  --text-lg: 1.25rem;      /* 20px */
+  --text-xl: 1.5rem;       /* 24px */
+  --text-2xl: 2rem;        /* 32px */
+  --text-display: clamp(2rem, 4vw, 3rem);
+
+  /* ── Spacing Scale (4px Base) ── */
   --space-1: 4px;
-  --space-1-5: 6px;
   --space-2: 8px;
-  --space-2-5: 10px;
   --space-3: 12px;
-  --space-3-5: 14px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
-  --space-7: 28px;
   --space-8: 32px;
-  --space-9: 36px;
   --space-10: 40px;
   --space-12: 48px;
-  --space-14: 56px;
   --space-16: 64px;
 
-  /* ── Typography ── */
-  --text-2xs: 0.625rem;   /* 10px */
-  --text-xs: 0.6875rem;   /* 11px */
-  --text-sm: 0.75rem;     /* 12px */
-  --text-base: 0.8125rem; /* 13px */
-  --text-md: 0.875rem;    /* 14px */
-  --text-lg: 0.9375rem;   /* 15px */
-  --text-xl: 1.0625rem;   /* 17px */
-  --text-2xl: 1.125rem;   /* 18px */
-  --text-3xl: 1.25rem;    /* 20px */
-  --text-4xl: 1.3125rem;  /* 21px */
-  --text-5xl: 1.4375rem;  /* 23px */
-  --text-display: clamp(1.5625rem, 3vw, 2.125rem); /* 25-34px */
-
-  --leading-tight: 1.3;
-  --leading-normal: 1.5;
-  --leading-relaxed: 1.65;
-
-  --tracking-tight: -0.045em;
-  --tracking-snug: -0.025em;
-  --tracking-normal: 0;
-  --tracking-wide: 0.08em;
-  --tracking-wider: 0.11em;
-
-  --font-normal: 400;
-  --font-medium: 500;
-  --font-semibold: 600;
-  --font-bold: 700;
-  --font-extrabold: 750;
-  --font-black: 800;
-  --font-heavy: 850;
-
-  /* ── Border Radius ── */
+  /* ── Architectural Radii ── */
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --radius-2xl: 14px;
-  --radius-3xl: 16px;
+  --radius-lg: 12px;
   --radius-full: 9999px;
 
-  /* ── Shadows ── */
-  --shadow-xs: 0 1px 2px rgba(38, 45, 75, 0.04);
-  --shadow-sm: 0 2px 8px rgba(38, 45, 75, 0.05);
-  --shadow-md: 0 6px 16px rgba(38, 45, 75, 0.06);
-  --shadow-lg: 0 12px 32px rgba(38, 45, 75, 0.06);
-  --shadow-xl: 0 20px 48px rgba(38, 45, 75, 0.08);
-  --shadow-brand: 0 7px 16px rgba(91, 91, 214, 0.19);
-  --shadow-brand-lg: 0 9px 18px rgba(91, 91, 214, 0.2);
+  /* ── Elevation (Subtle, Hairline-first) ── */
+  --shadow-sm: 0 1px 2px rgba(22, 27, 34, 0.05);
+  --shadow-md: 0 6px 20px rgba(22, 27, 34, 0.08);
+  --shadow-lg: 0 18px 44px rgba(22, 27, 34, 0.14);
 
-  /* ── Transitions ── */
-  --transition-fast: 150ms ease;
-  --transition-normal: 200ms ease;
-  --transition-slow: 300ms ease;
-  --transition-spring: 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* ── Motion ── */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 140ms;
+  --duration-normal: 220ms;
 
-  /* ── Z-Index ── */
-  --z-dropdown: 10;
-  --z-sticky: 20;
-  --z-fixed: 30;
-  --z-overlay: 40;
-  --z-modal: 50;
-  --z-toast: 60;
-
-  /* ── Sidebar ── */
-  --sidebar-width: 260px;
-  --sidebar-collapsed: 68px;
-
-  /* ── Content ── */
-  --content-max-width: 1180px;
-  --content-max-width-wide: 1400px;
+  /* ── Layout Dimensions ── */
+  --rail-width: 248px;
+  --topbar-height: 56px;
+  --player-height: 76px;
 }
 
 [data-theme="dark"] {
-  --bg: #0d1017;
-  --surface: #151823;
-  --surface-soft: #1d2130;
-  --surface-tint: #20223d;
-  --border: #282d3e;
-  --border-strong: #383f56;
-  --text: #f0f3fa;
-  --text-secondary: #c2c9d8;
-  --muted: #8d95a8;
-  --faint: #596175;
-  --brand: #7979f0;
-  --brand-dark: #6262e0;
-  --brand-soft: #232349;
-  --success: #3ec487;
-  --success-soft: #113123;
-  --warning: #e09936;
-  --warning-soft: #392812;
-  --danger: #e26377;
-  --danger-soft: #381920;
-  --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --bg-canvas: #101316;
+  --bg-surface: #171b20;
+  --bg-subtle: #1f252c;
+  --bg-hover: #28303a;
+  --bg-overlay: rgba(4, 6, 9, 0.72);
+
+  --ink-primary: #f1f3f5;
+  --ink-secondary: #bcc4d0;
+  --ink-muted: #848d9a;
+  --ink-faint: #596270;
+  --ink-inverse: #0e1312;
+
+  --accent-primary: #36b394;
+  --accent-primary-hover: #49c9a9;
+  --accent-soft: #132e27;
+  --accent-border: #23594b;
+
+  --accent-signal: #e56348;
+  --accent-signal-hover: #f0765d;
+  --accent-signal-soft: #351a15;
+  --accent-signal-border: #6b2e23;
+
+  --status-ok: #3fc485;
+  --status-ok-soft: #122e22;
+  --status-warn: #e3a23b;
+  --status-warn-soft: #332410;
+  --status-err: #e56868;
+  --status-err-soft: #361919;
+
+  --speaker-1: #36b394;
+  --speaker-2: #6ca0f5;
+  --speaker-3: #e3a23b;
+  --speaker-4: #cc85c9;
+  --speaker-5: #e56868;
+
+  --hairline: #272e37;
+  --hairline-strong: #37414e;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.6);
   color-scheme: dark;
 }
-

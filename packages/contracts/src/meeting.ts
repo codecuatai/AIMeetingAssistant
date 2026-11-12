@@ -61,6 +61,22 @@ export interface ExecutiveSummaryPoint extends EvidenceRef {
   text: string;
 }
 
+/** Một vấn đề đã được thảo luận, với nguồn dẫn cho từng lượt nói liên quan. */
+export interface DiscussionItem {
+  topicId: string;
+  title: string;
+  discussion: string;
+  outcome: string | null;
+  status: "DECIDED" | "OPEN" | "DEFERRED" | "INFORMATIONAL";
+  evidence: Array<{
+    sourceId: string;
+    exactQuote: string;
+    startTime: number;
+    endTime: number;
+    verificationScore: number;
+  }>;
+}
+
 /** Định nghĩa dữ liệu meeting output truyền giữa các thành phần. */
 export interface MeetingOutput {
   schemaVersion: "1.0.0";
@@ -71,6 +87,8 @@ export interface MeetingOutput {
     overview: string;
     /** Optional to keep older saved reports and API clients compatible. */
     executiveSummary?: ExecutiveSummaryPoint[];
+    /** Optional so reports saved before topic extraction remain readable. */
+    discussionItems?: DiscussionItem[];
     technicalTopics: string[];
     finalDecisions: DecisionItem[];
     tentativeDecisions: DecisionItem[];

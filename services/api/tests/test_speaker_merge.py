@@ -52,3 +52,27 @@ def test_merge_is_blocked_while_pipeline_is_changing_transcript():
         meeting_repository.get(mid).status = MeetingStatus.ALIGNING_SPEAKERS
         response = client.post(f"/api/v1/meetings/{mid}/speakers/merge", json={"sourceSpeaker": "SPEAKER_01", "targetSpeaker": "SPEAKER_02"})
         assert response.status_code == 409
+
+
+def test_single_utterance_speaker_correction_preserves_other_utterances():
+    with TestClient(app) as client:
+        mid = ready_meeting(client)
+        before = client.get(f"/api/v1/meetings/{mid}/transcript").json()["utterances"]
+        response = client.patch(f"/api/v1/meetings/{mid}/transcript/speaker", json={
+            "sourceId": "s1", "speakerLabel": "SPEAKER_02",
+        })
+        assert response.status_code == 200, response.text
+        after = client.get(f"/api/v1/meetings/{mid}/transcript").json()["utterances"]
+        assert after[0]["speakerLabel"] == "SPEAKER_02"
+        assert after[1] == before[1]
+        assert after[2] == before[2]
+
+
+def test_single_utterance_rejects_unknown_source_or_speaker():
+    with TestClient(app) as client:
+        mid = ready_meeting(client)
+        for source, speaker in [("missing", "SPEAKER_02"), ("s1", "SPEAKER_99")]:
+            response = client.patch(f"/api/v1/meetings/{mid}/transcript/speaker", json={
+                "sourceId": source, "speakerLabel": speaker,
+            })
+            assert response.status_code == 422

@@ -93,6 +93,14 @@ async def recording_stream(websocket: WebSocket, meeting_id: str) -> None:
                     await session.finish(control.get("lastSequence"), control.get("lastSample"))
                     await asyncio.wait_for(writer, 5)
                     break
+                if control.get("type") == "channel.activity":
+                    session.record_channel_activity(
+                        int(control.get("startSample", 0)),
+                        int(control.get("endSample", 0)),
+                        float(control.get("micRms", 0.0)),
+                        float(control.get("remoteRms", 0.0)),
+                    )
+                    continue
                 if control.get("type") != "session.ping":
                     raise LiveAsrError("Thông điệp ghi âm không được hỗ trợ.")
     except WebSocketDisconnect:

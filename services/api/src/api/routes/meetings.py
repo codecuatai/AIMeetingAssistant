@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from ai_runtime import diarization_capabilities
+from ai_runtime.meeting_export import render_meeting_markdown
 
 from core.config import settings
 from dependencies import meeting_service, object_storage
@@ -31,6 +32,8 @@ from modules.meetings.schemas import (
     DiarizationRetryRequest,
     SpeakerMergeRequest,
     SpeakerMergeResponse,
+    SpeakerUtteranceCorrectionRequest,
+    SpeakerUtteranceCorrectionResponse,
     ExportRequest,
     ExportResponse,
     MeetingListResponse,
@@ -305,6 +308,22 @@ async def merge_speakers(meeting_id: str, request: SpeakerMergeRequest) -> Speak
                                 target_speaker=request.target_speaker, updated_utterances=count)
 
 
+@router.patch("/{meeting_id}/transcript/speaker", response_model=SpeakerUtteranceCorrectionResponse)
+async def correct_utterance_speaker(meeting_id: str, request: SpeakerUtteranceCorrectionRequest) -> SpeakerUtteranceCorrectionResponse:
+    await _record(meeting_id)
+    try:
+        await meeting_service.correct_utterance_speaker(meeting_id, request.source_id, request.speaker_label)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    await event_hub.publish(meeting_id, "transcript.speaker.corrected", {
+        "sourceId": request.source_id, "speakerLabel": request.speaker_label,
+    })
+    return SpeakerUtteranceCorrectionResponse(meeting_id=meeting_id, source_id=request.source_id,
+                                               speaker_label=request.speaker_label)
+
+
 @router.get("/{meeting_id}/assets", response_model=list[AssetResponse])
 async def list_assets(meeting_id: str) -> list[AssetResponse]:
     """Liệt kê các tệp âm thanh và bản xuất của cuộc họp."""
@@ -550,12 +569,9 @@ async def export_meeting(meeting_id: str, request: ExportRequest) -> ExportRespo
         body = json.dumps(record.summary, ensure_ascii=False, indent=2).encode("utf-8")
         extension, content_type = "json", "application/json"
     else:
-        groups = record.summary["executiveSummary8Groups"]
-        lines = [f"# {record.title}", "", str(groups["overview"]), "", "## Quyết định", ""]
-        lines.extend(f"- {item['statement']} [{', '.join(item['sourceIds'])}]" for item in groups["finalDecisions"])
-        lines.extend(["", "## Việc cần làm", ""])
-        lines.extend(f"- {item['taskDescription']} — {item.get('assignee') or 'Chưa giao'} [{', '.join(item['sourceIds'])}]" for item in groups["actionItems"])
-        body, extension, content_type = "\n".join(lines).encode("utf-8"), "md", "text/markdown"
+        body, extension, content_type = render_meeting_markdown(
+            {"title": record.title}, record.summary,
+        ), "md", "text/markdown"
     asset_id = str(uuid4())
     object_key = f"meetings/{meeting_id}/exports/{asset_id}.{extension}"
     object_storage.put(object_key, body, content_type=content_type)

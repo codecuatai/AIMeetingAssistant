@@ -16,6 +16,8 @@ docker compose up -d --force-recreate api worker
 | ----------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `AI_MODE`                     | `auto`   | API trước, tự chuyển local khi HTTP 429/402; `api_key`: chỉ API; `local`: chỉ model trên máy.                                |
 | `SPEAKER_AUTO_MERGE`          | `true`   | Trong mode `auto` với Nemotron local dự phòng, tự đối chiếu nhãn giọng ngắn bị tách lẻ bằng audio trước khi chốt transcript. |
+| `DISCUSSION_SUMMARY_V2_ENABLED` | `true` | Tạo danh sách vấn đề thảo luận có nguồn dẫn; đặt `false` để quay về prompt tóm tắt cũ cho các lần xử lý sau. |
+| `DISCUSSION_MAX_WINDOW_CHARS` | `6000` | Giới hạn ký tự transcript gửi cho mỗi cửa sổ trích xuất; worker chia tại ranh giới utterance và giữ ngữ cảnh chồng lấn. |
 | `ASR_LANGUAGE`                | `vi`     | Ngôn ngữ nhận dạng giọng nói.                                                                                                |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | `300`    | Thời gian tối đa chờ một lần gọi LLM, tính bằng giây.                                                                        |
 | `CELERY_WORKER_CONCURRENCY`   | `4`      | Số tác vụ worker có thể xử lý đồng thời trong Compose.                                                                       |

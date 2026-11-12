@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     realtime_asr_reconnect_seconds: float = Field(default=10, gt=0, le=60)
     realtime_asr_max_sessions: int = Field(default=4, ge=1, le=100)
     realtime_asr_rotation_seconds: float = Field(default=480, gt=0, le=540)
+    realtime_speaker_diarization_enabled: bool = True
+    realtime_speaker_embed_url: str = ""
+    realtime_speaker_embed_timeout_seconds: float = Field(default=1.5, gt=0, le=10)
     embedding_dimension: int = 1536
     default_organization_slug: str = "local"
     default_organization_name: str = "Local organization"

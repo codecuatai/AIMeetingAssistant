@@ -98,9 +98,9 @@ def split_transcript_at_speaker_turns(
 
 
 def fill_short_unknown_gaps(
-    rows: list[dict[str, Any]], *, max_duration: float = 2.0, max_gap: float = 0.5
+    rows: list[dict[str, Any]], *, max_duration: float = 0.25, max_gap: float = 0.5
 ) -> list[dict[str, Any]]:
-    """Bridge a short uncertain word only when the same known voice surrounds it."""
+    """Bridge only sub-word timestamp glitches, never a spoken interjection."""
     smoothed = [dict(row) for row in rows]
     for index in range(1, len(rows) - 1):
         previous, current, following = rows[index - 1:index + 2]

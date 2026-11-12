@@ -377,11 +377,17 @@ class PostgresMeetingRepository:
             ), params)).scalar_one_or_none() or {}
             aliases = {key: target if value == source else value for key, value in saved.get("aliases", {}).items()}
             aliases[source] = target
+            saved["aliases"] = aliases
+            saved["utterances"] = {
+                key: ({**value, "speakerLabel": target if value.get("speakerLabel") == source else value.get("speakerLabel")}
+                      if isinstance(value, dict) else target if value == source else value)
+                for key, value in saved.get("utterances", {}).items()
+            }
             await connection.execute(text(
                 "INSERT INTO pipeline_stage_runs (meeting_id,pipeline_revision,stage,status,output_json,completed_at) "
                 "VALUES (:id,:revision,'SPEAKER_CORRECTIONS','COMPLETED',CAST(:output AS jsonb),now()) "
                 "ON CONFLICT (meeting_id,pipeline_revision,stage) DO UPDATE SET output_json=EXCLUDED.output_json,updated_at=now()"
-            ), {**params, "output": json.dumps({"aliases": aliases})})
+            ), {**params, "output": json.dumps(saved)})
             aligned = (await connection.execute(text(
                 "SELECT output_json FROM pipeline_stage_runs WHERE meeting_id=:id AND pipeline_revision=:revision "
                 "AND stage='SPEAKER_DIARIZATION'"
@@ -397,6 +403,61 @@ class PostgresMeetingRepository:
                     "WHERE meeting_id=:id AND pipeline_revision=:revision AND stage='SPEAKER_DIARIZATION'"
                 ), {**params, "output": json.dumps(aligned)})
         return result.rowcount
+
+    async def correct_utterance_speaker(self, meeting_id: str, revision: int, source_id: str, speaker: str) -> None:
+        """Sửa một phát ngôn và checkpoint trong cùng transaction để retry giữ kết quả."""
+        params = {"id": UUID(meeting_id), "revision": revision, "source": source_id, "speaker": speaker}
+        async with self.engine.begin() as connection:
+            meeting = (await connection.execute(text(
+                "SELECT status,pipeline_revision FROM meetings WHERE id=:id FOR UPDATE"
+            ), params)).mappings().one()
+            if meeting["pipeline_revision"] != revision or meeting["status"] not in {"TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"}:
+                raise RuntimeError("Bản ghi đang thay đổi. Hãy đợi xử lý xong rồi thử lại.")
+            speaker_id = (await connection.execute(text(
+                "SELECT id FROM speakers WHERE meeting_id=:id AND provider_label=:speaker"
+            ), params)).scalar_one_or_none()
+            if speaker_id is None and speaker != "SPEAKER_UNKNOWN":
+                raise ValueError("Nhãn người nói không có trong bản ghi hiện tại.")
+            if speaker_id is None:
+                speaker_id = (await connection.execute(text(
+                    "INSERT INTO speakers (meeting_id,provider_label) VALUES (:id,:speaker) "
+                    "ON CONFLICT (meeting_id,provider_label) DO UPDATE SET provider_label=EXCLUDED.provider_label RETURNING id"
+                ), params)).scalar_one()
+            updated = (await connection.execute(text(
+                "UPDATE utterances SET speaker_id=:speaker_id WHERE meeting_id=:id AND source_id=:source "
+                "RETURNING text,start_time_seconds,end_time_seconds"
+            ), {**params, "speaker_id": speaker_id})
+            ).mappings().one_or_none()
+            if updated is None:
+                raise ValueError("Không tìm thấy câu thoại trong bản ghi hiện tại.")
+            saved = (await connection.execute(text(
+                "SELECT output_json FROM pipeline_stage_runs WHERE meeting_id=:id AND pipeline_revision=:revision "
+                "AND stage='SPEAKER_CORRECTIONS'"
+            ), params)).scalar_one_or_none() or {}
+            saved.setdefault("utterances", {})[source_id] = {
+                "speakerLabel": speaker, "text": updated["text"],
+                "startTime": float(updated["start_time_seconds"]),
+                "endTime": float(updated["end_time_seconds"]),
+            }
+            await connection.execute(text(
+                "INSERT INTO pipeline_stage_runs (meeting_id,pipeline_revision,stage,status,output_json,completed_at) "
+                "VALUES (:id,:revision,'SPEAKER_CORRECTIONS','COMPLETED',CAST(:output AS jsonb),now()) "
+                "ON CONFLICT (meeting_id,pipeline_revision,stage) DO UPDATE SET output_json=EXCLUDED.output_json,updated_at=now()"
+            ), {**params, "output": json.dumps(saved)})
+            aligned = (await connection.execute(text(
+                "SELECT output_json FROM pipeline_stage_runs WHERE meeting_id=:id AND pipeline_revision=:revision "
+                "AND stage='SPEAKER_DIARIZATION'"
+            ), params)).scalar_one_or_none()
+            if aligned:
+                for row in aligned.get("segments", []):
+                    if row.get("sourceId") == source_id:
+                        row["speakerLabel"] = speaker
+                aligned["speakerCount"] = len({row["speakerLabel"] for row in aligned.get("segments", [])
+                                               if row.get("speakerLabel") != "SPEAKER_UNKNOWN"})
+                await connection.execute(text(
+                    "UPDATE pipeline_stage_runs SET output_json=CAST(:output AS jsonb),updated_at=now() "
+                    "WHERE meeting_id=:id AND pipeline_revision=:revision AND stage='SPEAKER_DIARIZATION'"
+                ), {**params, "output": json.dumps(aligned)})
 
     async def assets(self, meeting_id: str) -> List[dict[str, object]]:
         """Liệt kê metadata các tài sản gắn với cuộc họp."""

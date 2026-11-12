@@ -1,19 +1,19 @@
-/** Hiển thị biểu mẫu đăng nhập và xử lý chuyển trang sau xác thực. */
+/** Trang đăng nhập vào không gian quản lý và đối chiếu cuộc họp. */
 "use client";
 
-import React, { Suspense, useState, useEffect } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Lock, Mail, Eye, EyeOff, Sparkles, ArrowRight, ShieldCheck, AlertCircle, Home } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
 import { useAuth } from "../../features/auth/auth-context";
+import { BrandMark } from "../../components/ui/BrandMark";
+import styles from "../auth.module.css";
 
-/** Thu thập tài khoản và đăng nhập qua auth context. */
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = searchParams.get("redirect") || "/meetings";
-
   const { login, error, clearError, isAuthenticated } = useAuth();
 
   const [email, setEmail] = useState("");
@@ -27,22 +27,20 @@ function LoginForm() {
     }
   }, [isAuthenticated, redirectTarget, router]);
 
-  /** Kiểm tra biểu mẫu và gửi dữ liệu tới dịch vụ tương ứng. */
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email || !password) return;
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!email.trim() || !password) return;
     setIsSubmitting(true);
     try {
-      await login({ email, password });
+      await login({ email: email.trim(), password });
       router.push(redirectTarget as Route);
     } catch {
-      // Error handled in auth context
+      // Lỗi được lưu trong auth context để hiển thị trên giao diện.
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  /** Điền thông tin mẫu để thử giao diện đăng nhập. */
   const handleFillDemo = () => {
     clearError();
     setEmail("duy.lead@local.dev");
@@ -50,81 +48,74 @@ function LoginForm() {
   };
 
   return (
-    <div className="auth-card">
-      <div className="auth-header">
-        <div className="auth-logo-badge">
-          <Sparkles size={24} />
-        </div>
-        <h1>AI Meeting Assistant</h1>
-        <p>Đăng nhập vào không gian làm việc để quản lý và kiểm toán các cuộc họp.</p>
+    <div className={styles.formPanel}>
+      <Link href="/" className={styles.mobileBrand}>
+        <BrandMark size={26} />
+        <span>Trợ lý họp</span>
+      </Link>
+
+      <div className={styles.formHeader}>
+        <h1>Đăng nhập</h1>
+        <p>Tiếp tục rà soát bản ghi, quyết định và việc cần làm từ các cuộc họp của bạn.</p>
       </div>
 
       {searchParams.get("redirect") && (
-        <div className="auth-notice-banner">
-          <span>Vui lòng đăng nhập để tiếp tục truy cập không gian làm việc.</span>
+        <div className={styles.noticeBanner} role="status">
+          Vui lòng đăng nhập để truy cập trang làm việc được yêu cầu.
         </div>
       )}
 
       {error && (
-        <div className="auth-error-banner" role="alert">
-          <AlertCircle size={18} className="error-icon" />
+        <div className={styles.errorBanner} role="alert">
+          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>{error}</span>
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={handleFillDemo}
-        className="demo-account-btn"
-        title="Tự động điền tài khoản mẫu"
-      >
-        <ShieldCheck size={16} />
-        <span>Điền nhanh tài khoản Demo (Duy Lead)</span>
-      </button>
-
-      <form onSubmit={handleSubmit} className="auth-form">
-        <div className="form-group">
-          <label htmlFor="email">Email làm việc</label>
-          <div className="input-wrapper">
-            <Mail size={16} className="input-icon" />
-            <input
-              id="email"
-              type="email"
-              required
-              placeholder="name@company.com"
-              value={email}
-              onChange={(e) => {
-                clearError();
-                setEmail(e.target.value);
-              }}
-              disabled={isSubmitting}
-            />
-          </div>
+      <form onSubmit={handleSubmit} className={styles.form} noValidate>
+        <div className="field-group">
+          <label className="field-label" htmlFor="login-email">
+            Email làm việc
+          </label>
+          <input
+            id="login-email"
+            type="email"
+            autoComplete="email"
+            required
+            className="input-control"
+            placeholder="ten@congty.vn"
+            value={email}
+            onChange={(event) => {
+              clearError();
+              setEmail(event.target.value);
+            }}
+            disabled={isSubmitting}
+          />
         </div>
 
-        <div className="form-group">
-          <div className="password-label-row">
-            <label htmlFor="password">Mật khẩu</label>
-          </div>
-          <div className="input-wrapper">
-            <Lock size={16} className="input-icon" />
+        <div className="field-group">
+          <label className="field-label" htmlFor="login-password">
+            Mật khẩu
+          </label>
+          <div className={styles.inputWrap}>
             <input
-              id="password"
+              id="login-password"
               type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
               required
-              placeholder="Nhập mật khẩu của bạn"
+              className={`input-control ${styles.passwordInput}`}
+              placeholder="Nhập mật khẩu"
               value={password}
-              onChange={(e) => {
+              onChange={(event) => {
                 clearError();
-                setPassword(e.target.value);
+                setPassword(event.target.value);
               }}
               disabled={isSubmitting}
             />
             <button
               type="button"
-              className="toggle-password-btn"
-              onClick={() => setShowPassword(!showPassword)}
-              tabIndex={-1}
+              className={styles.eyeBtn}
+              onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
             >
               {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -134,46 +125,97 @@ function LoginForm() {
 
         <button
           type="submit"
-          className="auth-submit-btn"
-          disabled={isSubmitting || !email || !password}
+          className="btn btn-primary btn-lg"
+          disabled={isSubmitting || !email.trim() || !password}
         >
-          {isSubmitting ? (
-            <span className="btn-spinner" />
-          ) : (
-            <>
-              <span>Đăng nhập</span>
-              <ArrowRight size={16} />
-            </>
-          )}
+          {isSubmitting && <Loader2 size={16} className="animate-spin" />}
+          <span>{isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}</span>
         </button>
       </form>
 
-      <div className="auth-footer-links">
-        <p>
+      <div className={styles.divider}>hoặc thử nhanh</div>
+
+      <button
+        type="button"
+        onClick={handleFillDemo}
+        className={`btn btn-secondary ${styles.demoBtn}`}
+        title="Điền sẵn thông tin tài khoản thử nghiệm"
+      >
+        <ShieldCheck size={16} color="var(--accent-primary)" />
+        <span>Điền tài khoản trải nghiệm (Duy Lead)</span>
+      </button>
+
+      <div className={styles.footerLinks}>
+        <span>
           Chưa có tài khoản?{" "}
-          <Link href={searchParams.get("redirect") ? `/register?redirect=${encodeURIComponent(redirectTarget)}` : "/register"} className="auth-link">
+          <Link
+            href={
+              (searchParams.get("redirect")
+                ? `/register?redirect=${encodeURIComponent(redirectTarget)}`
+                : "/register") as Route
+            }
+            className={styles.inlineLink}
+          >
             Tạo tài khoản mới
           </Link>
-        </p>
-        <div className="auth-divider">
-          <span>hoặc</span>
-        </div>
-        <Link href="/" className="guest-mode-link">
-          <Home size={14} style={{ display: "inline", marginRight: "6px" }} />
-          Quay lại Trang chủ giới thiệu
+        </span>
+        <Link href="/" className={styles.backHome}>
+          <ArrowLeft size={13} />
+          <span>Về trang giới thiệu</span>
         </Link>
       </div>
     </div>
   );
 }
 
-/** Bọc biểu mẫu đăng nhập trong trang Next.js. */
+/** Bao khung chia cột cho trang đăng nhập. */
 export default function LoginPage() {
   return (
-    <div className="auth-page-container">
-      <Suspense fallback={<div className="auth-card"><div className="auth-header"><h1>Đang tải...</h1></div></div>}>
-        <LoginForm />
-      </Suspense>
+    <div className={styles.shell}>
+      <aside className={styles.aside}>
+        <Link href="/" className={styles.brandRow}>
+          <BrandMark size={28} />
+          <span>Trợ lý họp</span>
+        </Link>
+
+        <div className={styles.asideBody}>
+          <h2 className={styles.asideTitle}>
+            Mọi biên bản đều gắn chặt với đoạn ghi âm gốc.
+          </h2>
+          <p className={styles.asideLead}>
+            Đăng nhập để mở lại danh sách cuộc họp, nghe đối chiếu từng quyết định và theo dõi
+            tiến độ công việc đã giao.
+          </p>
+          <ul className={styles.asidePoints}>
+            <li>
+              <Check size={15} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>Bản ghi tiếng Việt phân tách theo từng người phát biểu.</span>
+            </li>
+            <li>
+              <Check size={15} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>Phát lại chính xác câu nói làm căn cứ cho mỗi kết luận.</span>
+            </li>
+            <li>
+              <Check size={15} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>Ghi âm trực tiếp hoặc tải tệp lên tới 200 MB.</span>
+            </li>
+          </ul>
+        </div>
+
+        <span className={styles.asideFooter}>Không gian làm việc nội bộ · Phiên xác thực bảo mật</span>
+      </aside>
+
+      <main className={styles.main}>
+        <Suspense
+          fallback={
+            <div className={styles.formPanel}>
+              <p>Đang chuẩn bị biểu mẫu đăng nhập...</p>
+            </div>
+          }
+        >
+          <LoginForm />
+        </Suspense>
+      </main>
     </div>
   );
 }

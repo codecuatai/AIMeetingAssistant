@@ -10,6 +10,11 @@ export interface RecordingStream {
   cancel(): void;
 }
 
+export interface ChannelTelemetrySources {
+  micStream: MediaStream;
+  remoteStream?: MediaStream;
+}
+
 /** Audio capture and provider responses run independently. Retain only unacked frames. */
 export async function startRecordingStream(
   stream: MediaStream,
@@ -17,6 +22,7 @@ export async function startRecordingStream(
   revision: number,
   onStatus: (message: string) => void,
   onPreview: (preview: ApiTranscriptPreview) => void,
+  channelSources?: ChannelTelemetrySources,
 ): Promise<RecordingStream> {
   const context = new AudioContext();
   let node: AudioWorkletNode;
@@ -32,6 +38,33 @@ export async function startRecordingStream(
   const mute = context.createGain();
   mute.gain.value = 0;
   source.connect(node).connect(mute).connect(context.destination);
+
+  // Khi họp online có 2 luồng tách biệt (micro + tab), đo RMS riêng từng kênh trước khi trộn.
+  let micTapSource: MediaStreamAudioSourceNode | undefined;
+  let remoteTapSource: MediaStreamAudioSourceNode | undefined;
+  let micAnalyser: AnalyserNode | undefined;
+  let remoteAnalyser: AnalyserNode | undefined;
+  let channelTimer: ReturnType<typeof setInterval> | undefined;
+  let lastTelemetrySample = 0;
+  if (channelSources?.remoteStream) {
+    try {
+      micTapSource = context.createMediaStreamSource(channelSources.micStream);
+      remoteTapSource = context.createMediaStreamSource(
+        new MediaStream(channelSources.remoteStream.getAudioTracks()),
+      );
+      micAnalyser = context.createAnalyser();
+      remoteAnalyser = context.createAnalyser();
+      micAnalyser.fftSize = 256;
+      remoteAnalyser.fftSize = 256;
+      micTapSource.connect(micAnalyser);
+      remoteTapSource.connect(remoteAnalyser);
+    } catch {
+      micTapSource = undefined;
+      remoteTapSource = undefined;
+      micAnalyser = undefined;
+      remoteAnalyser = undefined;
+    }
+  }
   const sessionId = crypto.randomUUID();
   const url = new URL(
     process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api",
@@ -62,10 +95,15 @@ export async function startRecordingStream(
     clearTimeout(retryTimer);
     clearTimeout(stopTimer);
     clearTimeout(connectTimer);
+    if (channelTimer) clearInterval(channelTimer);
     frames.clear();
     socket?.close();
     node.port.close();
     source.disconnect();
+    micTapSource?.disconnect();
+    remoteTapSource?.disconnect();
+    micAnalyser?.disconnect();
+    remoteAnalyser?.disconnect();
     node.disconnect();
     mute.disconnect();
     void context.close();
@@ -230,6 +268,35 @@ export async function startRecordingStream(
       fail("ASR chưa sẵn sàng. Bản thu vẫn được giữ để xử lý sau khi dừng."),
     15_000,
   );
+  if (micAnalyser && remoteAnalyser) {
+    const micBuf = new Float32Array(micAnalyser.fftSize);
+    const remoteBuf = new Float32Array(remoteAnalyser.fftSize);
+    const rmsOf = (analyser: AnalyserNode, buf: Float32Array<ArrayBuffer>): number => {
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const sample = buf[i] ?? 0;
+        sum += sample * sample;
+      }
+      return Math.sqrt(sum / Math.max(1, buf.length));
+    };
+    channelTimer = setInterval(() => {
+      if (closed || !ready || !socket || socket.readyState !== WebSocket.OPEN) return;
+      if (sampleCount <= lastTelemetrySample) return;
+      const startSample = lastTelemetrySample;
+      const endSample = sampleCount;
+      lastTelemetrySample = endSample;
+      socket.send(
+        JSON.stringify({
+          type: "channel.activity",
+          startSample,
+          endSample,
+          micRms: Number(rmsOf(micAnalyser, micBuf).toFixed(5)),
+          remoteRms: Number(rmsOf(remoteAnalyser, remoteBuf).toFixed(5)),
+        }),
+      );
+    }, 250);
+  }
   connect();
   return {
     stop() {

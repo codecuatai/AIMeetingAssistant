@@ -16,17 +16,60 @@
       "required": ["overview", "technicalTopics", "finalDecisions", "tentativeDecisions", "unresolvedIssues", "actionItems", "unassignedAlerts", "lateJoinerBriefing"],
       "properties": {
         "overview": { "type": "string" },
+        "executiveSummary": { "type": "array", "items": { "$ref": "#/$defs/executiveSummaryPoint" } },
+        "discussionItems": { "type": "array", "items": { "$ref": "#/$defs/discussionItem" } },
         "technicalTopics": { "type": "array", "items": { "type": "string" } },
         "finalDecisions": { "type": "array", "items": { "$ref": "#/$defs/decisionItem" } },
         "tentativeDecisions": { "type": "array", "items": { "$ref": "#/$defs/decisionItem" } },
         "unresolvedIssues": { "type": "array", "items": { "$ref": "#/$defs/decisionItem" } },
         "actionItems": { "type": "array", "items": { "$ref": "#/$defs/actionItem" } },
         "unassignedAlerts": { "type": "array", "items": { "$ref": "#/$defs/actionItem" } },
-        "lateJoinerBriefing": { "type": "string" }
+        "lateJoinerBriefing": { "type": "string" },
+        "lateJoinerBriefingEvidence": { "type": "array", "items": { "$ref": "#/$defs/executiveSummaryPoint" } }
       }
     }
   },
   "$defs": {
+    "executiveSummaryPoint": {
+      "allOf": [
+        { "$ref": "#/$defs/evidenceRef" },
+        {
+          "type": "object",
+          "required": ["pointId", "category", "text"],
+          "properties": {
+            "pointId": { "type": "string", "minLength": 1 },
+            "category": { "enum": ["PURPOSE", "OUTCOME", "DECISION", "ACTION", "RISK", "NEXT_STEP"] },
+            "text": { "type": "string", "minLength": 1 }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "discussionItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topicId", "title", "discussion", "outcome", "status", "evidence"],
+      "properties": {
+        "topicId": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "discussion": { "type": "string", "minLength": 1 },
+        "outcome": { "type": ["string", "null"] },
+        "status": { "enum": ["DECIDED", "OPEN", "DEFERRED", "INFORMATIONAL"] },
+        "evidence": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/discussionEvidence" } }
+      }
+    },
+    "discussionEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceId", "exactQuote", "startTime", "endTime", "verificationScore"],
+      "properties": {
+        "sourceId": { "type": "string", "minLength": 1 },
+        "exactQuote": { "type": "string", "minLength": 1 },
+        "startTime": { "type": "number", "minimum": 0 },
+        "endTime": { "type": "number", "exclusiveMinimum": 0 },
+        "verificationScore": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
     "evidenceRef": {
       "type": "object",
       "required": ["sourceIds", "exactQuote", "startTime", "endTime", "verificationScore"],

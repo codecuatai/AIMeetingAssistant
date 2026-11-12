@@ -16,6 +16,8 @@ export interface LiveTranscriptSegment {
   text: string;
   speakerLabel: string;
   isFinal: boolean;
+  isSpeakerProvisional?: boolean;
+  speakerRevision?: number;
   segmentRevision?: number;
   timestampSource?: "provider" | "capture_approximate";
 }

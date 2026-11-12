@@ -4,6 +4,7 @@ import pytest
 
 from infrastructure.state import MemoryPipelineStateStore
 from pipelines.runner import PipelineRunner
+from pipelines.speaker_diarization.alignment import fill_short_unknown_gaps
 from pipelines.speech_to_text.filters.filters import apply_filters
 from pipelines.speech_to_text.models import TranscriptSegment, TranscriptWord
 
@@ -52,3 +53,47 @@ def test_manual_aliases_apply_on_retry_in_same_revision_and_preserve_evidence():
     assert rows[0]["speakerLabel"] == "SPEAKER_01"
     # Nhãn có thể đổi khi nhận dạng lại toàn bộ, nên không mang gộp sang revision mới.
     assert runner._correct_speakers("meeting", 2, rows) == rows
+
+
+def test_single_utterance_override_does_not_relabel_its_neighbors():
+    runner = object.__new__(PipelineRunner)
+    runner.state = MemoryPipelineStateStore()
+    rows = [
+        {"sourceId": "s1", "text": "Câu hỏi", "speakerLabel": "SPEAKER_00"},
+        {"sourceId": "s2", "text": "Không test luôn hả chị?", "speakerLabel": "SPEAKER_00"},
+        {"sourceId": "s3", "text": "Trả lời", "speakerLabel": "SPEAKER_00"},
+    ]
+    runner.state.complete("meeting", 1, "SPEAKER_CORRECTIONS", {"utterances": {"s2": "SPEAKER_02"}})
+    corrected = runner._correct_speakers("meeting", 1, rows)
+    assert [row["speakerLabel"] for row in corrected] == ["SPEAKER_00", "SPEAKER_02", "SPEAKER_00"]
+    assert rows[1]["speakerLabel"] == "SPEAKER_00"
+
+
+def test_utterance_fingerprint_prevents_relabeling_a_different_segment_after_retry():
+    runner = object.__new__(PipelineRunner)
+    runner.state = MemoryPipelineStateStore()
+    saved = {"speakerLabel": "SPEAKER_02", "text": "Không test luôn hả chị?", "startTime": 64.0, "endTime": 64.8}
+    runner.state.complete("meeting", 1, "SPEAKER_CORRECTIONS", {"utterances": {"s2": saved}})
+    original = {"sourceId": "s2", "text": saved["text"], "startTime": 64.0,
+                "endTime": 64.8, "speakerLabel": "SPEAKER_00"}
+    assert runner._correct_speakers("meeting", 1, [original])[0]["speakerLabel"] == "SPEAKER_02"
+    changed = {**original, "text": "Một câu khác", "startTime": 70.0, "endTime": 72.0}
+    assert runner._correct_speakers("meeting", 1, [changed])[0]["speakerLabel"] == "SPEAKER_00"
+
+
+def test_isolated_short_question_is_not_absorbed_into_surrounding_speaker():
+    rows = [
+        {"sourceId": "s1", "startTime": 10.0, "endTime": 63.6, "speakerLabel": "SPEAKER_00"},
+        {"sourceId": "s2", "startTime": 64.0, "endTime": 64.8, "speakerLabel": "SPEAKER_UNKNOWN"},
+        {"sourceId": "s3", "startTime": 65.3, "endTime": 120.2, "speakerLabel": "SPEAKER_00"},
+    ]
+    assert fill_short_unknown_gaps(rows) == rows
+
+
+def test_subword_unknown_gap_can_still_be_smoothed():
+    rows = [
+        {"startTime": 0.0, "endTime": 1.0, "speakerLabel": "SPEAKER_00"},
+        {"startTime": 1.1, "endTime": 1.2, "speakerLabel": "SPEAKER_UNKNOWN"},
+        {"startTime": 1.3, "endTime": 2.0, "speakerLabel": "SPEAKER_00"},
+    ]
+    assert fill_short_unknown_gaps(rows)[1]["speakerLabel"] == "SPEAKER_00"

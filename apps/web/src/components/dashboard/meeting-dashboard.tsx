@@ -1,47 +1,44 @@
-/** Hiển thị thẻ cuộc họp và trạng thái trên dashboard. */
+/** Trang tổng quan cuộc họp: thống kê nhanh, lọc trạng thái và danh sách biên bản. */
 "use client";
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useState, useMemo } from "react";
+import { useMemo, useState } from "react";
+import { ArrowRight, ChevronRight, FileText, Plus, Search, Trash2 } from "lucide-react";
 import type { MeetingFixture } from "../../features/meetings/model";
 import { AppShell } from "../layout/app-shell";
 import { useAuth } from "../../features/auth/auth-context";
-import {
-  Plus,
-  Sparkles,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
-  UserX,
-  FileText,
-  ChevronRight,
-  ChevronDown,
-  ArrowRight,
-  Search,
-  Filter,
-  Trash2,
-} from "lucide-react";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import styles from "./Dashboard.module.css";
 
-
-/** Đổi trạng thái nội bộ thành nhãn dễ hiểu trên giao diện. */
-function statusLabel(status: MeetingFixture["status"]): string {
-  const labels: Record<MeetingFixture["status"], string> = {
-    CREATED: "Mới tạo",
-    RECORDING: "Đang ghi âm",
-    UPLOADING: "Đang tải lên",
-    PROCESSING_SPEECH: "Đang xử lý",
-    ALIGNING_SPEAKERS: "Đang nhận diện người nói",
-    TRANSCRIPT_READY: "Bản ghi đã sẵn sàng",
-    EXTRACTING_LLM: "Đang lập biên bản",
-    VERIFIED_READY: "Đang chờ duyệt",
-    EXPORTED: "Đã hoàn tất",
-    FAILED: "Có lỗi",
-  };
-  return labels[status];
+function statusMeta(status: MeetingFixture["status"]): {
+  label: string;
+  tone: "is-ok" | "is-warn" | "is-err" | "is-accent" | "is-neutral";
+} {
+  switch (status) {
+    case "CREATED":
+      return { label: "Mới tạo", tone: "is-neutral" };
+    case "RECORDING":
+      return { label: "Đang ghi âm", tone: "is-err" };
+    case "UPLOADING":
+      return { label: "Đang tải tệp", tone: "is-accent" };
+    case "PROCESSING_SPEECH":
+      return { label: "Đang xử lý tiếng", tone: "is-accent" };
+    case "ALIGNING_SPEAKERS":
+      return { label: "Đang tách người nói", tone: "is-accent" };
+    case "TRANSCRIPT_READY":
+      return { label: "Đã có bản ghi", tone: "is-ok" };
+    case "EXTRACTING_LLM":
+      return { label: "Đang lập biên bản", tone: "is-accent" };
+    case "VERIFIED_READY":
+      return { label: "Chờ duyệt", tone: "is-warn" };
+    case "EXPORTED":
+      return { label: "Đã duyệt", tone: "is-ok" };
+    case "FAILED":
+      return { label: "Gặp lỗi", tone: "is-err" };
+  }
 }
 
-/** Định dạng ngày của cuộc họp theo giao diện. */
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -53,7 +50,17 @@ function formatDate(value: string): string {
   }).format(new Date(value));
 }
 
-/** Hiển thị thống kê và danh sách cuộc họp trên dashboard. */
+type FilterMode = "all" | "review" | "processing" | "completed" | "failed";
+
+const filterOptions: Array<{ value: FilterMode; label: string }> = [
+  { value: "all", label: "Tất cả" },
+  { value: "review", label: "Chờ duyệt" },
+  { value: "processing", label: "Đang xử lý" },
+  { value: "completed", label: "Hoàn tất" },
+  { value: "failed", label: "Có lỗi" },
+];
+
+/** Bảng tổng quan các cuộc họp và hành động nhanh. */
 export function MeetingDashboard({
   meetings,
   loading = false,
@@ -64,22 +71,23 @@ export function MeetingDashboard({
   onDelete?: (meeting: MeetingFixture) => Promise<void>;
 }) {
   const { user } = useAuth();
-  const [filterMode, setFilterMode] = useState<"all" | "review" | "processing" | "completed" | "failed">("all");
+  const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<MeetingFixture | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const actionCount = meetings.reduce(
-    (total, meeting) => total + meeting.output.executiveSummary8Groups.actionItems.length,
-    0
+    (sum, item) => sum + item.output.executiveSummary8Groups.actionItems.length,
+    0,
   );
   const unresolvedCount = meetings.reduce(
-    (total, meeting) => total + meeting.output.executiveSummary8Groups.unresolvedIssues.length,
-    0
+    (sum, item) => sum + item.output.executiveSummary8Groups.unresolvedIssues.length,
+    0,
   );
   const unassignedCount = meetings.reduce(
-    (total, meeting) =>
-      total + meeting.output.executiveSummary8Groups.actionItems.filter((item) => item.isUnassigned).length,
-    0
+    (sum, item) =>
+      sum + item.output.executiveSummary8Groups.actionItems.filter((task) => task.isUnassigned).length,
+    0,
   );
 
   const rawDate = new Intl.DateTimeFormat("vi-VN", {
@@ -92,237 +100,266 @@ export function MeetingDashboard({
   const currentDate = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
 
   const filteredMeetings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return meetings.filter((meeting) => {
-      const matchQuery =
-        !searchQuery.trim() ||
-        meeting.title.toLowerCase().includes(searchQuery.toLowerCase().trim());
-
-      if (!matchQuery) return false;
-
-      if (filterMode === "review") {
-        return meeting.status === "VERIFIED_READY";
-      }
+      if (q && !meeting.title.toLowerCase().includes(q)) return false;
+      if (filterMode === "review") return meeting.status === "VERIFIED_READY";
       if (filterMode === "completed") {
         return ["TRANSCRIPT_READY", "EXPORTED"].includes(meeting.status);
       }
       if (filterMode === "processing") {
-        return ["CREATED", "RECORDING", "UPLOADING", "PROCESSING_SPEECH", "ALIGNING_SPEAKERS", "EXTRACTING_LLM"].includes(meeting.status);
+        return [
+          "CREATED",
+          "RECORDING",
+          "UPLOADING",
+          "PROCESSING_SPEECH",
+          "ALIGNING_SPEAKERS",
+          "EXTRACTING_LLM",
+        ].includes(meeting.status);
       }
-      if (filterMode === "failed") {
-        return meeting.status === "FAILED";
-      }
+      if (filterMode === "failed") return meeting.status === "FAILED";
       return true;
     });
   }, [meetings, searchQuery, filterMode]);
 
   const latestMeeting = useMemo(
-    () => [...meetings].sort((a, b) => Date.parse(b.anchorDatetime) - Date.parse(a.anchorDatetime))[0],
+    () =>
+      [...meetings].sort(
+        (a, b) => Date.parse(b.anchorDatetime) - Date.parse(a.anchorDatetime),
+      )[0],
     [meetings],
   );
-  const latestReady = latestMeeting && ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(latestMeeting.status);
+
+  const confirmDelete = async () => {
+    if (!pendingDelete || !onDelete || deleting) return;
+    setDeleting(true);
+    try {
+      await onDelete(pendingDelete);
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <AppShell meetings={meetings}>
-      <div className="page-shell">
-        <header className="page-header">
+      <div className={styles.container}>
+        <header className={styles.header}>
           <div>
-            <span className="eyebrow">{currentDate}</span>
-            <h1>Chào bạn{user ? `, ${user.displayName}` : ""}</h1>
-            <p className="page-description">
-              Mọi điều quan trọng sau cuộc họp đều được gom lại ở đây.
+            <span className={styles.dateLine}>{currentDate}</span>
+            <h1 className={styles.title}>
+              {user ? `Xin chào, ${user.displayName}` : "Danh sách cuộc họp"}
+            </h1>
+            <p className={styles.subtitle}>
+              Theo dõi bản ghi, đối chiếu quyết định và hoàn tất việc cần làm sau mỗi buổi họp.
             </p>
           </div>
-          <Link className="button button-primary" href={"/meetings/new" as Route}>
-            <Plus size={16} /> Tạo cuộc họp
+          <Link className="btn btn-primary" href={"/meetings/new" as Route}>
+            <Plus size={16} />
+            <span>Tạo cuộc họp</span>
           </Link>
         </header>
 
-        <section className="welcome-card">
-          <div>
-            <span className="welcome-icon"><Sparkles size={20} /></span>
-            <div>
-              <strong>{latestMeeting ? "Cuộc họp gần nhất của bạn" : "Bắt đầu với cuộc họp đầu tiên"}</strong>
-              <h2>{latestMeeting?.title ?? "Chưa có cuộc họp nào"}</h2>
-              <p>
-                {latestMeeting
-                  ? latestReady
-                    ? latestMeeting.status === "TRANSCRIPT_READY" ? "Bản ghi đã sẵn sàng để xem lại." : "Biên bản đã sẵn sàng để xem lại và chia sẻ."
-                    : `Trạng thái hiện tại: ${statusLabel(latestMeeting.status)}.`
-                  : "Tải bản ghi hoặc bắt đầu ghi âm trực tiếp để tạo biên bản."}
+        {latestMeeting && (
+          <section className={styles.resumeStrip} aria-label="Cuộc họp gần nhất">
+            <div className={styles.resumeMeta}>
+              <span className={styles.resumeTag}>Cuộc họp gần nhất</span>
+              <h2 className={styles.resumeTitle}>{latestMeeting.title}</h2>
+              <p className={styles.resumeDesc}>
+                Trạng thái: {statusMeta(latestMeeting.status).label} ·{" "}
+                {formatDate(latestMeeting.anchorDatetime)}
               </p>
             </div>
+            <Link
+              className="btn btn-secondary"
+              href={`/meetings/${latestMeeting.id}` as Route}
+            >
+              <span>Mở lại cuộc họp</span>
+              <ArrowRight size={15} />
+            </Link>
+          </section>
+        )}
+
+        <section className={styles.statStrip} aria-label="Tổng hợp số liệu">
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>Cuộc họp đã lưu</span>
+            <strong className={styles.statValue}>{meetings.length}</strong>
           </div>
-          <Link
-            className="button button-light"
-            href={(latestMeeting ? `/meetings/${latestMeeting.id}` : "/meetings/new") as Route}
-          >
-            {latestMeeting ? "Mở cuộc họp" : "Tạo cuộc họp"} <ArrowRight size={14} />
-          </Link>
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>Việc cần làm</span>
+            <strong className={styles.statValue}>{actionCount}</strong>
+          </div>
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>Vấn đề chưa chốt</span>
+            <strong className={`${styles.statValue} ${unresolvedCount > 0 ? styles.isWarn : ""}`}>
+              {unresolvedCount}
+            </strong>
+          </div>
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>Việc chưa giao người nhận</span>
+            <strong className={`${styles.statValue} ${unassignedCount > 0 ? styles.isSignal : ""}`}>
+              {unassignedCount}
+            </strong>
+          </div>
         </section>
 
-        <section className="metric-grid" aria-label="Tổng quan công việc">
-          <article className="metric-card">
-            <span className="metric-icon blue">
-              <Clock size={18} />
-            </span>
-            <div>
-              <strong>{meetings.length}</strong>
-              <span>Cuộc họp đã lưu</span>
-            </div>
-          </article>
-          <article className="metric-card">
-            <span className="metric-icon green">
-              <CheckCircle2 size={18} />
-            </span>
-            <div>
-              <strong>{actionCount}</strong>
-              <span>Việc cần làm</span>
-            </div>
-          </article>
-          <article className="metric-card">
-            <span className="metric-icon amber">
-              <AlertTriangle size={18} />
-            </span>
-            <div>
-              <strong>{unresolvedCount}</strong>
-              <span>Điều chưa thống nhất</span>
-            </div>
-          </article>
-          <article className="metric-card">
-            <span className="metric-icon rose">
-              <UserX size={18} />
-            </span>
-            <div>
-              <strong>{unassignedCount}</strong>
-              <span>Việc chưa có người nhận</span>
-            </div>
-          </article>
-        </section>
-
-        <section className="content-panel">
-          <div className="panel-heading">
-            <div>
-              <h2>Cuộc họp đã lưu</h2>
-              <p>Mở lại bản ghi, biên bản hoặc danh sách việc cần làm bất cứ lúc nào.</p>
-            </div>
-
-            <div className="panel-controls">
-              <div className="dashboard-search">
-                <Search size={14} color="var(--muted)" />
-                <input
-                  type="text"
-                  placeholder="Tìm kiếm cuộc họp..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
-
-              <div className="filter-control">
+        <section aria-label="Danh sách cuộc họp">
+          <div className={styles.toolbar} style={{ marginBottom: "14px" }}>
+            <div className={styles.filterTabs} role="tablist" aria-label="Lọc theo trạng thái">
+              {filterOptions.map((option) => (
                 <button
+                  key={option.value}
                   type="button"
-                  className="filter-button"
-                  onClick={() => setShowFilterDropdown(!showFilterDropdown)}
+                  role="tab"
+                  aria-selected={filterMode === option.value}
+                  className={`${styles.filterTab} ${filterMode === option.value ? styles.active : ""}`}
+                  onClick={() => setFilterMode(option.value)}
                 >
-                  <Filter size={13} />
-                  {filterMode === "all" ? "Tất cả cuộc họp" : filterMode === "review" ? "Chờ duyệt" : filterMode === "processing" ? "Đang xử lý" : filterMode === "failed" ? "Có lỗi" : "Đã hoàn tất"}
-                  <ChevronDown size={14} />
+                  {option.label}
                 </button>
+              ))}
+            </div>
 
-                {showFilterDropdown && (
-                  <div className="filter-menu">
-                    {([
-                      ["all", "Tất cả cuộc họp"],
-                      ["review", "Đang chờ duyệt"],
-                      ["processing", "Đang xử lý"],
-                      ["completed", "Đã hoàn tất"],
-                      ["failed", "Có lỗi"],
-                    ] as const).map(([value, label]) => (
-                    <button
-                      type="button"
-                      className={filterMode === value ? "selected" : ""}
-                      key={value}
-                      onClick={() => {
-                        setFilterMode(value);
-                        setShowFilterDropdown(false);
-                      }}
-                    >
-                      {label}
-                    </button>
-                    ))}
+            <div className={styles.searchBox}>
+              <Search size={14} className={styles.searchIcon} aria-hidden="true" />
+              <input
+                type="search"
+                className={styles.searchInput}
+                placeholder="Tìm theo tên cuộc họp..."
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                aria-label="Tìm kiếm cuộc họp"
+              />
+            </div>
+          </div>
+
+          <div className={styles.ledger}>
+            <div className={styles.ledgerHead} aria-hidden="true">
+              <span>Cuộc họp</span>
+              <span>Thời gian</span>
+              <span>Tóm tắt nhanh</span>
+              <span>Trạng thái</span>
+              <span style={{ textAlign: "right" }}>Thao tác</span>
+            </div>
+
+            {loading && (
+              <>
+                {[1, 2, 3].map((item) => (
+                  <div key={item} className={styles.skeletonRow} aria-hidden="true">
+                    <div className={styles.skeletonBar} style={{ width: "42%" }} />
+                    <div className={styles.skeletonBar} style={{ width: "18%" }} />
+                    <div className={styles.skeletonBar} style={{ width: "16%" }} />
                   </div>
+                ))}
+              </>
+            )}
+
+            {!loading &&
+              filteredMeetings.map((meeting) => {
+                const groups = meeting.output.executiveSummary8Groups;
+                const badge = statusMeta(meeting.status);
+                const decisionCount = groups.finalDecisions.length + groups.unresolvedIssues.length;
+
+                return (
+                  <div className={styles.row} key={meeting.id}>
+                    <div className={styles.rowMain}>
+                      <Link
+                        href={`/meetings/${meeting.id}` as Route}
+                        className={styles.rowTitleLink}
+                      >
+                        {meeting.title}
+                      </Link>
+                      <span className={styles.rowSub}>
+                        {meeting.operationalMode === "HYBRID_AUDIT"
+                          ? "Tải tệp & rà soát"
+                          : "Ghi âm trực tiếp"}
+                      </span>
+                    </div>
+
+                    <div className={styles.rowDate}>{formatDate(meeting.anchorDatetime)}</div>
+
+                    <div className={styles.rowStats}>
+                      {groups.actionItems.length} việc · {decisionCount} điểm chốt
+                    </div>
+
+                    <div>
+                      <span className={`status-badge ${badge.tone}`}>{badge.label}</span>
+                    </div>
+
+                    <div className={styles.rowActions}>
+                      <Link
+                        href={`/meetings/${meeting.id}` as Route}
+                        className={styles.rowIconBtn}
+                        aria-label={`Mở cuộc họp ${meeting.title}`}
+                        title="Mở cuộc họp"
+                      >
+                        <ChevronRight size={16} />
+                      </Link>
+                      {onDelete && (
+                        <button
+                          type="button"
+                          className={`${styles.rowIconBtn} ${styles.isDelete}`}
+                          aria-label={`Xóa cuộc họp ${meeting.title}`}
+                          title="Xóa cuộc họp"
+                          onClick={() => setPendingDelete(meeting)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+            {!loading && filteredMeetings.length === 0 && (
+              <div className={styles.emptyState}>
+                <FileText size={28} color="var(--ink-faint)" aria-hidden="true" />
+                <strong>
+                  {meetings.length === 0
+                    ? "Chưa có cuộc họp nào được lưu"
+                    : "Không có cuộc họp khớp bộ lọc"}
+                </strong>
+                <p>
+                  {meetings.length === 0
+                    ? "Tải lên một bản ghi sẵn có hoặc mở phiên ghi âm mới để bắt đầu."
+                    : "Thử xóa từ khóa tìm kiếm hoặc chuyển sang nhóm trạng thái khác."}
+                </p>
+                {meetings.length === 0 ? (
+                  <Link href={"/meetings/new" as Route} className="btn btn-primary btn-sm">
+                    <Plus size={14} />
+                    <span>Tạo cuộc họp đầu tiên</span>
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setFilterMode("all");
+                    }}
+                  >
+                    Đặt lại bộ lọc
+                  </button>
                 )}
               </div>
-            </div>
-          </div>
-
-          {loading && <div className="empty-state"><strong>Đang tải danh sách cuộc họp...</strong></div>}
-          {!loading && <div className="meeting-list" aria-label="Danh sách cuộc họp">
-            {filteredMeetings.map((meeting) => {
-              const output = meeting.output.executiveSummary8Groups;
-              return (
-                <div className="meeting-card" key={meeting.id}>
-                  <Link className="meeting-card-link" href={`/meetings/${meeting.id}` as Route}>
-                    <span className="meeting-card-mark">
-                      <FileText size={16} />
-                    </span>
-                    <span className="meeting-card-main">
-                      <strong>{meeting.title}</strong>
-                      <small>
-                        {formatDate(meeting.anchorDatetime)} ·{" "}
-                        {meeting.operationalMode === "HYBRID_AUDIT"
-                          ? "Ghi âm và xem lại"
-                          : "Ghi âm trực tiếp"}
-                      </small>
-                    </span>
-                    <span className="meeting-card-summary">
-                      <span>{output.actionItems.length} việc</span>
-                      <span>
-                        {output.finalDecisions.length + output.unresolvedIssues.length} điều cần nhớ
-                      </span>
-                    </span>
-                    <span className={`status-pill ${meeting.status === "FAILED" ? "status-failed" : meeting.status === "EXPORTED" ? "status-complete" : meeting.status === "VERIFIED_READY" ? "status-review" : "status-processing"}`}>
-                      <i />
-                      {statusLabel(meeting.status)}
-                    </span>
-                    <span className="row-arrow">
-                      <ChevronRight size={18} />
-                    </span>
-                  </Link>
-                  {onDelete && (
-                    <button
-                      type="button"
-                      className="meeting-delete-button"
-                      aria-label={`Xóa cuộc họp ${meeting.title}`}
-                      title="Xóa cuộc họp"
-                      onClick={() => void onDelete(meeting)}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-
-            {filteredMeetings.length === 0 && (
-              <div className="empty-state">
-                <FileText size={32} color="var(--faint)" />
-                <strong>Không tìm thấy cuộc họp phù hợp</strong>
-                <span>Thử thay đổi từ khóa tìm kiếm hoặc bỏ bộ lọc.</span>
-                <button
-                  type="button"
-                  className="button button-ghost empty-reset-button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setFilterMode("all");
-                  }}
-                >
-                  Xóa bộ lọc
-                </button>
-              </div>
             )}
-          </div>}
+          </div>
         </section>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Xóa cuộc họp này?"
+        description={
+          pendingDelete
+            ? `Cuộc họp “${pendingDelete.title}” cùng toàn bộ file âm thanh, bản ghi, các nhãn người nói đã sửa và tóm tắt sẽ bị xóa vĩnh viễn.`
+            : ""
+        }
+        confirmLabel="Xóa cuộc họp"
+        busy={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => void confirmDelete()}
+      />
     </AppShell>
   );
 }

@@ -1,22 +1,53 @@
-/** Hiển thị thanh điều hướng, giao diện sáng tối và phiên người dùng. */
+/** Khung điều hướng chính, thanh bên desktop, thanh trên mobile và chuyển đổi giao diện sáng/tối. */
 "use client";
 
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Home, Plus, FileText, User, Sun, Moon, Search, LogOut, LogIn } from "lucide-react";
+import {
+  FolderKanban,
+  LogIn,
+  LogOut,
+  Menu,
+  Moon,
+  Plus,
+  Search,
+  Sun,
+  User,
+  X,
+} from "lucide-react";
 import type { MeetingFixture } from "../../features/meetings/model";
 import { api, toMeetingFixture } from "../../features/meetings/api";
 import { useAuth } from "../../features/auth/auth-context";
+import { BrandMark } from "../ui/BrandMark";
+import styles from "./AppShell.module.css";
 
-/** Hiển thị sidebar, điều hướng và thiết lập giao diện. */
-export function AppShell({ children, meetings: suppliedMeetings }: { children: React.ReactNode; meetings?: MeetingFixture[] }) {
+/** Định dạng ngày giờ gọn theo múi giờ Việt Nam. */
+function formatShortDate(value: string): string {
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+/** Bao khung điều hướng đáp ứng cho mọi màn hình sau khi đăng nhập. */
+export function AppShell({
+  children,
+  meetings: suppliedMeetings,
+}: {
+  children: React.ReactNode;
+  meetings?: MeetingFixture[];
+}) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [searchQuery, setSearchQuery] = useState("");
   const [loadedMeetings, setLoadedMeetings] = useState<MeetingFixture[]>(suppliedMeetings ?? []);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     if (suppliedMeetings) {
@@ -24,169 +55,227 @@ export function AppShell({ children, meetings: suppliedMeetings }: { children: R
       return;
     }
     let active = true;
-    api.listMeetings().then((response) => {
-      if (active) setLoadedMeetings(response.items.map((meeting) => toMeetingFixture(meeting)));
-    }).catch(() => undefined);
-    return () => { active = false; };
+    api
+      .listMeetings()
+      .then((response) => {
+        if (active) {
+          setLoadedMeetings(response.items.map((meeting) => toMeetingFixture(meeting)));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [suppliedMeetings]);
 
-  const meetings = suppliedMeetings ?? loadedMeetings;
-
   useEffect(() => {
-    const savedTheme = localStorage.getItem("ai_meeting_theme") as "light" | "dark" | null;
-    if (savedTheme) {
-      setTheme(savedTheme);
-      document.documentElement.setAttribute("data-theme", savedTheme);
+    const current = document.documentElement.getAttribute("data-theme");
+    if (current === "dark" || current === "light") {
+      setTheme(current);
+      return;
+    }
+    const saved = localStorage.getItem("ai_meeting_theme");
+    if (saved === "dark" || saved === "light") {
+      setTheme(saved);
+      document.documentElement.setAttribute("data-theme", saved);
     } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
       setTheme("dark");
       document.documentElement.setAttribute("data-theme", "dark");
     }
   }, []);
 
-  /** Đổi giữa giao diện sáng và tối. */
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
+
   const toggleTheme = () => {
-    const nextTheme = theme === "light" ? "dark" : "light";
-    setTheme(nextTheme);
-    document.documentElement.setAttribute("data-theme", nextTheme);
-    localStorage.setItem("ai_meeting_theme", nextTheme);
+    const next = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("ai_meeting_theme", next);
   };
 
-  /** Xác định mục điều hướng có khớp đường dẫn hiện tại hay không. */
-  const isActive = (href: string) => {
-    if (href === "/meetings") return pathname === "/" || pathname === "/meetings";
-    return pathname === href;
-  };
-
+  const meetings = suppliedMeetings ?? loadedMeetings;
   const filteredMeetings = meetings.filter((meeting) =>
-    meeting.title.toLowerCase().includes(searchQuery.toLowerCase().trim())
+    meeting.title.toLowerCase().includes(searchQuery.toLowerCase().trim()),
   );
 
-  /** Định dạng ngày cuộc họp trong thanh điều hướng. */
-  const formatMeetingDate = (value: string) => new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
+  const isOverviewActive = pathname === "/" || pathname === "/meetings";
 
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <Link className="sidebar-brand" href={"/meetings" as Route} aria-label="AI Meeting Assistant - Trang chủ">
-          <span className="brand-mark" aria-hidden="true">M</span>
-          <span>
+  const renderRailContent = (isMobileDrawer: boolean) => (
+    <>
+      <div className={styles.railHeader}>
+        <Link className={styles.brandLink} href={"/meetings" as Route}>
+          <BrandMark size={30} />
+          <span className={styles.brandText}>
             <strong>Trợ lý họp</strong>
-            <small>Ghi chép & tóm tắt AI</small>
+            <small>Biên bản & đối chiếu âm thanh</small>
           </span>
         </Link>
-
-        <nav className="sidebar-nav" aria-label="Điều hướng chính">
-          <p className="sidebar-label">Không gian làm việc</p>
-          <Link
-            className={`nav-item ${isActive("/meetings") ? "active" : ""}`}
-            href={"/meetings" as Route}
+        {isMobileDrawer ? (
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={() => setDrawerOpen(false)}
+            aria-label="Đóng thanh điều hướng"
           >
-            <span aria-hidden="true"><Home size={18} /></span>
-            Tổng quan
-          </Link>
-          <Link
-            className={`nav-item ${isActive("/meetings/new") ? "active" : ""}`}
-            href={"/meetings/new" as Route}
+            <X size={18} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={toggleTheme}
+            aria-label={theme === "light" ? "Chuyển sang giao diện tối" : "Chuyển sang giao diện sáng"}
+            title={theme === "light" ? "Giao diện tối" : "Giao diện sáng"}
           >
-            <span aria-hidden="true"><Plus size={18} /></span>
-            Tạo cuộc họp
-          </Link>
-        </nav>
+            {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+          </button>
+        )}
+      </div>
 
-        <div className="saved-meetings">
-          <div className="saved-heading">
-            <span>Cuộc họp đã lưu</span>
-            <span className="saved-count">{meetings.length}</span>
+      <Link className={styles.primaryAction} href={"/meetings/new" as Route}>
+        <Plus size={16} />
+        <span>Cuộc họp mới</span>
+      </Link>
+
+      <nav className={styles.navList} aria-label="Điều hướng chính">
+        <Link
+          className={`${styles.navItem} ${isOverviewActive ? styles.active : ""}`}
+          href={"/meetings" as Route}
+        >
+          <FolderKanban size={16} />
+          <span>Tổng quan cuộc họp</span>
+        </Link>
+      </nav>
+
+      <div className={styles.meetingsSection}>
+        <div className={styles.meetingsHeading}>
+          <span>Cuộc họp gần đây</span>
+          <span className={styles.meetingsCount}>{meetings.length}</span>
+        </div>
+
+        {meetings.length > 3 && (
+          <div className={styles.filterWrap}>
+            <Search size={13} className={styles.filterIcon} aria-hidden="true" />
+            <input
+              type="search"
+              className={styles.filterInput}
+              placeholder="Tìm nhanh cuộc họp..."
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              aria-label="Lọc danh sách cuộc họp gần đây"
+            />
           </div>
+        )}
 
-          {meetings.length > 3 && (
-            <div className="saved-search-wrap">
-              <div className="saved-search">
-                <Search size={12} color="var(--muted)" />
-                <input
-                  type="text"
-                  placeholder="Lọc cuộc họp..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
-            </div>
-          )}
-
+        <div className={styles.meetingsList}>
           {filteredMeetings.map((meeting) => (
             <Link
-              className={`saved-meeting ${pathname === `/meetings/${meeting.id}` ? "active" : ""}`}
-              href={`/meetings/${meeting.id}` as Route}
               key={meeting.id}
+              href={`/meetings/${meeting.id}` as Route}
+              className={`${styles.meetingRow} ${pathname === `/meetings/${meeting.id}` ? styles.active : ""}`}
             >
-              <span className="saved-meeting-icon" aria-hidden="true">
-                <FileText size={14} />
-              </span>
-              <span>
-                <strong>{meeting.title}</strong>
-                <small>{formatMeetingDate(meeting.anchorDatetime)}</small>
-              </span>
+              <span className={styles.meetingRowTitle}>{meeting.title}</span>
+              <span className={styles.meetingRowDate}>{formatShortDate(meeting.anchorDatetime)}</span>
             </Link>
           ))}
         </div>
+      </div>
 
-        <div className="sidebar-footer">
-          {user ? (
-            <>
-              <span className="avatar" aria-hidden="true" title={user.email}>
-                {user.displayName ? user.displayName.slice(0, 2).toUpperCase() : <User size={14} />}
-              </span>
-              <span className="user-info-text">
-                <strong>{user.displayName}</strong>
-                <small>{user.organizationName || user.role}</small>
-              </span>
-              <div className="footer-actions">
-                <button
-                  type="button"
-                  className="logout-btn"
-                  onClick={logout}
-                  aria-label="Đăng xuất"
-                  title="Đăng xuất"
-                >
-                  <LogOut size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="theme-toggle-btn"
-                  onClick={toggleTheme}
-                  aria-label={theme === "light" ? "Chuyển sang chế độ tối" : "Chuyển sang chế độ sáng"}
-                  title={theme === "light" ? "Chế độ tối" : "Chế độ sáng"}
-                >
-                  {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <Link href={"/login" as Route} className="login-link-btn" title="Đăng nhập tài khoản">
-                <LogIn size={14} />
-                <span>Đăng nhập</span>
-              </Link>
-              <button
-                type="button"
-                className="theme-toggle-btn"
-                onClick={toggleTheme}
-                aria-label={theme === "light" ? "Chuyển sang chế độ tối" : "Chuyển sang chế độ sáng"}
-                title={theme === "light" ? "Chế độ tối" : "Chế độ sáng"}
-              >
-                {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
-              </button>
-            </>
-          )}
-        </div>
+      <div className={styles.railFooter}>
+        {user ? (
+          <>
+            <span className={styles.avatar} aria-hidden="true">
+              {user.displayName ? user.displayName.slice(0, 2).toUpperCase() : <User size={14} />}
+            </span>
+            <span className={styles.userMeta}>
+              <strong>{user.displayName}</strong>
+              <small>{user.organizationName || user.email}</small>
+            </span>
+            <button
+              type="button"
+              className={styles.iconBtn}
+              onClick={logout}
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+            >
+              <LogOut size={15} />
+            </button>
+          </>
+        ) : (
+          <Link href={"/login" as Route} className={styles.loginLink}>
+            <LogIn size={15} />
+            <span>Đăng nhập</span>
+          </Link>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <div className={styles.shell}>
+      <aside className={styles.rail} aria-label="Thanh điều hướng bên">
+        {renderRailContent(false)}
       </aside>
-      <main className="app-main">{children}</main>
+
+      <header className={styles.mobileBar}>
+        <div className={styles.mobileLeft}>
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Mở menu điều hướng"
+            aria-expanded={drawerOpen}
+          >
+            <Menu size={18} />
+          </button>
+          <Link href={"/meetings" as Route} className={styles.mobileLeft}>
+            <BrandMark size={24} />
+            <span className={styles.mobileTitle}>Trợ lý họp</span>
+          </Link>
+        </div>
+
+        <div className={styles.mobileActions}>
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={toggleTheme}
+            aria-label={theme === "light" ? "Chuyển sang giao diện tối" : "Chuyển sang giao diện sáng"}
+          >
+            {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+          </button>
+          <Link className="btn btn-primary btn-sm" href={"/meetings/new" as Route}>
+            <Plus size={14} />
+            <span>Tạo mới</span>
+          </Link>
+        </div>
+      </header>
+
+      {drawerOpen && (
+        <div
+          className={styles.drawerBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Điều hướng"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setDrawerOpen(false);
+          }}
+        >
+          <aside className={styles.drawerPanel}>{renderRailContent(true)}</aside>
+        </div>
+      )}
+
+      <div className={styles.mainWrap}>{children}</div>
     </div>
   );
 }

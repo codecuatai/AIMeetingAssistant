@@ -33,6 +33,7 @@ def build_llm_provider(settings: LlmSettings | None = None) -> StructuredLlmProv
             model=config.model,
             request_timeout_seconds=config.request_timeout_seconds,
             temperature=None if config.provider == "gemini" else 0,
+            fallback_model="gemini-3.1-flash-lite" if config.provider == "gemini" else None,
         )
     if config.provider == "heuristic":
         return HeuristicStructuredLlm()

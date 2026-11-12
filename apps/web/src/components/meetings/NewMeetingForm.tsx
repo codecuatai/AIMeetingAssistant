@@ -1,0 +1,333 @@
+/** Biểu mẫu tạo cuộc họp mới: tải tệp hoặc mở phòng ghi âm trực tiếp. */
+"use client";
+
+import { useRouter } from "next/navigation";
+import type { Route } from "next";
+import { useState, type DragEvent, type FormEvent } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  FileAudio,
+  Loader2,
+  Mic,
+  ShieldCheck,
+  Upload,
+  X,
+} from "lucide-react";
+import { api } from "../../features/meetings/api";
+import styles from "./NewMeeting.module.css";
+
+type MeetingSource = "upload" | "record";
+
+const MAX_FILE_SIZE = 200 * 1024 * 1024;
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function toVietnamIso(value: string): string {
+  const withSeconds = value.length === 16 ? `${value}:00` : value;
+  return new Date(`${withSeconds}+07:00`).toISOString();
+}
+
+function defaultVietnamDateTime(): string {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+    .formatToParts(now)
+    .reduce<Record<string, string>>((result, part) => {
+      result[part.type] = part.value;
+      return result;
+    }, {});
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+/** Thu thập nguồn âm thanh và thông tin cơ bản để tạo cuộc họp. */
+export function NewMeetingForm() {
+  const router = useRouter();
+  const [title, setTitle] = useState("");
+  const [mode, setMode] = useState<MeetingSource>("upload");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [anchorDatetime, setAnchorDatetime] = useState(defaultVietnamDateTime);
+  const [dragActive, setDragActive] = useState(false);
+  const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  function acceptFile(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith("audio/") && !file.type.startsWith("video/")) {
+      setError("Vui lòng chọn tệp âm thanh hoặc video hợp lệ.");
+      return;
+    }
+    if (file.size > MAX_FILE_SIZE) {
+      setError("Tệp vượt quá giới hạn 200 MB. Vui lòng chọn tệp nhỏ hơn.");
+      return;
+    }
+    setError("");
+    setSelectedFile(file);
+  }
+
+  function handleDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setDragActive(false);
+    acceptFile(event.dataTransfer.files[0]);
+  }
+
+  async function openRealtimeMeeting() {
+    if (isSubmitting) return;
+    if (!title.trim()) {
+      setError("Vui lòng nhập tên cuộc họp trước khi bắt đầu.");
+      return;
+    }
+    setIsSubmitting(true);
+    setError("");
+    try {
+      const meeting = await api.createMeeting({
+        title: title.trim(),
+        anchorDatetime: toVietnamIso(anchorDatetime),
+        operationalMode: "REALTIME_STREAMING",
+      });
+      router.push(`/meetings/${meeting.meetingId}` as Route);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể mở phòng ghi âm.");
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!title.trim()) {
+      setError("Vui lòng nhập tên cuộc họp.");
+      return;
+    }
+    if (mode === "record") {
+      await openRealtimeMeeting();
+      return;
+    }
+    if (!selectedFile) {
+      setError("Vui lòng chọn tệp video hoặc âm thanh của cuộc họp.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError("");
+    try {
+      const meeting = await api.createMeeting({
+        title: title.trim(),
+        anchorDatetime: toVietnamIso(anchorDatetime),
+        operationalMode: "HYBRID_AUDIT",
+      });
+      await api.uploadAsset(meeting.meetingId, selectedFile);
+      await api.dispatchPipeline(meeting.meetingId);
+      router.push(`/meetings/${meeting.meetingId}` as Route);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể tạo cuộc họp.");
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <form className={styles.grid} onSubmit={handleSubmit} noValidate>
+      <section className={styles.panel} aria-labelledby="step-source-heading">
+        <div className={styles.panelHeading}>
+          <h2 id="step-source-heading">Nguồn âm thanh cuộc họp</h2>
+          <p>Chọn tải lên tệp sẵn có hoặc mở phiên ghi âm trực tiếp ngay trên trình duyệt.</p>
+        </div>
+
+        <div
+          className={styles.sourceSwitch}
+          role="radiogroup"
+          aria-label="Phương thức đưa âm thanh vào cuộc họp"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={mode === "upload"}
+            className={`${styles.sourceOption} ${mode === "upload" ? styles.selected : ""}`}
+            onClick={() => {
+              setMode("upload");
+              setError("");
+            }}
+          >
+            <span className={styles.sourceIcon} aria-hidden="true">
+              <Upload size={16} />
+            </span>
+            <span>
+              <strong>Tải video hoặc audio</strong>
+              <small>Dành cho cuộc họp đã ghi hình hoặc ghi âm sẵn</small>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="radio"
+            aria-checked={mode === "record"}
+            className={`${styles.sourceOption} ${mode === "record" ? styles.selected : ""}`}
+            onClick={() => {
+              setMode("record");
+              setError("");
+            }}
+          >
+            <span className={styles.sourceIcon} aria-hidden="true">
+              <Mic size={16} />
+            </span>
+            <span>
+              <strong>Ghi âm trực tiếp</strong>
+              <small>Thu âm ngay khi cuộc họp đang diễn ra</small>
+            </span>
+          </button>
+        </div>
+
+        {mode === "upload" ? (
+          <>
+            <label
+              className={`${styles.dropzone} ${dragActive ? styles.dragActive : ""}`}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={handleDrop}
+            >
+              <input
+                type="file"
+                accept="audio/*,video/*"
+                onChange={(event) => acceptFile(event.target.files?.[0])}
+              />
+              <span className={styles.dropIcon} aria-hidden="true">
+                <Upload size={20} />
+              </span>
+              <strong>Kéo thả tệp vào đây hoặc bấm để chọn từ máy</strong>
+              <span>Hệ thống sẽ tự tách tiếng, nhận diện người nói và lập biên bản</span>
+              <small>Hỗ trợ MP4, MP3, WAV, M4A, WebM, OGG · Tối đa 200 MB</small>
+            </label>
+
+            {selectedFile && (
+              <div className={styles.selectedFile}>
+                <FileAudio size={18} color="var(--accent-primary)" />
+                <div className={styles.selectedFileInfo}>
+                  <strong>{selectedFile.name}</strong>
+                  <small>{formatFileSize(selectedFile.size)} · Sẵn sàng tải lên</small>
+                </div>
+                <button
+                  type="button"
+                  className={styles.removeFileBtn}
+                  onClick={() => setSelectedFile(null)}
+                  aria-label="Bỏ tệp đã chọn"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className={styles.recordBox}>
+            <div className={styles.recordHead}>
+              <Mic size={16} color="var(--accent-signal)" />
+              <span>Chuẩn bị phiên ghi âm trực tiếp</span>
+            </div>
+            <p>
+              Sau khi mở phòng họp, bạn có thể thu microphone cá nhân hoặc kết hợp thêm âm thanh từ
+              tab / cửa sổ họp trực tuyến. Toàn bộ bản ghi được lưu lại trước khi phân tích.
+            </p>
+            <div className={styles.recordChecklist}>
+              <span>
+                <Check size={13} color="var(--accent-primary)" /> Cấp quyền microphone khi trình
+                duyệt yêu cầu
+              </span>
+              <span>
+                <Check size={13} color="var(--accent-primary)" /> Bật “Chia sẻ âm thanh” nếu thu từ
+                tab họp online
+              </span>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className={styles.errorBox} role="alert">
+            <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+            <span>{error}</span>
+          </div>
+        )}
+      </section>
+
+      <aside className={styles.panel} aria-labelledby="step-info-heading">
+        <div className={styles.panelHeading}>
+          <h2 id="step-info-heading">Thông tin cuộc họp</h2>
+          <p>Đặt tên rõ ràng để dễ tra cứu và lọc lại biên bản về sau.</p>
+        </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor="meeting-title">
+            Tên cuộc họp
+          </label>
+          <input
+            id="meeting-title"
+            className="input-control"
+            value={title}
+            onChange={(event) => {
+              setTitle(event.target.value);
+              if (error) setError("");
+            }}
+            required
+            placeholder="Ví dụ: Họp rà soát tiến độ tuần 12"
+          />
+        </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor="meeting-date">
+            Thời gian bắt đầu (giờ Việt Nam)
+          </label>
+          <input
+            id="meeting-date"
+            type="datetime-local"
+            className="input-control"
+            value={anchorDatetime}
+            onChange={(event) => setAnchorDatetime(event.target.value)}
+          />
+        </div>
+
+        <div className={styles.privacyBox}>
+          <ShieldCheck size={17} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 1 }} />
+          <div>
+            <strong>Lưu trữ nội bộ & đối chiếu nguyên bản</strong>
+            <span>Tệp âm thanh gốc được giữ lại để kiểm chứng lại từng câu trong biên bản.</span>
+          </div>
+        </div>
+
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => router.push("/meetings" as Route)}
+            disabled={isSubmitting}
+          >
+            Hủy
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+            {isSubmitting ? (
+              <>
+                <Loader2 size={15} className="animate-spin" />
+                <span>Đang khởi tạo...</span>
+              </>
+            ) : (
+              <>
+                <span>{mode === "record" ? "Mở phòng ghi âm" : "Tạo & bắt đầu xử lý"}</span>
+                <ArrowRight size={15} />
+              </>
+            )}
+          </button>
+        </div>
+      </aside>
+    </form>
+  );
+}

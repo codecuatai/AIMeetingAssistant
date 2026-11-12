@@ -84,6 +84,17 @@ class InMemoryMeetingRepository:
         record.speaker_corrections[source] = target
         return count
 
+    def correct_utterance_speaker(self, meeting_id: str, revision: int, source_id: str, speaker: str) -> None:
+        record = self._records[meeting_id]
+        labels = {row.get("speakerLabel") for row in record.utterances}
+        if speaker not in labels and speaker != "SPEAKER_UNKNOWN":
+            raise ValueError("Nhãn người nói không có trong bản ghi hiện tại.")
+        for row in record.utterances:
+            if row.get("sourceId") == source_id:
+                row["speakerLabel"] = speaker
+                return
+        raise ValueError("Không tìm thấy câu thoại trong bản ghi hiện tại.")
+
     def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
         """Lưu tài sản trong kho dữ liệu của thành phần."""
         record = self._records.get(meeting_id)

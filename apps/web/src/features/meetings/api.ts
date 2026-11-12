@@ -15,6 +15,7 @@ export function emptyMeetingOutput(meeting: ApiMeeting): MeetingOutput {
     executiveSummary8Groups: {
       overview: "Đang chờ worker xử lý nội dung cuộc họp.",
       executiveSummary: [],
+      discussionItems: [],
       technicalTopics: [],
       finalDecisions: [],
       tentativeDecisions: [],

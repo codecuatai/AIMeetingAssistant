@@ -31,6 +31,41 @@ export function applyLiveTranscriptEvent(
       source: "recording",
     } as ApiTranscriptPreview;
   }
+  if (event.eventType === "transcript.speaker.updated") {
+    const segment = event.payload.segment as
+      NonNullable<ApiTranscriptPreview["segments"]>[number] | undefined;
+    if (!segment?.sourceId) return previous;
+    const rows = previous?.segments ?? [];
+    const existing = rows.find((row) => row.sourceId === segment.sourceId);
+    if (!existing) return previous;
+    const incomingRev = segment.speakerRevision ?? 0;
+    const currentRev = existing.speakerRevision ?? 0;
+    if (
+      incomingRev <= currentRev &&
+      !(existing.speakerLabel === "SPEAKER_UNKNOWN" && segment.speakerLabel !== "SPEAKER_UNKNOWN")
+    ) {
+      return previous;
+    }
+    const updated = rows.map((row) =>
+      row.sourceId === segment.sourceId
+        ? {
+            ...row,
+            speakerLabel: segment.speakerLabel,
+            isSpeakerProvisional: segment.isSpeakerProvisional,
+            speakerRevision: incomingRev,
+          }
+        : row,
+    );
+    return {
+      ...previous,
+      sessionId: event.sessionId,
+      cursor,
+      revision,
+      status: "RECORDING",
+      source: "recording",
+      segments: updated,
+    };
+  }
   if (
     !["transcript.partial", "transcript.segment.final"].includes(
       event.eventType,

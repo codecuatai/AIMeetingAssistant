@@ -96,6 +96,7 @@ class MeetingApplicationService:
             "operationalMode": record.operational_mode.value,
             "executiveSummary8Groups": {
                 "overview": request.overview,
+                "discussionItems": [],
                 "technicalTopics": request.technical_topics,
                 "finalDecisions": [self._contract_item(item) for item in accepted_decisions if item.status.value == "FINAL"],
                 "tentativeDecisions": [self._contract_item(item) for item in accepted_decisions if item.status.value == "TENTATIVE"],
@@ -126,6 +127,12 @@ class MeetingApplicationService:
         if "SPEAKER_UNKNOWN" in {source, target}:
             raise ValueError("Không thể gộp toàn bộ các đoạn chưa xác định người nói.")
         return await self._call(self.repository.merge_speakers, meeting_id, record.pipeline_revision, source, target)
+
+    async def correct_utterance_speaker(self, meeting_id: str, source_id: str, speaker: str) -> None:
+        record = await self.get(meeting_id)
+        if record.status not in {MeetingStatus.TRANSCRIPT_READY, MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED}:
+            raise RuntimeError("Hãy đợi bản ghi hoàn tất trước khi sửa người nói.")
+        await self._call(self.repository.correct_utterance_speaker, meeting_id, record.pipeline_revision, source_id, speaker)
 
     async def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
         """Lưu tài sản trong kho dữ liệu của thành phần."""

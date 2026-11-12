@@ -17,9 +17,15 @@ from typing import Any
 from core.config import Settings
 from modules.meetings.service import MeetingApplicationService
 from modules.realtime.gemini_live import GeminiLiveConnection, LiveAsrError
+from modules.realtime.speaker_tracker import (
+    OnlineSpeakerTracker,
+    SpeakerDecision,
+    build_http_embedder,
+)
 
 SAMPLE_RATE = 16_000
 FRAME_HEADER = struct.Struct("<III")
+MAX_RING_SAMPLES = 120 * SAMPLE_RATE
 
 
 class RecordingSession:
@@ -58,6 +64,20 @@ class RecordingSession:
         self.reader: asyncio.Task[None] | None = None
         self.expiry: asyncio.Task[None] | None = None
         self.error_message: str | None = None
+        self.pcm_ring = bytearray()
+        self.ring_start_sample = 0
+        self.speaker_tasks: set[asyncio.Task[None]] = set()
+        self.speaker_tracker: OnlineSpeakerTracker | None = (
+            OnlineSpeakerTracker(
+                sample_rate=SAMPLE_RATE,
+                embedder=build_http_embedder(
+                    config.realtime_speaker_embed_url,
+                    config.realtime_speaker_embed_timeout_seconds,
+                ),
+            )
+            if config.realtime_speaker_diarization_enabled
+            else None
+        )
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -74,6 +94,9 @@ class RecordingSession:
             "text": " ".join(row["text"] for row in self.segments),
             "segments": [*self.segments, *([self.partial] if self.partial else [])],
             "isFinal": self.finalized,
+            "liveSpeakerDiarized": any(
+                row.get("speakerLabel") not in (None, "", "SPEAKER_UNKNOWN") for row in self.segments
+            ),
             "coverageComplete": self.finalized and not self.failed,
             "processingStatus": (
                 "FAILED"
@@ -129,6 +152,93 @@ class RecordingSession:
         self.reader = asyncio.create_task(self.read_provider())
         self.rotation_task = asyncio.create_task(self.rotate_periodically())
 
+    def record_channel_activity(
+        self, start_sample: int, end_sample: int, mic_rms: float, remote_rms: float
+    ) -> None:
+        if self.speaker_tracker is not None:
+            self.speaker_tracker.record_channel_activity(start_sample, end_sample, mic_rms, remote_rms)
+
+    def slice_pcm(self, start_sec: float, end_sec: float) -> bytes | None:
+        if end_sec <= start_sec:
+            return None
+        abs_start = max(self.ring_start_sample, round(start_sec * SAMPLE_RATE))
+        abs_end = min(self.samples, round(end_sec * SAMPLE_RATE))
+        if abs_end - abs_start < int(0.25 * SAMPLE_RATE):
+            return None
+        byte_start = (abs_start - self.ring_start_sample) * 2
+        byte_end = (abs_end - self.ring_start_sample) * 2
+        if byte_start < 0 or byte_end > len(self.pcm_ring) or byte_end <= byte_start:
+            return None
+        return bytes(self.pcm_ring[byte_start:byte_end])
+
+    def _spawn_speaker_task(self, coro: Any) -> None:
+        task: asyncio.Task[None] = asyncio.create_task(coro)
+        self.speaker_tasks.add(task)
+        task.add_done_callback(self.speaker_tasks.discard)
+
+    def _find_segment(self, source_id: str) -> dict[str, Any] | None:
+        if self.partial and self.partial.get("sourceId") == source_id:
+            return self.partial
+        for row in reversed(self.segments):
+            if row.get("sourceId") == source_id:
+                return row
+        return None
+
+    async def _apply_speaker_decision(self, source_id: str, decision: SpeakerDecision) -> None:
+        if self.failed:
+            return
+        updated_targets: list[dict[str, Any]] = []
+        row = self._find_segment(source_id)
+        if row is not None:
+            already_settled = (
+                bool(row.get("isFinal"))
+                and not bool(row.get("isSpeakerProvisional"))
+                and row.get("speakerLabel") not in (None, "", "SPEAKER_UNKNOWN")
+            )
+            if not (decision.provisional and already_settled):
+                prev_label = row.get("speakerLabel")
+                prev_prov = bool(row.get("isSpeakerProvisional"))
+                if prev_label != decision.speaker_label or prev_prov != decision.provisional:
+                    row["speakerLabel"] = decision.speaker_label
+                    row["isSpeakerProvisional"] = decision.provisional
+                    row["speakerRevision"] = int(row.get("speakerRevision") or 0) + 1
+                    updated_targets.append(dict(row))
+        if decision.retroactive_source_id and decision.retroactive_label:
+            retro = self._find_segment(decision.retroactive_source_id)
+            if retro is not None and retro.get("speakerLabel") != decision.retroactive_label:
+                retro["speakerLabel"] = decision.retroactive_label
+                retro["isSpeakerProvisional"] = False
+                retro["speakerRevision"] = int(retro.get("speakerRevision") or 0) + 1
+                updated_targets.append(dict(retro))
+        if not updated_targets:
+            return
+        self.cursor += 1
+        for item in updated_targets:
+            self.emit("transcript.speaker.updated", segment=item)
+        if any(item.get("isFinal") for item in updated_targets) or (
+            time.monotonic() - self.last_snapshot_at >= 2
+        ):
+            with suppress(Exception):
+                await self.persist()
+
+    async def _run_partial_speaker(self, source_id: str, start: float, end: float) -> None:
+        if self.speaker_tracker is None:
+            return
+        decision = await self.speaker_tracker.classify_partial(
+            source_id, start, end, self.slice_pcm
+        )
+        if decision is not None:
+            await self._apply_speaker_decision(source_id, decision)
+
+    async def _run_final_speaker(self, source_id: str, start: float, end: float) -> None:
+        if self.speaker_tracker is None:
+            return
+        decision = await self.speaker_tracker.classify_final(
+            source_id, start, end, self.slice_pcm
+        )
+        if decision is not None:
+            await self._apply_speaker_decision(source_id, decision)
+
     async def read_provider(self) -> None:
         try:
             async for hypothesis in self.provider.hypotheses():
@@ -152,12 +262,23 @@ class RecordingSession:
                     if hypothesis.end is not None
                     else self.samples / SAMPLE_RATE
                 )
-                row = {
+                end = max(start, end)
+                # Giữ lại nhãn đã đoán trên partial của cùng sourceId để tránh chớp nháy UI.
+                inherited_speaker = "SPEAKER_UNKNOWN"
+                inherited_provisional = False
+                if self.partial and self.partial.get("sourceId") == source_id:
+                    inherited_speaker = str(self.partial.get("speakerLabel") or "SPEAKER_UNKNOWN")
+                    inherited_provisional = bool(self.partial.get("isSpeakerProvisional"))
+                row: dict[str, Any] = {
                     "sourceId": source_id,
                     "text": text,
                     "startTime": start,
-                    "endTime": max(start, end),
-                    "speakerLabel": "SPEAKER_UNKNOWN",
+                    "endTime": end,
+                    "speakerLabel": inherited_speaker,
+                    "isSpeakerProvisional": inherited_provisional,
+                    "speakerRevision": int(self.partial.get("speakerRevision") or 0)
+                    if self.partial and self.partial.get("sourceId") == source_id
+                    else 0,
                     "isFinal": hypothesis.final,
                     "segmentRevision": self.cursor,
                     "timestampSource": "provider"
@@ -173,11 +294,19 @@ class RecordingSession:
                     await self.persist()  # A final is never emitted before durable commit.
                     self.emit("transcript.segment.final", segment=row)
                     self.final_received.set()
+                    if text and self.speaker_tracker is not None:
+                        self._spawn_speaker_task(self._run_final_speaker(source_id, start, end))
                 else:
                     if self.partial and self.partial["text"] == text:
                         continue
                     self.partial = row if text else None
                     self.emit("transcript.partial", segment=row)
+                    if (
+                        text
+                        and self.speaker_tracker is not None
+                        and self.speaker_tracker.should_classify_partial(source_id, start, end)
+                    ):
+                        self._spawn_speaker_task(self._run_partial_speaker(source_id, start, end))
                     if time.monotonic() - self.last_snapshot_at >= 2:
                         await self.persist()
         except asyncio.CancelledError:
@@ -207,16 +336,22 @@ class RecordingSession:
         if sequence != self.sequence + 1 or start != self.samples:
             raise LiveAsrError("Thiếu audio frame; cần kết nối lại từ mốc đã xác nhận.")
         # Reject stale owners/revisions even when a client keeps its socket open.
-        if time.monotonic() - self.last_guard_at >= 0.5:
+        if time.monotonic() - self.last_guard_at >= 2.0:
             record = await self.service.get(self.meeting_id)
             if record.pipeline_revision != self.revision or record.status.value != "RECORDING":
                 raise LiveAsrError("Cuộc họp không còn trong phiên ghi này.")
             self.last_guard_at = time.monotonic()
         await asyncio.wait_for(self.provider.send_audio(pcm), 3)
         self.sequence, self.samples = sequence, start + count
+        if self.speaker_tracker is not None:
+            self.pcm_ring.extend(pcm)
+            excess_samples = (len(self.pcm_ring) // 2) - MAX_RING_SAMPLES
+            if excess_samples > 0:
+                del self.pcm_ring[: excess_samples * 2]
+                self.ring_start_sample += excess_samples
         # RMS only tracks whether a tail needs draining. It never discards audio.
         samples = struct.unpack(f"<{count}h", pcm)
-        if sum(value * value for value in samples) / count > 100 * 100:
+        if sum(value * value for value in samples) / count > 250 * 250:
             self.last_voice_sample = self.samples
         self.emit("audio.ack", sequence=self.sequence, sampleCount=self.samples)
 
@@ -240,6 +375,10 @@ class RecordingSession:
                     )
                 if self.partial:
                     raise TimeoutError
+                pending_speakers = list(self.speaker_tasks)
+                if pending_speakers:
+                    with suppress(Exception):
+                        await asyncio.wait(pending_speakers, timeout=0.6)
                 self.finalized = True
                 self.stopping = False
                 self.cursor += 1
@@ -263,6 +402,9 @@ class RecordingSession:
         self.emit("session.error", message=message, recoverable=False)
 
     async def close_provider(self) -> None:
+        for task in list(self.speaker_tasks):
+            if task is not asyncio.current_task():
+                task.cancel()
         rotation = self.rotation_task
         if rotation is not None and rotation is not asyncio.current_task():
             rotation.cancel()

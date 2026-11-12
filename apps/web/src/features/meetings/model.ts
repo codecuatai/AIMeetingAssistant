@@ -12,6 +12,7 @@ export interface TranscriptUtterance {
   isRetracted: boolean;
   isLive?: boolean;
   isFinal?: boolean;
+  isSpeakerProvisional?: boolean;
   timestampSource?: "provider" | "capture_approximate";
 }
 
