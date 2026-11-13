@@ -506,14 +506,16 @@ async def create_action(meeting_id: str, request: ActionCreateRequest) -> dict[s
 
 def _rank_citations(question: str, rows: list[dict[str, object]], limit: int) -> list[dict[str, object]]:
     """Xếp hạng đoạn bằng chứng phù hợp nhất với câu hỏi."""
-    terms = {term.casefold() for term in question.split() if len(term) > 2}
+    terms = {term.casefold() for term in question.split() if len(term) >= 2}
     ranked: list[tuple[int, dict[str, object]]] = []
     for row in rows:
-        text = str(row["text"])
+        text = str(row.get("text") or "")
         score = sum(1 for term in terms if term in text.casefold())
         if score:
             ranked.append((score, row))
     ranked.sort(key=lambda pair: pair[0], reverse=True)
+    if not ranked and rows:
+        return [{**row, "score": 0.5} for row in rows[:limit]]
     return [{**row, "score": min(1.0, score / max(len(terms), 1))} for score, row in ranked[:limit]]
 
 

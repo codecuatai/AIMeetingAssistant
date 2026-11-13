@@ -66,32 +66,47 @@ def answer_from_evidence(
     if settings.llm_provider != "gemini":
         payload["temperature"] = 0
     key_values = settings.gemini_api_keys if settings.llm_provider == "gemini" else (settings.llm_api_key,)
-    api_key = _key_pool(key_values or (settings.llm_api_key,)).next_key()
-    req = request.Request(
-        f"{settings.llm_base_url.rstrip('/')}/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    try:
-        with request.urlopen(req, timeout=settings.llm_request_timeout_seconds) as response:
-            data = json.loads(response.read().decode("utf-8"))
-    except error.HTTPError as exc:
-        if settings.ai_mode == "auto" and settings.local_fallback is not None and is_quota_error(exc):
-            local = settings.model_copy(update={
-                key: value for key, value in settings.local_fallback.as_settings().items()
-                if key in Settings.model_fields
-            })
-            return answer_from_evidence(question, citations, local)
+    candidate_models = [settings.llm_model]
+    if settings.llm_provider == "gemini" and settings.llm_model != "gemini-3.1-flash-lite":
+        candidate_models.append("gemini-3.1-flash-lite")
+
+    data = None
+    last_http_exc = None
+    for chosen_model in candidate_models:
+        payload["model"] = chosen_model
+        api_key = _key_pool(key_values or (settings.llm_api_key,)).next_key()
+        req = request.Request(
+            f"{settings.llm_base_url.rstrip('/')}/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with request.urlopen(req, timeout=settings.llm_request_timeout_seconds) as response:
+                data = json.loads(response.read().decode("utf-8"))
+                break
+        except error.HTTPError as exc:
+            last_http_exc = exc
+            if exc.code in {500, 502, 503, 504} and chosen_model != candidate_models[-1]:
+                continue
+            if settings.ai_mode == "auto" and settings.local_fallback is not None and is_quota_error(exc):
+                local = settings.model_copy(update={
+                    key: value for key, value in settings.local_fallback.as_settings().items()
+                    if key in Settings.model_fields
+                })
+                return answer_from_evidence(question, citations, local)
+            raise ChatLlmError("LLM API từ chối yêu cầu; kiểm tra key, hạn mức và cấu hình.") from None
+        except (error.URLError, OSError, TimeoutError) as exc:
+            # Không đưa phản hồi lỗi của nhà cung cấp hoặc thông tin xác thực ra client.
+            raise ChatLlmError("Không thể kết nối LLM để trả lời. Hãy kiểm tra dịch vụ và cấu hình model.") from exc
+        except (ValueError, UnicodeError) as exc:
+            raise ChatLlmError("LLM trả về dữ liệu hỏi đáp không hợp lệ.") from exc
+
+    if data is None and last_http_exc:
         raise ChatLlmError("LLM API từ chối yêu cầu; kiểm tra key, hạn mức và cấu hình.") from None
-    except (error.URLError, OSError, TimeoutError) as exc:
-        # Không đưa phản hồi lỗi của nhà cung cấp hoặc thông tin xác thực ra client.
-        raise ChatLlmError("Không thể kết nối LLM để trả lời. Hãy kiểm tra dịch vụ và cấu hình model.") from exc
-    except (ValueError, UnicodeError) as exc:
-        raise ChatLlmError("LLM trả về dữ liệu hỏi đáp không hợp lệ.") from exc
 
     try:
         result = json.loads(data["choices"][0]["message"]["content"])
