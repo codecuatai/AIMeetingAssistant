@@ -23,7 +23,7 @@ def load_sources():
     with open(SOURCES_FILE, "r", encoding="utf-8") as f:
         return json.load(f)
 
-def run_single_benchmark(item, max_wait_seconds=600):
+def run_single_benchmark(item, max_wait_seconds=None):
     video_id = item["id"]
     title = f"Benchmark: {item['title']}"
     file_path = os.path.join(RAW_DIR, f"{video_id}.mp4")
@@ -33,19 +33,21 @@ def run_single_benchmark(item, max_wait_seconds=600):
         return None
 
     file_size = os.path.getsize(file_path)
+    if max_wait_seconds is None:
+        max_wait_seconds = max(600, int(item.get("duration_minutes", 10) * 60 * 1.5))
     print(f"\n=======================================================", flush=True)
     print(f"[*] Starting Benchmark: {video_id} ({item['duration_minutes']} min, {file_size/1024/1024:.2f} MB)", flush=True)
     print(f"    Title: {item['title']}", flush=True)
 
-    if file_size > 209715200:
-        print(f"[-] File size {file_size} exceeds 200MB limit. Skipping.", flush=True)
+    if file_size > 450000000:
+        print(f"[-] File size {file_size} exceeds 450MB limit. Skipping.", flush=True)
         return {
             "id": video_id,
             "title": item["title"],
             "status": "SKIPPED_SIZE_LIMIT",
             "file_size_mb": round(file_size / 1024 / 1024, 2),
             "duration_minutes": item["duration_minutes"],
-            "error": "File exceeds default 200MB upload limit"
+            "error": "File exceeds default 450MB upload limit"
         }
 
     # 1. Create meeting
@@ -259,27 +261,12 @@ def main():
     sources = load_sources()
     print(f"Total videos in dataset: {len(sources)}")
 
-    # Target list of videos to run
-    # If specific IDs are passed via argv, use them, otherwise pick representative set
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 1 and sys.argv[1] not in ("--all", "all"):
         target_ids = sys.argv[1:]
     else:
-        # Pick 6 diverse representative videos of varying lengths and types:
-        # - video 3 (3.2m, Scrum test) - already done, will re-benchmark or use
-        # - video 12 (7.1m, Support case study)
-        # - video 10 (7.9m, Daily scrum case study)
-        # - video 4 (10.0m, Student intern real meeting)
-        # - video 1 (10.4m, Daily scrum real team)
-        # - video 8 (15.1m, Scrum process case study)
-        target_ids = [
-            "vietnamese_daily_scrum_3",
-            "vietnamese_daily_support_12",
-            "vietnamese_daily_scrum_case_10",
-            "vietnamese_daily_scrum_4",
-            "vietnamese_daily_scrum_1",
-            "vietnamese_scrum_process_8"
-        ]
+        target_ids = [item["id"] for item in sources]
 
+    print(f"Target videos to benchmark ({len(target_ids)}): {target_ids}")
     for item in sources:
         if item["id"] in target_ids:
             run_single_benchmark(item)

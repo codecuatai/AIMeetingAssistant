@@ -86,6 +86,7 @@ type TabProgress = "complete" | "processing" | "failed" | "pending";
 
 function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress> {
   const status = fixture.status;
+  const isLive = fixture.operationalMode === "REALTIME_STREAMING";
   const liveRecording = status === "RECORDING";
   const liveSpeechRunning =
     liveRecording && fixture.transcriptPreview?.processingStatus === "RUNNING";
@@ -113,45 +114,50 @@ function getTabProgress(fixture: MeetingFixture): Record<MeetingTab, TabProgress
           : status === "UPLOADING"
             ? "processing"
             : "pending";
+
   const audio: TabProgress =
     stage("MEDIA_INGESTION") === "FAILED" || audioRun === "FAILED"
       ? "failed"
-      : liveRecording
-        ? "processing"
-        : audioRun === "RUNNING"
+      : audioRun === "COMPLETED" || hasNormalized || transcriptFinished || speakerRun === "COMPLETED"
+        ? "complete"
+        : liveRecording || audioRun === "RUNNING" || (hasOriginal && status === "UPLOADING") || (isLive && status === "PROCESSING_SPEECH")
           ? "processing"
-          : audioRun === "COMPLETED" || hasNormalized
-            ? "complete"
-            : hasOriginal && status === "UPLOADING"
-              ? "processing"
-              : "pending";
+          : "pending";
+
   const transcript: TabProgress =
-    speakerRetryRun === "RUNNING" || status === "ALIGNING_SPEAKERS" || liveSpeechRunning
-      ? "processing"
-      : speechRun === "FAILED" || speakerRun === "FAILED" || speakerRetryRun === "FAILED"
-        ? "failed"
-        : speakerRun === "COMPLETED" || (transcriptFinished && !speechRun)
-          ? "complete"
-          : speechRun === "RUNNING" ||
+    speechRun === "FAILED" || speakerRun === "FAILED" || speakerRetryRun === "FAILED"
+      ? "failed"
+      : speakerRun === "COMPLETED" || (transcriptFinished && !speechRun)
+        ? "complete"
+        : isLive
+          ? status !== "FAILED" && !llmFinished && (liveRecording || liveSpeechRunning || ["UPLOADING", "PROCESSING_SPEECH", "ALIGNING_SPEAKERS"].includes(status) || speakerRetryRun === "RUNNING" || speechRun === "RUNNING" || speakerRun === "RUNNING")
+            ? "processing"
+            : "pending"
+          : speakerRetryRun === "RUNNING" ||
+              status === "ALIGNING_SPEAKERS" ||
+              speechRun === "RUNNING" ||
               speakerRun === "RUNNING" ||
               ["PROCESSING_SPEECH", "ALIGNING_SPEAKERS"].includes(status)
             ? "processing"
             : "pending";
+
   const summary: TabProgress =
-    intelligenceRun === "COMPLETED" || (llmFinished && !intelligenceRun)
-      ? "complete"
-      : status === "EXTRACTING_LLM" || intelligenceRun === "RUNNING"
-        ? "processing"
-        : intelligenceRun === "FAILED"
-          ? "failed"
+    intelligenceRun === "FAILED"
+      ? "failed"
+      : intelligenceRun === "COMPLETED" || (llmFinished && !intelligenceRun)
+        ? "complete"
+        : status === "EXTRACTING_LLM" || intelligenceRun === "RUNNING" || (isLive && transcript === "complete" && !llmFinished && status !== "FAILED")
+          ? "processing"
           : "pending";
-  const extracted: TabProgress = summary === "complete" ? "complete" : "pending";
+
+  const extracted: TabProgress = summary === "complete" ? "complete" : summary === "processing" ? "processing" : "pending";
+
   const chat: TabProgress =
     ragRun === "FAILED"
       ? "failed"
       : ragRun === "COMPLETED" || (llmFinished && !ragRun)
         ? "complete"
-        : ragRun === "RUNNING"
+        : ragRun === "RUNNING" || (isLive && summary === "complete" && !llmFinished && status !== "FAILED")
           ? "processing"
           : "pending";
 
