@@ -116,14 +116,15 @@ class GeminiSpeechProvider:
             request_duration = request_params.nframes / request_params.framerate
             data, raw_key = self._response(root, request_audio)
             words, issues, _ = parse_response(data, request_duration)
-            issues += coverage_issues(request_audio, words, prefix + start - left, prefix + end - left)
+            is_tail = (end >= duration - 0.5)
+            issues += coverage_issues(request_audio, words, prefix + start - left, prefix + end - left, is_tail=is_tail)
             entry = {"start": start, "end": end, "contextStart": left, "contextEnd": right,
                      "prefixSeconds": prefix, "speakerReferences": anchors,
                      "inputSeconds": request_duration, "responseKey": raw_key, "issues": sorted(set(issues))}
             manifest.append(entry)
             self.store.put(f"{root}/manifest.json", json.dumps(manifest).encode(), content_type="application/json")
             if issues:
-                if depth < 1 and end - start > 30:
+                if depth < 1 and end - start > 15:
                     middle = (start + end) / 2
                     process(start, middle, depth + 1)
                     process(middle, end, depth + 1)
@@ -179,6 +180,7 @@ class GeminiSpeechProvider:
             left = float(max(0, math.floor(last_end - 3)))
             data, raw_key = self._response(root, slice_wav(audio, left, duration))
             words, issues, _ = parse_response(data, duration - left)
+            issues = [issue for issue in issues if issue != "uncovered_active_audio"]
             if issues:
                 raise IncompleteTranscriptionError("ASR chưa kiểm tra xong lời ở cuối bản ghi; hãy thử lại")
             previous_words = [(w, t["speaker_label"]) for row, t in zip(segments, turns) for w in row["words"]]

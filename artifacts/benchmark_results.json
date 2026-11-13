@@ -1,0 +1,636 @@
+[
+  {
+    "id": "vietnamese_daily_support_12",
+    "meeting_id": "49f3946c-69b2-4d25-b998-f94b0753d657",
+    "title": "Scrum Master | 7.4 Nếu team cần support thì Scrum Master cần làm gì?",
+    "channel": "Cộng đồng CrossTech",
+    "type": "scrum_support_case_study",
+    "duration_minutes": 7.1,
+    "file_size_mb": 26.76,
+    "status": "VERIFIED_READY",
+    "total_pipeline_time_s": 105.36,
+    "upload_time_s": 0.38,
+    "stages": {
+      "MEDIA_INGESTION": {
+        "status": "COMPLETED",
+        "duration_s": 0.07,
+        "started_at": "2026-11-13 11:52:45.973786+00:00",
+        "completed_at": "2026-11-13 11:52:46.048471+00:00"
+      },
+      "AUDIO_PREPROCESSING": {
+        "status": "COMPLETED",
+        "duration_s": 7.7,
+        "started_at": "2026-11-13 11:52:46.053397+00:00",
+        "completed_at": "2026-11-13 11:52:53.756527+00:00"
+      },
+      "SPEECH_TO_TEXT": {
+        "status": "COMPLETED",
+        "duration_s": 93.56,
+        "started_at": "2026-11-13 11:52:53.796312+00:00",
+        "completed_at": "2026-11-13 11:54:27.355136+00:00"
+      },
+      "ASR_PREVIEW": {
+        "status": "COMPLETED",
+        "duration_s": 93.52,
+        "started_at": "2026-11-13 11:52:53.811412+00:00",
+        "completed_at": "2026-11-13 11:54:27.331000+00:00"
+      },
+      "SPEAKER_DIARIZATION": {
+        "status": "COMPLETED",
+        "duration_s": 0.14,
+        "started_at": "2026-11-13 11:54:27.369309+00:00",
+        "completed_at": "2026-11-13 11:54:27.510265+00:00"
+      },
+      "INTELLIGENCE": {
+        "status": "COMPLETED",
+        "duration_s": 3.09,
+        "started_at": "2026-11-13 11:54:27.542248+00:00",
+        "completed_at": "2026-11-13 11:54:30.634956+00:00"
+      },
+      "RAG_INDEXING": {
+        "status": "COMPLETED",
+        "duration_s": 0.03,
+        "started_at": "2026-11-13 11:54:27.542975+00:00",
+        "completed_at": "2026-11-13 11:54:27.575418+00:00"
+      }
+    },
+    "assets_count": 7,
+    "transcript": {
+      "utterance_count": 10,
+      "total_words": 1676,
+      "words_per_minute": 236.1,
+      "unique_speakers": [
+        "SPEAKER_01",
+        "SPEAKER_02"
+      ],
+      "speaker_distribution_seconds": {
+        "SPEAKER_01": 8.2,
+        "SPEAKER_02": 376.6
+      },
+      "sample_utterances": [
+        {
+          "speaker": "SPEAKER_01",
+          "start": 9.2,
+          "end": 15.8,
+          "text": "Nếu mà mà bây giờ em cũng khó tìm cái người nào đó để support em thì thì Scrum Master sẽ làm gì trong trường hợp đó?"
+        },
+        {
+          "speaker": "SPEAKER_02",
+          "start": 16.6,
+          "end": 114.6,
+          "text": "Ờ thì ví dụ như team của em thì bọn em bị bắt ở chỗ back end đi chẳng hạn, xong rồi là ờ cái Scrum team của em thì có mộ..."
+        },
+        {
+          "speaker": "SPEAKER_01",
+          "start": 119.0,
+          "end": 119.9,
+          "text": "Dạ em nghĩ là cái"
+        }
+      ]
+    },
+    "summary": {
+      "overview": "Thảo luận về vai trò và hành động của Scrum Master khi team gặp khó khăn về kỹ thuật hoặc thiếu hụt nhân sự. Cảnh báo về việc bổ sung nhân sự không phải lúc nào cũng giúp dự án nhanh hơn và có thể gây tốn kém chi phí hoặc giảm hiệu suất. Việc thêm người vào dự án không phải lúc nào cũng giúp tăng tốc độ, đôi khi còn gây ra tình trạng quá tải và chậm tiến độ do chi phí phối hợp.",
+      "technical_topics": [
+        "Scrum Master roles",
+        "Resource allocation",
+        "Project management efficiency",
+        "quản lý dự án",
+        "hiệu suất nhân sự",
+        "phương pháp tự học"
+      ],
+      "discussion_count": 4,
+      "discussion_titles": [
+        "Quy trình xử lý khi team gặp tắc nghẽn kỹ thuật",
+        "Đánh giá hiệu quả của việc bổ sung nhân sự",
+        "Tối ưu hóa nhân sự: Thêm người hay cắt người",
+        "Phương pháp tự học qua video"
+      ],
+      "decision_count": 0,
+      "decisions": [],
+      "action_count": 0,
+      "actions": [],
+      "unassigned_count": 0
+    }
+  },
+  {
+    "id": "vietnamese_daily_scrum_3",
+    "meeting_id": "92250f71-e60d-4dc9-98c9-f5eaf76eda20",
+    "title": "SCRUM MASTER | 4.12 Chạy thử một daily meeting thực sự thì nó có thể thế nào?",
+    "channel": "Cộng đồng CrossTech",
+    "type": "daily_scrum",
+    "duration_minutes": 3.2,
+    "file_size_mb": 16.36,
+    "status": "VERIFIED_READY",
+    "total_pipeline_time_s": 9.06,
+    "upload_time_s": 0.2,
+    "stages": {
+      "MEDIA_INGESTION": {
+        "status": "COMPLETED",
+        "duration_s": 0.04,
+        "started_at": "2026-11-13 11:54:54.558038+00:00",
+        "completed_at": "2026-11-13 11:54:54.600843+00:00"
+      },
+      "AUDIO_PREPROCESSING": {
+        "status": "COMPLETED",
+        "duration_s": 3.58,
+        "started_at": "2026-11-13 11:54:54.606127+00:00",
+        "completed_at": "2026-11-13 11:54:58.183173+00:00"
+      },
+      "SPEECH_TO_TEXT": {
+        "status": "COMPLETED",
+        "duration_s": 0.06,
+        "started_at": "2026-11-13 11:54:58.207227+00:00",
+        "completed_at": "2026-11-13 11:54:58.269780+00:00"
+      },
+      "ASR_PREVIEW": {
+        "status": "COMPLETED",
+        "duration_s": 0.03,
+        "started_at": "2026-11-13 11:54:58.219878+00:00",
+        "completed_at": "2026-11-13 11:54:58.253905+00:00"
+      },
+      "SPEAKER_DIARIZATION": {
+        "status": "COMPLETED",
+        "duration_s": 0.08,
+        "started_at": "2026-11-13 11:54:58.278281+00:00",
+        "completed_at": "2026-11-13 11:54:58.358373+00:00"
+      },
+      "RAG_INDEXING": {
+        "status": "COMPLETED",
+        "duration_s": 0.02,
+        "started_at": "2026-11-13 11:54:58.381389+00:00",
+        "completed_at": "2026-11-13 11:54:58.404930+00:00"
+      },
+      "INTELLIGENCE": {
+        "status": "COMPLETED",
+        "duration_s": 2.83,
+        "started_at": "2026-11-13 11:54:58.386575+00:00",
+        "completed_at": "2026-11-13 11:55:01.212041+00:00"
+      }
+    },
+    "assets_count": 7,
+    "transcript": {
+      "utterance_count": 9,
+      "total_words": 736,
+      "words_per_minute": 230.0,
+      "unique_speakers": [
+        "SPEAKER_01",
+        "SPEAKER_UNKNOWN"
+      ],
+      "speaker_distribution_seconds": {
+        "SPEAKER_01": 163.9,
+        "SPEAKER_UNKNOWN": 0.1
+      },
+      "sample_utterances": [
+        {
+          "speaker": "SPEAKER_01",
+          "start": 9.1,
+          "end": 88.1,
+          "text": "Quay trở lại là cái hot picking đúng không? Thì ok đối với ticket này thì Thương ơi Thương làm test thì không biết là ti..."
+        },
+        {
+          "speaker": "SPEAKER_01",
+          "start": 91.5,
+          "end": 120.1,
+          "text": "Moving tiếp tiếp tiếp xong ví dụ đi hết tất cả các ticket đi và làm ơn rằng là ticket nào đang hay là mình tập trung trư..."
+        },
+        {
+          "speaker": "SPEAKER_01",
+          "start": 120.1,
+          "end": 161.3,
+          "text": "ha, ví dụ bạn bạn nó sẽ báo cáo liên quan đến cái chuyện mà mà ticket này đi chẳng hạn. Mình bảo là mọi người có muốn up..."
+        }
+      ]
+    },
+    "summary": {
+      "overview": "Thiết lập quy trình điều phối họp cập nhật ticket để tăng tính chủ động và tự giác của các thành viên. Thống nhất việc các thành viên phải tự cập nhật trạng thái ticket thay vì để người quản lý làm thay.",
+      "technical_topics": [
+        "Ticket status updates",
+        "Task tracking"
+      ],
+      "discussion_count": 1,
+      "discussion_titles": [
+        "Quy trình cập nhật trạng thái ticket trong cuộc họp"
+      ],
+      "decision_count": 0,
+      "decisions": [],
+      "action_count": 0,
+      "actions": [],
+      "unassigned_count": 0
+    }
+  },
+  {
+    "id": "vietnamese_daily_scrum_case_10",
+    "meeting_id": "49140ba7-a35c-4605-a85b-c2084d80de25",
+    "title": "Scrum Master | 7.1 Tình huống thực tế trong Daily meeting mà Scrum Master cần xử lý",
+    "channel": "Cộng đồng CrossTech",
+    "type": "daily_scrum_case_study",
+    "duration_minutes": 7.9,
+    "file_size_mb": 28.06,
+    "status": "VERIFIED_READY",
+    "total_pipeline_time_s": 147.39,
+    "upload_time_s": 0.36,
+    "stages": {
+      "MEDIA_INGESTION": {
+        "status": "COMPLETED",
+        "duration_s": 0.08,
+        "started_at": "2026-11-13 11:55:08.199202+00:00",
+        "completed_at": "2026-11-13 11:55:08.278054+00:00"
+      },
+      "AUDIO_PREPROCESSING": {
+        "status": "COMPLETED",
+        "duration_s": 8.46,
+        "started_at": "2026-11-13 11:55:08.283151+00:00",
+        "completed_at": "2026-11-13 11:55:16.746649+00:00"
+      },
+      "SPEECH_TO_TEXT": {
+        "status": "COMPLETED",
+        "duration_s": 130.35,
+        "started_at": "2026-11-13 11:55:16.771815+00:00",
+        "completed_at": "2026-11-13 11:57:27.125342+00:00"
+      },
+      "ASR_PREVIEW": {
+        "status": "COMPLETED",
+        "duration_s": 130.28,
+        "started_at": "2026-11-13 11:55:16.796769+00:00",
+        "completed_at": "2026-11-13 11:57:27.072225+00:00"
+      },
+      "SPEAKER_DIARIZATION": {
+        "status": "COMPLETED",
+        "duration_s": 0.22,
+        "started_at": "2026-11-13 11:57:27.137903+00:00",
+        "completed_at": "2026-11-13 11:57:27.360811+00:00"
+      },
+      "RAG_INDEXING": {
+        "status": "COMPLETED",
+        "duration_s": 0.03,
+        "started_at": "2026-11-13 11:57:27.393025+00:00",
+        "completed_at": "2026-11-13 11:57:27.423670+00:00"
+      },
+      "INTELLIGENCE": {
+        "status": "COMPLETED",
+        "duration_s": 5.24,
+        "started_at": "2026-11-13 11:57:27.394124+00:00",
+        "completed_at": "2026-11-13 11:57:32.634113+00:00"
+      }
+    },
+    "assets_count": 7,
+    "transcript": {
+      "utterance_count": 36,
+      "total_words": 1382,
+      "words_per_minute": 174.9,
+      "unique_speakers": [
+        "SPEAKER_01",
+        "SPEAKER_02",
+        "SPEAKER_03",
+        "SPEAKER_04"
+      ],
+      "speaker_distribution_seconds": {
+        "SPEAKER_01": 90.4,
+        "SPEAKER_02": 246.6,
+        "SPEAKER_03": 28.5,
+        "SPEAKER_04": 22.0
+      },
+      "sample_utterances": [
+        {
+          "speaker": "SPEAKER_01",
+          "start": 9.7,
+          "end": 10.6,
+          "text": "Là cái meeting ảnh gì em?"
+        },
+        {
+          "speaker": "SPEAKER_02",
+          "start": 15.8,
+          "end": 16.7,
+          "text": "Cái này là không chị?"
+        },
+        {
+          "speaker": "SPEAKER_01",
+          "start": 17.8,
+          "end": 18.2,
+          "text": "Ờ đúng."
+        }
+      ]
+    },
+    "summary": {
+      "overview": "Xác định mục đích của buổi daily meeting là để cập nhật công việc hàng ngày và nắm bắt tiến độ dự án. Các vấn đề phát sinh chưa thể giải quyết ngay trong thời gian ngắn sẽ được thảo luận riêng giữa các bên liên quan sau cuộc họp. Thảo luận về cách thức tổ chức công việc, chuyển giao kiến thức trong team và cách vận hành buổi họp daily hiệu quả.",
+      "technical_topics": [
+        "Daily meeting",
+        "Tiến độ dự án",
+        "Quy trình vận hành nhóm",
+        "Scrum",
+        "Knowledge transfer"
+      ],
+      "discussion_count": 4,
+      "discussion_titles": [
+        "Thời gian và cách xử lý các câu hỏi vượt quá thời lượng daily meeting",
+        "Sự tham gia của SCM trong các buổi daily meeting",
+        "Chuyển giao công việc và kiến thức trong team",
+        "Tổ chức và thời gian họp Daily Scrum"
+      ],
+      "decision_count": 0,
+      "decisions": [],
+      "action_count": 0,
+      "actions": [],
+      "unassigned_count": 0
+    }
+  },
+  {
+    "id": "vietnamese_daily_scrum_4",
+    "meeting_id": "21a9f525-3ddd-44a4-a915-cf5950633f5d",
+    "title": "[Nhật ký thực tập tại VTĐ] 022025_Nhóm 4_Meeting Day 13",
+    "channel": "Việt Trí Đạo",
+    "type": "daily_scrum",
+    "duration_minutes": 10.0,
+    "file_size_mb": 40.88,
+    "status": "VERIFIED_READY",
+    "total_pipeline_time_s": 165.56,
+    "upload_time_s": 0.53,
+    "stages": {
+      "MEDIA_INGESTION": {
+        "status": "COMPLETED",
+        "duration_s": 0.11,
+        "started_at": "2026-11-13 11:57:50.937794+00:00",
+        "completed_at": "2026-11-13 11:57:51.043699+00:00"
+      },
+      "AUDIO_PREPROCESSING": {
+        "status": "COMPLETED",
+        "duration_s": 10.8,
+        "started_at": "2026-11-13 11:57:51.048724+00:00",
+        "completed_at": "2026-11-13 11:58:01.849687+00:00"
+      },
+      "SPEECH_TO_TEXT": {
+        "status": "COMPLETED",
+        "duration_s": 131.84,
+        "started_at": "2026-11-13 11:58:01.905234+00:00",
+        "completed_at": "2026-11-13 12:00:13.744320+00:00"
+      },
+      "ASR_PREVIEW": {
+        "status": "COMPLETED",
+        "duration_s": 131.77,
+        "started_at": "2026-11-13 11:58:01.926609+00:00",
+        "completed_at": "2026-11-13 12:00:13.695650+00:00"
+      },
+      "SPEAKER_DIARIZATION": {
+        "status": "COMPLETED",
+        "duration_s": 0.2,
+        "started_at": "2026-11-13 12:00:13.753988+00:00",
+        "completed_at": "2026-11-13 12:00:13.958492+00:00"
+      },
+      "INTELLIGENCE": {
+        "status": "COMPLETED",
+        "duration_s": 19.85,
+        "started_at": "2026-11-13 12:00:13.996042+00:00",
+        "completed_at": "2026-11-13 12:00:33.842663+00:00"
+      },
+      "RAG_INDEXING": {
+        "status": "COMPLETED",
+        "duration_s": 0.02,
+        "started_at": "2026-11-13 12:00:13.999211+00:00",
+        "completed_at": "2026-11-13 12:00:14.023719+00:00"
+      }
+    },
+    "assets_count": 7,
+    "transcript": {
+      "utterance_count": 29,
+      "total_words": 592,
+      "words_per_minute": 59.2,
+      "unique_speakers": [
+        "SPEAKER_UNKNOWN",
+        "SPEAKER_01",
+        "SPEAKER_02",
+        "SPEAKER_03"
+      ],
+      "speaker_distribution_seconds": {
+        "SPEAKER_UNKNOWN": 84.0,
+        "SPEAKER_01": 76.6,
+        "SPEAKER_02": 25.6,
+        "SPEAKER_03": 11.6
+      },
+      "sample_utterances": [
+        {
+          "speaker": "SPEAKER_UNKNOWN",
+          "start": 7.0,
+          "end": 9.7,
+          "text": "À sorry mọi người. Bây giờ mình bắt đầu vào cuộc họp nhé."
+        },
+        {
+          "speaker": "SPEAKER_UNKNOWN",
+          "start": 23.6,
+          "end": 61.3,
+          "text": "Thì việc đầu tiên thì mentor có dặn là ngoài có nhiều bạn cố tình trốn cuộc họp sang các cuộc họp khác của nhóm. Ví dụ h..."
+        },
+        {
+          "speaker": "SPEAKER_UNKNOWN",
+          "start": 66.4,
+          "end": 94.4,
+          "text": "Các bạn vẫn còn nghĩ đến task liên quan đến kỹ thuật mới thực sự là quan trọng nhất thì tốt hơn là làm dự án riêng mình ..."
+        }
+      ]
+    },
+    "summary": {
+      "overview": "Mentor cảnh báo về việc thành viên trốn họp chung và nhắc nhở rằng công việc kỹ thuật chỉ chiếm khoảng 30%, phần lớn thời gian dành cho quy trình, phân tích yêu cầu và họp hành. Nhóm thống nhất công việc hôm nay: Dev tiếp tục viết và chỉnh sửa code, Tester viết tiếp test case và chỉnh sửa theo trên.",
+      "technical_topics": [
+        "Quy trình dự án",
+        "User story và Test case",
+        "Cơ sở dữ liệu và xử lý ngày nghỉ lễ"
+      ],
+      "discussion_count": 5,
+      "discussion_titles": [
+        "Cảnh báo từ mentor về thái độ tham gia họp và tỷ lệ công việc dự án",
+        "Phân công công việc tiếp theo cho Dev và Tester",
+        "Phân định trách nhiệm về user story và test case",
+        "Thảo luận về cơ sở dữ liệu xử lý ngày nghỉ lễ",
+        "Quản lý xung đột và duy trì sự đoàn kết trong nhóm"
+      ],
+      "decision_count": 0,
+      "decisions": [],
+      "action_count": 4,
+      "actions": [
+        {
+          "task": "Dev tiếp tục viết và chỉnh sửa code",
+          "assignee": null,
+          "priority": "MEDIUM",
+          "quote": "Dev sẽ code tiếp và chỉnh sửa code theo phần Tester sẽ viết tiếp test cây và chỉnh sửa theo trên"
+        },
+        {
+          "task": "Tester viết tiếp test case và chỉnh sửa theo trên",
+          "assignee": null,
+          "priority": "MEDIUM",
+          "quote": "Dev sẽ code tiếp và chỉnh sửa code theo phần Tester sẽ viết tiếp test cây và chỉnh sửa theo trên"
+        },
+        {
+          "task": "Gửi các thay đổi về nhóm năm",
+          "assignee": null,
+          "priority": "MEDIUM",
+          "quote": "Cái có gì thay đổi thì gửi lại nhóm năm nhé."
+        },
+        {
+          "task": "Nhóm năm cập nhật lại tình hình của day 12",
+          "assignee": null,
+          "priority": "MEDIUM",
+          "quote": "Năm nhóm cập nhật lại tình hình của day 12 nhé."
+        }
+      ],
+      "unassigned_count": 4
+    }
+  },
+  {
+    "id": "vietnamese_daily_scrum_1",
+    "meeting_id": "826f41d0-17ed-4a1f-be23-8a34316924ab",
+    "title": "Daily Scrum",
+    "channel": "Tuấn Anh",
+    "type": "daily_scrum",
+    "duration_minutes": 10.4,
+    "file_size_mb": 108.87,
+    "status": "FAILED",
+    "total_pipeline_time_s": 282.84,
+    "upload_time_s": 1.34,
+    "stages": {
+      "MEDIA_INGESTION": {
+        "status": "COMPLETED",
+        "duration_s": 0.27,
+        "started_at": "2026-11-13 12:00:53.568449+00:00",
+        "completed_at": "2026-11-13 12:00:53.834785+00:00"
+      },
+      "AUDIO_PREPROCESSING": {
+        "status": "COMPLETED",
+        "duration_s": 11.74,
+        "started_at": "2026-11-13 12:00:53.840201+00:00",
+        "completed_at": "2026-11-13 12:01:05.576684+00:00"
+      },
+      "SPEECH_TO_TEXT": {
+        "status": "FAILED",
+        "duration_s": null,
+        "started_at": "2026-11-13 12:05:35.779882+00:00",
+        "completed_at": "None"
+      },
+      "ASR_PREVIEW": {
+        "status": "COMPLETED",
+        "duration_s": 0.12,
+        "started_at": "2026-11-13 12:05:35.795040+00:00",
+        "completed_at": "2026-11-13 12:05:35.911927+00:00"
+      }
+    },
+    "assets_count": 7,
+    "transcript": {},
+    "summary": {}
+  },
+  {
+    "id": "vietnamese_daily_scrum_2",
+    "meeting_id": "8747a2f4-34cc-4289-bb90-ab90fee75291",
+    "title": "Sprint 1 - Daily Scrum Meeting - Day 6",
+    "channel": "Trinh Truong",
+    "type": "daily_scrum",
+    "duration_minutes": 10.0,
+    "file_size_mb": 97.33,
+    "status": "VERIFIED_READY",
+    "total_pipeline_time_s": 168.51,
+    "upload_time_s": 1.2,
+    "stages": {
+      "MEDIA_INGESTION": {
+        "status": "COMPLETED",
+        "duration_s": 0.26,
+        "started_at": "2026-11-13 12:06:14.846832+00:00",
+        "completed_at": "2026-11-13 12:06:15.108152+00:00"
+      },
+      "AUDIO_PREPROCESSING": {
+        "status": "COMPLETED",
+        "duration_s": 14.09,
+        "started_at": "2026-11-13 12:06:15.113167+00:00",
+        "completed_at": "2026-11-13 12:06:29.202244+00:00"
+      },
+      "SPEECH_TO_TEXT": {
+        "status": "COMPLETED",
+        "duration_s": 143.35,
+        "started_at": "2026-11-13 12:06:29.229634+00:00",
+        "completed_at": "2026-11-13 12:08:52.577308+00:00"
+      },
+      "ASR_PREVIEW": {
+        "status": "COMPLETED",
+        "duration_s": 143.27,
+        "started_at": "2026-11-13 12:06:29.242599+00:00",
+        "completed_at": "2026-11-13 12:08:52.515398+00:00"
+      },
+      "SPEAKER_DIARIZATION": {
+        "status": "COMPLETED",
+        "duration_s": 0.25,
+        "started_at": "2026-11-13 12:08:52.587052+00:00",
+        "completed_at": "2026-11-13 12:08:52.839330+00:00"
+      },
+      "RAG_INDEXING": {
+        "status": "COMPLETED",
+        "duration_s": 0.03,
+        "started_at": "2026-11-13 12:08:52.871285+00:00",
+        "completed_at": "2026-11-13 12:08:52.900697+00:00"
+      },
+      "INTELLIGENCE": {
+        "status": "COMPLETED",
+        "duration_s": 7.45,
+        "started_at": "2026-11-13 12:08:52.873927+00:00",
+        "completed_at": "2026-11-13 12:09:00.322477+00:00"
+      }
+    },
+    "assets_count": 7,
+    "transcript": {
+      "utterance_count": 45,
+      "total_words": 836,
+      "words_per_minute": 83.6,
+      "unique_speakers": [
+        "SPEAKER_01",
+        "SPEAKER_UNKNOWN",
+        "SPEAKER_02",
+        "SPEAKER_03",
+        "SPEAKER_04",
+        "SPEAKER_05"
+      ],
+      "speaker_distribution_seconds": {
+        "SPEAKER_01": 114.7,
+        "SPEAKER_UNKNOWN": 74.6,
+        "SPEAKER_02": 78.1,
+        "SPEAKER_03": 37.1,
+        "SPEAKER_04": 7.5,
+        "SPEAKER_05": 37.1
+      },
+      "sample_utterances": [
+        {
+          "speaker": "SPEAKER_01",
+          "start": 1.7,
+          "end": 71.4,
+          "text": "Ờ về tiến độ ngày hôm nay thì nhóm mình làm chợ tốt và tập trung sản phẩm là về đồ điện tử. Thì ở đây có cái ngày hôm na..."
+        },
+        {
+          "speaker": "SPEAKER_UNKNOWN",
+          "start": 72.1,
+          "end": 72.4,
+          "text": "Lỗi gì?"
+        },
+        {
+          "speaker": "SPEAKER_01",
+          "start": 74.2,
+          "end": 89.0,
+          "text": "Lỗi là do import cái thư viện react select nó bị xung đột version với cái mấy cái thư viện cũ cho nên bây giờ phải cài l..."
+        }
+      ]
+    },
+    "summary": {
+      "overview": "Nhóm báo cáo tiến độ công việc dự án Chợ Tốt tập trung vào sản phẩm đồ điện tử. Task giao diện trang chi tiết sản phẩm chưa hoàn thành do lỗi xung đột version thư viện react select.",
+      "technical_topics": [
+        "React Select",
+        "API",
+        "Đăng nhập Google",
+        "Trạng thái sản phẩm"
+      ],
+      "discussion_count": 3,
+      "discussion_titles": [
+        "Tiến độ công việc và sự cố cài đặt môi trường",
+        "Báo cáo công việc gọi API và đăng nhập Google",
+        "Thống nhất kiểu dữ liệu trạng thái sản phẩm"
+      ],
+      "decision_count": 0,
+      "decisions": [],
+      "action_count": 0,
+      "actions": [],
+      "unassigned_count": 0
+    }
+  }
+]

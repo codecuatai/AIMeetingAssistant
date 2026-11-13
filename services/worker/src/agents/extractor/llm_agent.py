@@ -12,6 +12,7 @@ from pipelines.intelligence.aliasing import serialize_transcript_for_llm
 from providers.llm.config import LlmSettings
 from providers.llm.factory import build_llm_provider
 from providers.llm.heuristic import HeuristicStructuredLlm
+from agents.verifier.grounding import _normalize_source_id
 
 
 EXTRACTION_PROMPT = """Analyze the transcript and return one JSON object with exactly these keys:
@@ -27,21 +28,21 @@ Write discussion in one or two short sentences; do not retell the transcript, re
 or include action lists. State WHAT was agreed in outcome, in one short sentence.
 If nothing was agreed, use null. Preserve uncertainty. A preference is not a decision.
 Each discussion item has topicId, title, discussion, outcome (string or null),
-status (DECIDED, OPEN, DEFERRED, INFORMATIONAL), evidence (array of {sourceId, exactQuote}),
-coveredSourceIds (all source IDs considered part of the issue, including evidence IDs),
-and outcomeSourceId (source ID of the explicit final agreement, or null).
+status (DECIDED, OPEN, DEFERRED, INFORMATIONAL), evidence (array of {sourceId, exactQuote} using string IDs like "s1"),
+coveredSourceIds (all source IDs considered part of the issue like ["s1", "s2"]),
+and outcomeSourceId (source ID of the explicit final agreement like "s1", or null).
 Use at least one evidence quote per item. Quote verbatim words of the source utterance, without
 the [sourceId] or <speaker:...> prefix. For DECIDED, cite the explicit final agreement in evidence.
 Speaker labels are uncertain voice labels, not personal identities. Never infer a name or owner from them.
 executiveSummary is a separate short reading aid: 3-5 points when supported, fewer with little evidence.
 Each executiveSummary point needs pointId, category (PURPOSE, OUTCOME, DECISION, ACTION, RISK,
-NEXT_STEP), text, sourceIds and exactQuote. technicalTopics lists explicitly discussed topic names.
+NEXT_STEP), text, sourceIds (array of string IDs like ["s1", "s2"]) and exactQuote. technicalTopics lists explicitly discussed topic names.
 lateJoinerBriefing is an array of the same evidence-bearing point objects, or [].
 Only include explicit decisions; each has decisionId, status (FINAL, TENTATIVE, UNRESOLVED),
-statement, sourceIds, exactQuote. Only include explicit future commitments as actionItems,
-never completed work. Each action has taskId, taskDescription, assignee (name or null),
-priority (LOW, MEDIUM, HIGH), category (GENERAL), sourceIds and exactQuote.
-Never invent owner, deadline, decision or consensus. All arrays must be present. Output JSON only."""
+statement, sourceIds (array of string IDs like ["s1", "s2"]), exactQuote. Only include explicit future commitments as actionItems,
+never completed work. Each action has taskId, taskDescription, assignee (explicitly mentioned person name, role, or team such as "Dev", "Tester", "BA", or null if completely unspecified),
+priority (LOW, MEDIUM, HIGH), category (GENERAL), sourceIds (array of string IDs like ["s1", "s2"]) and exactQuote.
+Never invent owner, deadline, decision or consensus; only use assignees directly stated in the text. Always format source IDs as string IDs with 's' prefix (e.g. "s1", "s2"). All arrays must be present. Output JSON only."""
 
 LEGACY_PROMPT = """Analyze this meeting transcript and return JSON with schemaVersion,
 executiveSummary, technicalTopics, lateJoinerBriefing, decisions and actionItems.
@@ -50,7 +51,7 @@ points when supported, fewer when evidence is limited. Each point has pointId, c
 text, sourceIds and exactQuote. technicalTopics is an array of discussed topic names.
 lateJoinerBriefing is an array of the same point objects. Decisions have decisionId,
 status, statement, sourceIds and exactQuote. Actions have taskId, taskDescription,
-assignee, priority, category, sourceIds and exactQuote. Only include explicit decisions
+assignee (explicitly mentioned person name, role, or team, or null), priority, category, sourceIds and exactQuote. Only include explicit decisions
 and future commitments. Never invent facts. Return JSON only."""
 
 AUDIT_PROMPT = """Find only substantive discussion issues missing from the existing discussionItems.
@@ -109,8 +110,8 @@ def _audit_context(lines: list[str], proposal: Mapping[str, object]) -> list[str
     for item in items:
         if not isinstance(item, dict):
             continue
-        covered.update(str(value) for value in item.get("coveredSourceIds", []))
-        covered.update(str(ref.get("sourceId")) for ref in item.get("evidence", []) if isinstance(ref, dict))
+        covered.update(_normalize_source_id(value) for value in item.get("coveredSourceIds", []))
+        covered.update(_normalize_source_id(ref.get("sourceId")) for ref in item.get("evidence", []) if isinstance(ref, dict))
     uncovered = [index for index, line in enumerate(lines) if _source_id(line) not in covered]
     if not uncovered:
         return []
@@ -162,10 +163,10 @@ def _combine_window_proposals(proposals: list[dict[str, object]]) -> dict[str, o
                 raise ValueError("discussion items must be objects")
             item = dict(raw)
             title = str(item.get("title", "")).casefold().strip()
-            sources = {str(ref.get("sourceId")) for ref in item.get("evidence", []) if isinstance(ref, dict)}
+            sources = {_normalize_source_id(ref.get("sourceId")) for ref in item.get("evidence", []) if isinstance(ref, dict)}
             duplicate = next((existing for existing in issues
                               if title and title == str(existing.get("title", "")).casefold().strip()
-                              and sources.intersection(str(ref.get("sourceId")) for ref in existing.get("evidence", []) if isinstance(ref, dict))), None)
+                              and sources.intersection(_normalize_source_id(ref.get("sourceId")) for ref in existing.get("evidence", []) if isinstance(ref, dict))), None)
             if duplicate is None:
                 issues.append(item)
                 continue

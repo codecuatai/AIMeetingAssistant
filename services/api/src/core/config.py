@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     s3_region: str = "us-east-1"
     jwt_secret: str = Field(default="replace-me-before-production-32-chars-secret", repr=False)
     jwt_issuer: str = "ai-meeting-assistant"
-    max_upload_bytes: int = 209_715_200
+    max_upload_bytes: int = 450_000_000
     signed_url_ttl_seconds: int = 900
     evidence_quote_threshold: float = 0.85
     # Tóm tắt và hỏi đáp luôn hoạt động; cấu hình dưới đây chọn LLM thực thi.

@@ -53,3 +53,4 @@ Thumbs.db
 # Local streaming benchmark evidence contains audio and transcript excerpts.
 /artifacts/e2e/pcm-streaming-2026-10-30/
 *.mp4
+.agents/

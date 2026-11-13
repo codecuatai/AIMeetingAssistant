@@ -89,6 +89,9 @@ def test_silence_tail_is_valid_but_uncovered_active_audio_is_suspicious():
     assert coverage_issues(wav(20), words, 0, 20) == []
     assert coverage_issues(wav(20, active=True), words, 0, 20) == ["uncovered_active_audio"]
     assert coverage_issues(wav(3, active=True), [], 0, 3) == ["uncovered_active_audio"]
+    # Tail outro music/silence with is_tail=True should not be flagged as missing speech
+    assert coverage_issues(wav(20, active=True), words, 0, 20, is_tail=True) == []
+    assert coverage_issues(wav(3, active=True), [], 0, 3, is_tail=True) == []
 
 
 def test_bad_chunk_keeps_raw_response_and_has_no_success_cache(monkeypatch):

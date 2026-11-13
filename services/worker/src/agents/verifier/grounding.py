@@ -43,6 +43,20 @@ def _is_exact_quote(quote: str, source: str) -> bool:
     return bool(normalized_quote) and normalized_quote in normalized_source
 
 
+def _normalize_source_id(raw_id: Any) -> str:
+    """Normalize source id to standard 'sN' format (e.g. 24 -> 's24', '[s24]' -> 's24')."""
+    if raw_id is None:
+        return ""
+    s = str(raw_id).strip().strip("[]")
+    if not s:
+        return ""
+    if s.isdigit():
+        return f"s{s}"
+    if s.lower().startswith("s") and s[1:].isdigit():
+        return f"s{s[1:]}"
+    return s
+
+
 class GroundingVerifier:
     """Reject proposal claims that cannot be anchored to transcript evidence."""
 
@@ -77,7 +91,8 @@ class GroundingVerifier:
                 if collection_name == "discussionItems":
                     self._verify_discussion(item, index, evidence, accepted["discussionItems"], rejected)
                     continue
-                source_ids = [str(source_id) for source_id in item.get("sourceIds", [])]
+                source_ids = [_normalize_source_id(source_id) for source_id in item.get("sourceIds", [])]
+                source_ids = [sid for sid in source_ids if sid]
                 rows = [evidence[source_id] for source_id in source_ids if source_id in evidence]
                 quote = _quote_without_context(item.get("exactQuote", item.get("statement", item.get("taskDescription", item.get("text", "")))))
                 item_id = str(item.get("pointId", item.get("decisionId", item.get("taskId", f"{collection_name}-{index}"))))
@@ -107,6 +122,12 @@ class GroundingVerifier:
                         continue
                 elif collection_name == "actionItems":
                     hydrated.setdefault("assignee", None)
+                    if hydrated.get("assignee") is not None:
+                        raw_assignee = str(hydrated["assignee"]).strip()
+                        if not raw_assignee or raw_assignee.lower() in {"null", "none", "unassigned", "chưa giao", "chưa rõ"}:
+                            hydrated["assignee"] = None
+                        else:
+                            hydrated["assignee"] = raw_assignee
                     hydrated.setdefault("isUnassigned", hydrated["assignee"] is None)
                     hydrated.setdefault("priority", "MEDIUM")
                     hydrated.setdefault("category", "GENERAL")
@@ -143,7 +164,7 @@ class GroundingVerifier:
             if not isinstance(ref, dict):
                 rejected.append({"itemId": f"{topic_id}:evidence-{ref_index}", "reason": "expected an object"})
                 continue
-            source_id = str(ref.get("sourceId", ""))
+            source_id = _normalize_source_id(ref.get("sourceId", ""))
             row = evidence.get(source_id)
             quote = _quote_without_context(ref.get("exactQuote", ""))
             if row is None:
@@ -175,7 +196,7 @@ class GroundingVerifier:
             outcome = None
         else:
             outcome = str(item["outcome"]).strip() if item.get("outcome") is not None else None
-            outcome_id = str(item.get("outcomeSourceId") or "")
+            outcome_id = _normalize_source_id(item.get("outcomeSourceId") or "")
             outcome_refs = [ref for ref in valid if ref["sourceId"] == outcome_id]
             if status == "DECIDED" and (repaired_quote or not outcome or not outcome_refs
                                         or not any(_explicit_decision_quote(ref["exactQuote"]) for ref in outcome_refs)):

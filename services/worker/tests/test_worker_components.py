@@ -157,6 +157,41 @@ def test_grounding_verifier_rejects_unsupported_claim() -> None:
     assert rejected[0]["itemId"] == "d2"
 
 
+def test_grounding_verifier_normalizes_integer_and_bracketed_source_ids() -> None:
+    """Kiểm tra GroundingVerifier tự động chuẩn hóa sourceIds dạng số hoặc trong ngoặc [sN]."""
+    proposal = {
+        "decisions": [
+            {"decisionId": "d1", "status": "FINAL", "statement": "Chốt giữ nguyên API.", "sourceIds": [1], "exactQuote": "Chốt giữ nguyên API."},
+        ],
+        "actionItems": [
+            {"taskId": "t1", "taskDescription": "Kiểm thử API", "assignee": "Tester", "sourceIds": [2], "exactQuote": "Tester viết tiếp test case"},
+            {"taskId": "t2", "taskDescription": "Chưa giao ai", "assignee": "null", "sourceIds": ["[s2]"], "exactQuote": "Tester viết tiếp test case"},
+        ],
+        "discussionItems": [
+            {
+                "topicId": "top1",
+                "title": "Chủ đề API",
+                "discussion": "Bàn về API.",
+                "status": "INFORMATIONAL",
+                "evidence": [{"sourceId": 1, "exactQuote": "Chốt giữ nguyên API."}],
+            }
+        ]
+    }
+    utterances = [
+        {"sourceId": "s1", "startTime": 0.0, "endTime": 1.0, "text": "Chốt giữ nguyên API."},
+        {"sourceId": "s2", "startTime": 1.5, "endTime": 3.0, "text": "Tester viết tiếp test case"},
+    ]
+    verified, rejected = GroundingVerifier().verify(proposal, utterances)
+    assert len(verified["decisions"]) == 1
+    assert verified["decisions"][0]["sourceIds"] == ["s1"]
+    assert len(verified["actionItems"]) == 2
+    assert verified["actionItems"][0]["assignee"] == "Tester"
+    assert verified["actionItems"][0]["isUnassigned"] is False
+    assert verified["actionItems"][1]["assignee"] is None
+    assert verified["actionItems"][1]["isUnassigned"] is True
+    assert len(verified["discussionItems"]) == 1
+
+
 def test_pipeline_state_is_idempotent_and_rag_is_deterministic() -> None:
     """Kiểm tra pipeline trạng thái is idempotent and rag is deterministic theo hợp đồng của hệ thống."""
     state = MemoryPipelineStateStore()

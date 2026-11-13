@@ -30,7 +30,7 @@ class WorkerSettings(AiProfile):
     quote_threshold: float = field(default_factory=lambda: float(_env("QUOTE_THRESHOLD", "0.85")))
     discussion_summary_v2_enabled: bool = field(default_factory=lambda: _env("DISCUSSION_SUMMARY_V2_ENABLED", "true").lower() in {"1", "true", "yes"})
     discussion_max_window_chars: int = field(default_factory=lambda: max(1000, int(_env("DISCUSSION_MAX_WINDOW_CHARS", "6000"))))
-    media_max_bytes: int = field(default_factory=lambda: int(_env("MAX_MEDIA_BYTES", "209715200")))
+    media_max_bytes: int = field(default_factory=lambda: int(_env("MAX_MEDIA_BYTES", "450000000")))
     workspace_dir: str = field(default_factory=lambda: _env("WORKER_WORKSPACE", "/tmp/meeting-worker"))
     stage_delay_seconds: float = field(default_factory=lambda: max(0.0, float(_env("WORKER_STAGE_DELAY_SECONDS", "0.0"))))
     auto_merge_speakers: bool = field(default_factory=lambda: _env("SPEAKER_AUTO_MERGE", "true").lower() in {"1", "true", "yes"})

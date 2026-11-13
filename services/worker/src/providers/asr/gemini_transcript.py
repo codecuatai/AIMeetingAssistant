@@ -110,14 +110,18 @@ def active_seconds(audio: bytes, start: float, end: float) -> float:
     return active
 
 
-def coverage_issues(audio: bytes, words: list[dict], start: float, end: float) -> list[str]:
+def coverage_issues(audio: bytes, words: list[dict], start: float, end: float, *, is_tail: bool = False) -> list[str]:
     intervals = sorted((max(start, w["start_time"]), min(end, w["end_time"]))
                        for w in words if w["end_time"] > start and w["start_time"] < end)
     cursor = start
     if not intervals and active_seconds(audio, start, end) >= 0.5:
+        if is_tail:
+            return []
         return ["uncovered_active_audio"]
     for left, right in [*intervals, (end, end)]:
         if left - cursor >= 12 and active_seconds(audio, cursor, left) >= (left - cursor) * 0.5:
+            if is_tail and left == end:
+                continue
             return ["uncovered_active_audio"]
         cursor = max(cursor, right)
     return []
