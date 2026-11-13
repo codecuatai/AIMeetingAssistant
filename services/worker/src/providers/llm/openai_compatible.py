@@ -11,6 +11,26 @@ from urllib.error import HTTPError
 
 from ai_runtime import ApiKeyPool
 
+_FALLBACK_COOLDOWN_SECONDS = 300.0  # 5 phút tự động ưu tiên fallback nếu model chính lỗi 5xx
+_GLOBAL_FALLBACK_EXPIRY: dict[tuple[str, str], float] = {}
+_GLOBAL_LOCK = Lock()
+
+
+def _is_fallback_active(base_url: str, model: str) -> bool:
+    with _GLOBAL_LOCK:
+        expiry = _GLOBAL_FALLBACK_EXPIRY.get((base_url, model), 0.0)
+        return time.monotonic() < expiry
+
+
+def _mark_fallback_active(base_url: str, model: str, duration: float = _FALLBACK_COOLDOWN_SECONDS) -> None:
+    with _GLOBAL_LOCK:
+        _GLOBAL_FALLBACK_EXPIRY[(base_url, model)] = time.monotonic() + duration
+
+
+def reset_fallback_state() -> None:
+    with _GLOBAL_LOCK:
+        _GLOBAL_FALLBACK_EXPIRY.clear()
+
 
 class OpenAICompatibleStructuredLlm:
     """Định nghĩa open aicompatible structured mô hình ngôn ngữ cho thành phần này."""
@@ -48,11 +68,13 @@ class OpenAICompatibleStructuredLlm:
         if self.temperature is not None:
             payload["temperature"] = self.temperature
         with self._lock:
-            use_fallback_first = self._prefer_fallback and self.fallback_model is not None
+            use_fallback_first = self.fallback_model is not None and (
+                self._prefer_fallback or _is_fallback_active(self.base_url, self.model)
+            )
         for attempt in range(4):
             chosen_model = (
                 self.fallback_model
-                if self.fallback_model and (use_fallback_first or attempt >= 2)
+                if self.fallback_model and (use_fallback_first or attempt >= 1)
                 else self.model
             )
             payload["model"] = chosen_model
@@ -71,8 +93,18 @@ class OpenAICompatibleStructuredLlm:
             except HTTPError as exc:
                 if exc.code not in {500, 502, 503, 504} or attempt == 3:
                     raise
+                if chosen_model == self.model and self.fallback_model:
+                    _mark_fallback_active(self.base_url, self.model)
+                    with self._lock:
+                        self._prefer_fallback = True
+
                 retry_after = exc.headers.get("Retry-After") if exc.headers else None
-                delay = min(60.0, max(1.0, float(retry_after))) if retry_after and retry_after.isdecimal() else (5, 15, 30)[attempt]
+                if retry_after and retry_after.isdecimal():
+                    delay = min(60.0, max(0.5, float(retry_after)))
+                elif self.fallback_model and chosen_model == self.model:
+                    delay = 0.5
+                else:
+                    delay = (1.0, 2.0, 4.0)[min(attempt, 2)]
                 time.sleep(delay)
         content = data["choices"][0]["message"]["content"]
         parsed = json.loads(content)

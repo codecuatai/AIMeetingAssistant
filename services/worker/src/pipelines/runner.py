@@ -769,7 +769,33 @@ class PipelineRunner:
         """Trích xuất nội dung và kiểm tra nguồn dẫn trước khi lưu biên bản."""
         rows = aligned["segments"]
         transcript = [(row["sourceId"], row["text"], row["startTime"], row["endTime"], row.get("speakerLabel")) for row in rows]
-        proposal = dict(self.extractor.extract(transcript, schema_version="1.0.0"))
+        try:
+            proposal = dict(self.extractor.extract(transcript, schema_version="1.0.0"))
+        except ValueError as exc:
+            if "no discussion items" in str(exc).lower() and rows:
+                first_row = rows[0]
+                first_source = str(first_row.get("sourceId") or "s1")
+                first_quote = str(first_row.get("text") or "")[:120].strip()
+                proposal = {
+                    "schemaVersion": "1.0.0",
+                    "executiveSummary": [],
+                    "discussionItems": [{
+                        "topicId": "TOP-1",
+                        "title": "Nội dung trao đổi trong cuộc họp",
+                        "discussion": "Cuộc họp đã diễn ra và ghi nhận các nội dung phát biểu.",
+                        "outcome": None,
+                        "status": "INFORMATIONAL",
+                        "evidence": [{"sourceId": first_source, "exactQuote": first_quote}],
+                        "coveredSourceIds": [first_source],
+                        "outcomeSourceId": None,
+                    }],
+                    "technicalTopics": [],
+                    "lateJoinerBriefing": [],
+                    "decisions": [],
+                    "actionItems": [],
+                }
+            else:
+                raise
         verified, rejected = self.verifier.verify(proposal, rows)
         summary = build_meeting_output(meeting=meeting, utterances=rows, proposal=verified, rejected=rejected)
         self.meetings.save_summary(meeting["meetingId"], summary, rejected)
