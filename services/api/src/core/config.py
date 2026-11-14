@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     s3_region: str = "us-east-1"
     jwt_secret: str = Field(default="replace-me-before-production-32-chars-secret", repr=False)
     jwt_issuer: str = "ai-meeting-assistant"
-    max_upload_bytes: int = 209_715_200
+    max_upload_bytes: int = 450_000_000
     signed_url_ttl_seconds: int = 900
     evidence_quote_threshold: float = 0.85
     # Tóm tắt và hỏi đáp luôn hoạt động; cấu hình dưới đây chọn LLM thực thi.
@@ -58,6 +58,17 @@ class Settings(BaseSettings):
     asr_compute_type: str = "int8"
     asr_beam_size: int = 5
     asr_language: str = "vi"
+    realtime_asr_enabled: bool = True
+    realtime_asr_model: str = "gemini-3.5-transcribe-live"
+    realtime_asr_language: str = "vi-VN"
+    realtime_asr_connect_timeout_seconds: float = Field(default=15, gt=0, le=60)
+    realtime_asr_stop_timeout_seconds: float = Field(default=5, gt=0, le=30)
+    realtime_asr_reconnect_seconds: float = Field(default=10, gt=0, le=60)
+    realtime_asr_max_sessions: int = Field(default=4, ge=1, le=100)
+    realtime_asr_rotation_seconds: float = Field(default=480, gt=0, le=540)
+    realtime_speaker_diarization_enabled: bool = True
+    realtime_speaker_embed_url: str = ""
+    realtime_speaker_embed_timeout_seconds: float = Field(default=1.5, gt=0, le=10)
     embedding_dimension: int = 1536
     default_organization_slug: str = "local"
     default_organization_name: str = "Local organization"

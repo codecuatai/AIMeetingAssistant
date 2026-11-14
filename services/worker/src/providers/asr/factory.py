@@ -30,7 +30,10 @@ def build_asr_provider(settings: WorkerSettings, store: ObjectStore):
         return GeminiSpeechProvider(store=store, base_url=settings.asr_base_url,
                                     api_key=settings.asr_api_key, model=settings.asr_model,
                                     timeout=settings.diarization_timeout_seconds,
-                                    api_keys=settings.gemini_api_keys)
+                                    api_keys=settings.gemini_api_keys, language=settings.asr_language,
+                                    chunk_seconds=settings.gemini_asr_chunk_seconds,
+                                    redis_url=settings.redis_url, rpm=settings.gemini_asr_rpm,
+                                    tpm=settings.gemini_asr_tpm)
     if settings.asr_provider in {"groq", "openai_compatible"}:
         base_url = settings.asr_base_url
         api_key = settings.asr_api_key

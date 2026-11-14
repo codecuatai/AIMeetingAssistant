@@ -17,10 +17,15 @@ def build_meeting_output(
     actions = list(proposal.get("actionItems", []))
     unassigned = [item for item in actions if item.get("assignee") is None or item.get("isUnassigned")]
     executive_summary = list(proposal.get("executiveSummary", []))[:7]
+    discussion_items = list(proposal.get("discussionItems", []))
     briefing_points = list(proposal.get("lateJoinerBriefing", []))
     technical_topics = list(proposal.get("technicalTopics", []))
     # This legacy field remains for existing clients; compose it only from verified points.
-    overview = " ".join(str(item.get("text", "")) for item in executive_summary) or "Chưa đủ bằng chứng trong bản ghi để tạo tóm tắt điều hành."
+    overview = " ".join(str(item.get("text", "")) for item in executive_summary)
+    if not overview and discussion_items:
+        overview = "Các vấn đề được thảo luận: " + "; ".join(str(item.get("title", "")) for item in discussion_items[:5]) + "."
+    if not overview:
+        overview = "Chưa đủ bằng chứng trong bản ghi để tạo tóm tắt điều hành."
     return {
         "schemaVersion": "1.0.0",
         "meetingId": meeting["meetingId"],
@@ -29,6 +34,7 @@ def build_meeting_output(
         "executiveSummary8Groups": {
             "overview": overview,
             "executiveSummary": executive_summary,
+            "discussionItems": discussion_items,
             "technicalTopics": technical_topics,
             "finalDecisions": [item for item in decisions if item.get("status", "FINAL") == "FINAL"],
             "tentativeDecisions": [item for item in decisions if item.get("status") == "TENTATIVE"],

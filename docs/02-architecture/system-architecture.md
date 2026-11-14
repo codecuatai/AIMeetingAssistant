@@ -34,7 +34,7 @@ Repository hiện triển khai mô hình này dưới dạng modular monolith/AP
 
 ### Tầng hiển thị web
 
-`apps/web` phụ trách browser permission, MediaRecorder capture, transport client, workspace nhiều tab, human review và evidence navigation. UI hiện giữ WebM chunk trong browser, ghép thành file rồi upload khi dừng; nó không gửi chunk tới WebSocket transcription của API. Browser trộn Mic/System Audio bằng Web Audio API. Waveform hiện là UI seek có các thanh minh họa; peaks asset đã được worker tạo nhưng chưa được nối vào WaveSurfer. Frontend không được chứa quyết định domain như item có phải FINAL hay có thể suy ra assignee hay không.
+`apps/web` phụ trách browser permission, MediaRecorder capture, transport client, workspace nhiều tab, human review và evidence navigation. UI giữ WebM chunk trong browser, ghép thành file rồi upload khi dừng. Khi capability realtime khả dụng, AudioWorklet đồng thời gửi PCM qua WebSocket v2 để hiện chữ trong lúc ghi; nếu không, UI dùng WebM preview theo đoạn qua WebSocket legacy. Browser trộn Mic/System Audio bằng Web Audio API. Waveform hiện là UI seek có các thanh minh họa; peaks asset đã được worker tạo nhưng chưa được nối vào WaveSurfer. Frontend không được chứa quyết định domain như item có phải FINAL hay có thể suy ra assignee hay không.
 
 ### API và orchestration
 
@@ -74,16 +74,16 @@ Meeting chỉ chuyển sang `VERIFIED_READY` sau khi cả hai nhánh hoàn tất
 
 ### Ma trận ownership công nghệ
 
-| Lớp | Công nghệ trong repository | Trách nhiệm production | Trạng thái hiện tại |
-| --- | --- | --- | --- |
-| Web | Next.js 15, React 19, TypeScript | capture, workspace, evidence seek, review UI | workspace, API client, fixture fallback và realtime recording đã có |
-| API | FastAPI, Pydantic v2, Uvicorn | HTTP contract, lifecycle, identity, evidence validation | route và local vertical slice đã có; tenant guard còn thiếu |
-| Worker | Celery, Redis broker boundary, Python 3.12 | pipeline media và AI có thể retry | pipeline local, checkpoint và provider adapters đã có |
-| Audio/media | FFmpeg, MediaRecorder, waveform/EchoGate primitives | normalize, inspect, tạo peak, xử lý echo | FFmpeg/peaks đã có; echo runtime và AudioWorklet chưa có |
-| Speech | Faster-Whisper local mặc định, Groq/OpenAI-compatible batch ASR, sidecar và transcript filters | transcript tiếng Việt/code-switched | adapter/filter đã có; Soniox chưa có |
-| Speaker | energy diarization và overlap alignment | speaker turn, label và HITL sample | energy fallback/alignment đã có; voice-sample HITL chưa có |
-| Intelligence/RAG | heuristic/Gemini-compatible extraction, grounding, chunking, hashing embeddings | summary có grounding và cited NoteChat | local path đã có; multi-agent/quality evaluation còn partial |
-| Persistence | PostgreSQL 16 + pgvector, LocalStack S3-compatible, memory adapters | record, vector, media và export bền vững | Compose path đã có; native mặc định dùng memory |
+| Lớp              | Công nghệ trong repository                                                                                    | Trách nhiệm production                                  | Trạng thái hiện tại                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------- |
+| Web              | Next.js 15, React 19, TypeScript                                                                              | capture, workspace, evidence seek, review UI            | workspace, API client, fixture fallback và realtime recording đã có |
+| API              | FastAPI, Pydantic v2, Uvicorn                                                                                 | HTTP contract, lifecycle, identity, evidence validation | route và local vertical slice đã có; tenant guard còn thiếu         |
+| Worker           | Celery, Redis broker boundary, Python 3.12                                                                    | pipeline media và AI có thể retry                       | pipeline local, checkpoint và provider adapters đã có               |
+| Audio/media      | FFmpeg, MediaRecorder, AudioWorklet PCM, waveform/EchoGate primitives                                         | normalize, inspect, tạo peak, xử lý echo                | FFmpeg/peaks/AudioWorklet đã có; echo suppression runtime chưa có   |
+| Speech           | Gemini Live PCM v2, Gemini batch, Faster-Whisper local, Groq/OpenAI-compatible, sidecar và transcript filters | transcript tiếng Việt/code-switched                     | adapter/filter và streaming v2 đã có; Soniox chưa có                |
+| Speaker          | energy, Pyannote, Nemotron và overlap alignment                                                               | speaker turn, label và HITL sample                      | provider/alignment đã có; voice-sample HITL chưa có                 |
+| Intelligence/RAG | heuristic/Gemini-compatible extraction, grounding, chunking, hashing embeddings                               | summary có grounding và cited NoteChat                  | local path đã có; multi-agent/quality evaluation còn partial        |
+| Persistence      | PostgreSQL 16 + pgvector, LocalStack S3-compatible, memory adapters                                           | record, vector, media và export bền vững                | Compose path đã có; native mặc định dùng memory                     |
 
 ## 3. Pipeline năm giai đoạn
 
@@ -91,20 +91,21 @@ Meeting chỉ chuyển sang `VERIFIED_READY` sau khi cả hai nhánh hoàn tất
 
 ### Stage 1 — ingestion và echo shield
 
-UI ghi âm kết hợp `getUserMedia()` và `getDisplayMedia()` khi browser cung cấp system audio, sau đó trộn vào `MediaRecorder` WebM. Client tạo các chunk khoảng 1.5 giây trong bộ nhớ browser, ghép thành file và upload sau khi dừng. API có WebSocket transcription riêng: nếu client gọi route này, API tích lũy buffer WebM và gọi OpenAI-compatible/Groq transcription. File upload đi qua kiểm tra Magic Bytes, FFmpeg normalization và tạo `peaks.json`.
+UI ghi âm kết hợp `getUserMedia()` và `getDisplayMedia()` khi browser cung cấp system audio, sau đó trộn vào `MediaRecorder` WebM. Client tạo các chunk khoảng 1,5 giây trong bộ nhớ browser, ghép thành file và upload sau khi dừng. Khi Gemini Live khả dụng, AudioWorklet gửi PCM16 mono 16 kHz theo frame 100 ms qua `/recording/stream`; đường dự phòng gửi cửa sổ WebM khoảng 8 giây qua `/stream`. File upload đi qua kiểm tra Magic Bytes, FFmpeg normalization và tạo `peaks.json`.
 
 EchoGate và TranscriptEcho hiện là deterministic primitives có threshold mặc định 0.60 và được test độc lập. Chúng chưa được nối thành bước suppression runtime đầy đủ trong `PipelineRunner`; vì vậy không được mô tả là đã loại bỏ echo trong production.
 
-### Stage 2 — ASR hai đường
+### Stage 2 — ASR trực tiếp và ASR file
 
-- WebSocket backend hiện tại: route nhận buffer WebM, API gọi Groq/OpenAI-compatible `/audio/transcriptions` và phát partial/final event; UI ghi âm hiện không sử dụng route này.
-- Batch path được UI sử dụng: Faster-Whisper local mặc định, hoặc sidecar/Groq/OpenAI-compatible ASR sau normalization; worker có năm text filters và hiện truyền glossary rỗng từ `PipelineRunner`.
+- PCM streaming v2: API giữ phiên Gemini Live, phát partial/final và lưu checkpoint. UI dùng đường này khi `realtime.available=true`; speaker vẫn được xác định sau khi dừng.
+- WebM preview legacy: UI dùng khi streaming không khả dụng. API nhận cửa sổ WebM độc lập và nhận dạng từng đoạn; preview này không đủ điều kiện để worker bỏ ASR batch.
+- ASR file: sau normalization, worker dùng provider theo `AI_MODE`. Worker chỉ tái sử dụng checkpoint v2 đã finalize, đủ coverage và toàn bộ segment final; trường hợp khác nhận dạng lại từ file. Batch có năm text filters và hiện truyền glossary rỗng từ `PipelineRunner`.
 
 Batch output đi qua năm deterministic filter: normalize thuật ngữ, phát hiện lặp, loại speech-rate không hợp lý, loại hallucination signature đã biết và deduplicate boundary. Filter phát reason code để researcher đo được shield nào đóng góp vào chất lượng.
 
 ### Stage 3 — diarization, alignment và HITL
 
-Provider diarization hiện tại là energy-based fallback tạo `SPEAKER_00` cho mỗi voice span; majority-overlap alignment đã có. Pyannote, sequential VRAM management, voice sample 3–5 giây và thao tác đổi tên speaker chưa được nối vào runtime/UI.
+Provider diarization chọn theo `AI_MODE`: Gemini API hoặc energy/Pyannote/Nemotron local; energy chỉ tạo một nhãn giọng. Majority-overlap alignment, retry và gộp nhãn thủ công đã có. Sequential VRAM management, voice sample 3–5 giây và thao tác đổi tên speaker thật chưa được nối đầy đủ vào runtime/UI.
 
 ### Stage 4 — extraction và verification deterministic
 
@@ -116,15 +117,15 @@ Output đã verify cung cấp dữ liệu cho transcript, decision, action item,
 
 ## 4. Hành vi ghi âm và upload file
 
-| Phạm vi | Ghi âm trong browser | Upload file có sẵn |
-| --- | --- | --- |
-| Transport hiện dùng trong UI | MediaRecorder → upload file sau khi dừng → poll trạng thái | Multipart upload → poll trạng thái |
-| Mục tiêu PRD chưa đo | Transcript < 1.5 s và translation < 2.5 s thuộc đường live streaming tương lai, chưa áp dụng cho UI batch hiện tại | Meeting 60 phút, mục tiêu xử lý trong 6–8 phút |
-| ASR | Worker batch sau upload; WebSocket buffer transcription có ở API nhưng UI không gọi | Faster-Whisper local mặc định hoặc provider adapter |
-| Recovery | UI giữ file trong browser tới khi upload; chưa có cơ chế queue/reconnect cho live ASR | checkpoint stage và Celery retry |
-| Output | bản ghi được xử lý sau khi dừng và upload | summary sau pipeline; API có thể lưu summary trước khi RAG hoàn tất |
+| Phạm vi                      | Ghi âm trong browser                                                                                                         | Upload file có sẵn                                                  |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Transport hiện dùng trong UI | MediaRecorder giữ file gốc; AudioWorklet → PCM WebSocket v2 khi khả dụng, hoặc WebM preview legacy; upload file sau khi dừng | Multipart upload → poll trạng thái                                  |
+| Mục tiêu PRD chưa nghiệm thu | Transcript < 1,5 s đã có pilot ngắn; translation < 2,5 s chưa đo                                                             | Meeting 60 phút, mục tiêu xử lý trong 6–8 phút chưa đo              |
+| ASR                          | Gemini Live khi khả dụng; worker dùng lại checkpoint v2 hoàn chỉnh hoặc nhận dạng file bằng provider theo `AI_MODE`          | Worker nhận dạng file bằng provider theo `AI_MODE`                  |
+| Recovery                     | IndexedDB lưu các chunk đã checkpoint; v2 reconnect/replay frame chưa ack trong giới hạn, phiên incomplete xử lý lại từ file | checkpoint stage và Celery retry                                    |
+| Output                       | chữ tạm/chốt hiện khi ghi; speaker, summary và RAG hoàn thiện sau khi dừng                                                   | summary sau pipeline; API có thể lưu summary trước khi RAG hoàn tất |
 
-WebSocket backend có thể phát `transcript.partial` và `transcript.finalized` trong event envelope nếu có client gửi chunk. UI hiện không hiển thị transcript provisional trong lúc ghi âm; `transcript_retract` chưa được nối vào runtime.
+UI hiển thị `transcript.partial` và `transcript.segment.final` của v2 trong lúc ghi âm. Source ID được giữ khi worker gắn nhãn speaker. Nếu provider live lỗi, UI giữ bản thu để xử lý sau khi dừng; phiên live không tự chuyển sang provider local. `transcript_retract` chưa được nối vào runtime. Xem [báo cáo pilot](../report/pcm-streaming-implementation-2026-10-30.md) và [protocol v2](../04-api/api-contract.md#9-ghi-âm-pcm-streaming-v2).
 
 ## 5. Provider port
 
@@ -172,19 +173,19 @@ Envelope của API event hub dùng `eventId`, `eventType`, `occurredAt`, `meetin
 - Celery task hiện cấu hình `autoretry_for = (Exception,)`, backoff và tối đa hai lần retry; chưa phân biệt lỗi tạm thời với lỗi không nên retry. Phân loại lỗi media/model/policy là việc cần hoàn thiện.
 - Mỗi stage ghi checkpoint trước khi phát completion.
 - Retry dùng idempotency key `(meeting_id, pipeline_revision, stage)`.
-- Provider được chọn theo cấu hình; chưa có cơ chế tự động fallback theo privacy policy khi cloud provider lỗi.
+- `AI_MODE=auto` chuyển từng bước batch sang local khi API trả lỗi quota 429/402; lỗi cloud khác không kích hoạt fallback. Gemini Live v2 chưa chuyển phiên đang ghi sang local khi lỗi; bản thu gốc được xử lý sau khi dừng.
 - Worker hiện ghi `FAILED` khi stage lỗi; chính sách xử lý OOM bằng model profile khác và load tuần tự chưa được nối vào runtime.
 - API có endpoint replay tối đa 100 event trong bộ nhớ theo `after_event_id`. WebSocket client có reconnect và queue message nhưng chưa tự gọi endpoint replay; event hub chưa phải durable state.
 
 ## 8. Ngân sách latency
 
-| Luồng | Ngân sách | Điểm đo |
-| --- | --- | --- |
-| Từ WebM chunk tới transcript provisional | < 1.5 s | browser send → transcript event |
-| Translation segment đã hoàn tất | < 2.5 s | final segment → translation event |
-| Render peak | < 100 ms | JSON loaded → waveform painted |
-| Seek evidence | < 50 ms | click → player seek + row focus |
-| Token đầu tiên của NoteChat | mục tiêu product < 2 s | request accepted → first SSE data |
+| Luồng                                     | Ngân sách                                      | Điểm đo                                                         |
+| ----------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------- |
+| Từ PCM capture tới transcript provisional | < 1,5 s (target, chưa nghiệm thu đa điều kiện) | browser capture → event/DOM; pilot ngắn đã đo trong báo cáo PCM |
+| Translation segment đã hoàn tất           | < 2.5 s                                        | final segment → translation event                               |
+| Render peak                               | < 100 ms                                       | JSON loaded → waveform painted                                  |
+| Seek evidence                             | < 50 ms                                        | click → player seek + row focus                                 |
+| Token đầu tiên của NoteChat               | mục tiêu product < 2 s                         | request accepted → first SSE data                               |
 
 ## 9. Khả năng quan sát
 

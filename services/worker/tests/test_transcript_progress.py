@@ -116,15 +116,19 @@ def test_realtime_pipeline_reuses_preview_instead_of_running_full_asr():
         replace_utterances=lambda mid, rows: saved.extend(rows),
     )
     runner.state.complete("meeting", 3, "ASR_PREVIEW", {
+        "protocolVersion": 2,
+        "isFinal": True,
+        "coverageComplete": True,
         "source": "recording",
         "text": "Xin chào realtime",
         "endSeconds": 8.0,
         "segments": [{
-            "sourceId": "recording-1-1",
+            "sourceId": "s1",
             "startTime": 0.4,
             "endTime": 1.8,
             "text": "Xin chào realtime",
             "speakerLabel": "SPEAKER_UNKNOWN",
+            "isFinal": True,
         }],
     })
     runner.asr = SimpleNamespace(transcribe=lambda *args, **kwargs: pytest.fail("full ASR must not run"))
@@ -134,3 +138,79 @@ def test_realtime_pipeline_reuses_preview_instead_of_running_full_asr():
     assert result["source"] == "realtime_preview"
     assert result["count"] == 1
     assert saved[0]["text"] == "Xin chào realtime"
+    from pipelines.speaker_diarization.models import SpeakerTurn
+    runner.diarizer = SimpleNamespace(diarize=lambda *args: [SpeakerTurn(speaker_label="SPEAKER_01", start_time=0, end_time=8)])
+    runner._auto_merge_speakers = lambda *args: {}
+    aligned = runner._diarize("meeting", {"objectKey": "normalized.wav"}, result, 3)
+    assert aligned["segments"][0]["sourceId"] == "s1"
+    assert aligned["segments"][0]["text"] == "Xin chào realtime"
+    assert aligned["segments"][0]["speakerLabel"] == "SPEAKER_01"
+
+
+@pytest.mark.parametrize("snapshot", [
+    {"source": "recording", "text": "legacy preview"},
+    {"source": "recording", "protocolVersion": 2, "isFinal": False, "coverageComplete": False},
+    {"source": "recording", "protocolVersion": 2, "isFinal": True, "coverageComplete": False},
+    {"source": "recording", "protocolVersion": 2, "isFinal": True, "coverageComplete": True,
+     "segments": [{"text": "pending", "isFinal": False}]},
+])
+def test_incomplete_or_legacy_preview_cannot_skip_batch_asr(snapshot):
+    runner = PipelineRunner.__new__(PipelineRunner)
+    runner.state = MemoryPipelineStateStore()
+    calls = []
+    saved = []
+    runner.meetings = SimpleNamespace(
+        meeting=lambda mid: {"operationalMode": "REALTIME_STREAMING"},
+        replace_utterances=lambda mid, rows: saved.extend(rows),
+    )
+    runner.state.complete("meeting", 1, "ASR_PREVIEW", snapshot)
+    runner.events = SimpleNamespace(publish=lambda *args: None)
+
+    def transcribe(*args):
+        calls.append(args)
+        return [TranscriptSegment("s1", 0, 1, "Complete recording")]
+
+    runner.asr = SimpleNamespace(transcribe=transcribe)
+    result = runner._transcribe("meeting", {"objectKey": "normalized.wav"})
+    assert len(calls) == 1
+    assert result["segments"][0]["text"] == "Complete recording"
+
+
+def test_realtime_preview_skips_gemini_batch_diarizer_and_uses_local_turns(tmp_path):
+    from core.config import WorkerSettings
+    from providers.asr.gemini import GeminiSpeechProvider
+    import io
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(b"\x00\x10" * 16000)
+    store = MemoryObjectStore()
+    store.put("normalized.wav", buf.getvalue(), content_type="audio/wav")
+
+    runner = PipelineRunner.__new__(PipelineRunner)
+    runner.settings = WorkerSettings(
+        object_storage_backend="memory",
+        state_backend="memory",
+        diarization_model_dir=str(tmp_path),
+    )
+    runner.objects = store
+    runner.state = MemoryPipelineStateStore()
+    saved = []
+    runner.meetings = SimpleNamespace(replace_utterances=lambda mid, rows: saved.extend(rows))
+    gemini = GeminiSpeechProvider(store=store, base_url="https://api.test", api_key="fake", model="test")
+    gemini.diarize = lambda *args, **kwargs: pytest.fail("Gemini batch diarize must not run on realtime preview")
+    runner.asr = gemini
+    runner.diarizer = gemini
+
+    transcript = {
+        "source": "realtime_preview",
+        "segments": [{"sourceId": "s1", "startTime": 0.1, "endTime": 0.8, "text": "Xin chào"}],
+    }
+    aligned = runner._diarize("meeting", {"objectKey": "normalized.wav"}, transcript, 1)
+    assert aligned["_ai"]["executionMode"] == "local"
+    assert aligned["_ai"]["provider"] in {"energy", "pyannote"}
+    assert len(saved) == 1

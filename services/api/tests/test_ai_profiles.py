@@ -48,7 +48,8 @@ def test_capabilities_change_at_runtime_without_frontend_build_or_secrets(monkey
     monkeypatch.setattr(system, "settings", config)
     with TestClient(app) as client:
         response = client.get("/api/v1/system/ai-capabilities")
-        assert response.json() == {"aiMode": "api_key", "diarization": {"canRetry": True, "supportsSpeakerBounds": True}}
+        assert response.json() == {"aiMode": "api_key", "diarization": {"canRetry": True, "supportsSpeakerBounds": True},
+                                   "realtime": {"available": False, "protocolVersion": 2, "supportsPartials": True, "frameMs": 100}}
         assert "key" not in response.text.replace("api_key", "")
         monkeypatch.setattr(system, "settings", config.model_copy(update={"ai_mode": "local", "diarization_provider": "nemotron"}))
         assert client.get("/api/v1/system/ai-capabilities").json()["diarization"] == {"canRetry": True, "supportsSpeakerBounds": False}
@@ -64,7 +65,8 @@ def test_auto_settings_preserve_both_profiles_and_publish_safe_capabilities(monk
     monkeypatch.setattr(system, "settings", config)
     with TestClient(app) as client:
         payload = client.get("/api/v1/system/ai-capabilities").json()
-    assert payload == {"aiMode": "auto", "diarization": {"canRetry": False, "supportsSpeakerBounds": False}, "speakerAutoMerge": False}
+    assert payload == {"aiMode": "auto", "diarization": {"canRetry": False, "supportsSpeakerBounds": False}, "speakerAutoMerge": False,
+                       "realtime": {"available": False, "protocolVersion": 2, "supportsPartials": True, "frameMs": 100}}
     assert "llm-key" not in str(payload)
     assert "local_fallback" not in config.model_dump()
 

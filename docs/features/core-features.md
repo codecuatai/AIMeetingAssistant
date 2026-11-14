@@ -8,9 +8,9 @@ Tài liệu kỹ thuật cho sáu tính năng cốt lõi. Mỗi mục nêu trạ
 
 ## Meeting lifecycle và upload
 
-| Trạng thái | Partial |
-| --- | --- |
-| Dành cho | Product, Operations, Backend |
+| Trạng thái | Partial                                    |
+| ---------- | ------------------------------------------ |
+| Dành cho   | Product, Operations, Backend               |
 | Bằng chứng | API/worker tests và Docker Compose adapter |
 
 ### Tóm tắt cho người dùng
@@ -57,14 +57,14 @@ Production cần hoàn thiện authorization theo organization/member, transacti
 
 ## Thu âm cuộc họp và xử lý transcript theo pipeline
 
-| Trạng thái | Implemented locally / Live chunked preview; batch final transcript and diarization |
-| --- | --- |
-| Dành cho | Product, Frontend, Backend, AI/audio |
-| Bằng chứng | UI MediaRecorder/upload, worker batch và WebSocket backend; chưa có latency/quality benchmark |
+| Trạng thái | Implemented locally / PCM streaming v2 khi khả dụng; WebM preview dự phòng; diarization sau khi dừng                          |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Dành cho   | Product, Frontend, Backend, AI/audio                                                                                          |
+| Bằng chứng | UI MediaRecorder/AudioWorklet, API Gemini Live, worker batch và pilot latency ngắn; chưa có benchmark chất lượng/soak thực tế |
 
 ### Tóm tắt cho người dùng
 
-Người dùng mở tab **Ghi âm**, chọn nguồn âm thanh và bấm một nút để bắt đầu. Trong lúc ghi, bản ghi trực tiếp cập nhật theo các chunk ngắn; sau khi dừng, file gốc được phát lại ngay từ browser và upload thành `ORIGINAL_MEDIA`. Worker chạy tuần tự media/audio → transcript/speaker cuối; sau đó extraction và RAG chạy song song.
+Người dùng mở tab **Ghi âm**, chọn nguồn âm thanh và bấm một nút để bắt đầu. Khi API streaming khả dụng, chữ tạm và chữ chốt xuất hiện từ PCM gửi liên tục; nếu không, UI dùng preview WebM theo đoạn. Sau khi dừng, file gốc được phát lại ngay từ browser và upload thành `ORIGINAL_MEDIA`. Worker chạy media/audio rồi dùng lại transcript v2 hoàn chỉnh hoặc nhận dạng lại từ file, gắn nhãn speaker cuối; sau đó extraction và RAG chạy song song.
 
 ### 1. Mục tiêu
 
@@ -72,24 +72,24 @@ Thu đồng thời microphone/system audio trong browser và lưu một file ghi
 
 ### 2. Kỹ thuật và công nghệ hiện tại
 
-- Browser: `MediaRecorder` tạo WebM chunk khoảng 1.5 giây; Web Audio API trộn các nguồn audio.
-- Transport: API recording lifecycle và upload file WebM sau khi dừng.
+- Browser: `MediaRecorder` tạo WebM chunk khoảng 1,5 giây để giữ bản thu; AudioWorklet resample thành PCM16 mono 16 kHz và gửi frame 100 ms khi streaming khả dụng. Web Audio API trộn các nguồn audio.
+- Transport: WebSocket PCM v2 hoặc WebM preview theo đoạn khoảng 8 giây, cùng API recording lifecycle và upload file WebM sau khi dừng.
 - API: nhận trạng thái ghi âm, lưu asset và dispatch pipeline.
-- ASR: Faster-Whisper local mặc định hoặc Groq/OpenAI-compatible adapter trong worker batch.
+- ASR: Gemini Live cho PCM v2 khi có cấu hình phù hợp; worker batch dùng provider theo `AI_MODE` (Gemini API, Faster-Whisper local hoặc adapter khác).
 - Batch text processing: normalize/filter transcript trong worker trước khi đưa vào pipeline verified. Realtime route hiện chưa chạy đầy đủ filter chain này.
 
 ### 3. Luồng hiện tại
 
 1. Tab `Ghi âm` xin quyền microphone và system/tab audio.
-2. `MediaRecorder` chính lưu các chunk; một recorder phụ gửi đoạn audio khoảng 2,5 giây qua WebSocket để cập nhật bản ghi trực tiếp.
+2. `MediaRecorder` chính lưu các chunk; khi capability realtime khả dụng, AudioWorklet gửi PCM 100 ms qua WebSocket v2. Nếu không, recorder phụ gửi các cửa sổ WebM khoảng 8 giây qua WebSocket legacy.
 3. UI giữ component ghi âm chạy khi đổi tab; preview xem được trong tab ASR. Khi dừng, client ghép file WebM, phát bằng player audio gốc và upload lên API.
-4. API dispatch chuỗi bắt buộc `process_media → process_speech`; ASR batch cập nhật cùng preview resource trong lúc provider trả kết quả.
+4. Sau khi upload file gốc và drain luồng ghi âm, API dispatch `process_media → process_speech`. Worker chỉ dùng lại transcript PCM v2 đã finalize, đủ coverage và toàn bộ segment final; các trường hợp khác chạy ASR batch từ file.
 5. Khi transcript/speaker alignment xong, `extract_meeting` và `index_rag` chạy độc lập bằng Celery chord.
-6. API lưu transcript chính thức sau `process_speech`, trước khi hai nhánh summary/RAG hoàn tất. Preview là text tạm, chưa có speaker cuối; batch có thể thay thế nội dung. Player mỗi nguồn audio độc lập; phát một nguồn sẽ tự dừng nguồn đang phát khác. Player đang phát tiếp tục chạy khi chuyển tab.
+6. API lưu transcript chính thức sau `process_speech`, trước khi hai nhánh summary/RAG hoàn tất. Partial trong lúc ghi là giả thuyết có thể thay đổi; speaker được chốt sau khi dừng. Batch có thể thay thế preview legacy hoặc phiên v2 thiếu coverage. Player mỗi nguồn audio độc lập; phát một nguồn sẽ tự dừng nguồn đang phát khác. Player đang phát tiếp tục chạy khi chuyển tab.
 
 ### 4. Trạng thái
 
-**Implemented locally:** capture, preview text theo đoạn khi ghi âm, preview text trong ASR batch, upload và batch pipeline đã được nối. Preview ghi âm nhận dạng từng đoạn độc lập; file đầy đủ vẫn được xử lý lại sau khi dừng.
+**Implemented locally:** capture, Gemini Live PCM v2, preview WebM dự phòng, preview ASR batch, upload và pipeline đã được nối. Pilot ngắn đã đo chữ đầu hiện trong DOM sau 0,817 giây ở một lượt thử; đây chưa phải nghiệm thu SLA trên nhiều cuộc họp/mạng. Xem [báo cáo PCM streaming](../report/pcm-streaming-implementation-2026-10-30.md).
 
 ### 5. Liên kết implementation
 
@@ -101,15 +101,15 @@ Thu đồng thời microphone/system audio trong browser và lưu một file ghi
 
 ### 6. Target chưa hoàn thiện
 
-AudioWorklet PCM 16 kHz, Soniox streaming liên tục, AEC runtime, nối ngữ cảnh giữa các đoạn preview và benchmark chất lượng/latency vẫn là target/planned.
+Soniox streaming, AEC runtime, nối ngữ cảnh giữa các đoạn WebM preview dự phòng, benchmark chất lượng/latency đa điều kiện và soak thực tế vẫn là target/planned.
 
 <a id="nguoi-noi"></a>
 
 ## Speaker diarization
 
-| Trạng thái | Partial / Prototype |
-| --- | --- |
-| Dành cho | Product, AI/audio, Backend |
+| Trạng thái | Partial / Prototype                                                               |
+| ---------- | --------------------------------------------------------------------------------- |
+| Dành cho   | Product, AI/audio, Backend                                                        |
 | Bằng chứng | Provider/alignment tests và E2E gộp nhãn với Nemotron thật; chưa có DER benchmark |
 
 ### Tóm tắt cho người dùng
@@ -146,9 +146,9 @@ Tách các voice span, gán speaker ổn định cho utterance và hỗ trợ co
 
 ## Evidence-grounded summary
 
-| Trạng thái | Partial |
-| --- | --- |
-| Dành cho | Product, Reviewer, Backend, AI |
+| Trạng thái | Partial                                                       |
+| ---------- | ------------------------------------------------------------- |
+| Dành cho   | Product, Reviewer, Backend, AI                                |
 | Bằng chứng | Evidence validation tests, contract schema và worker verifier |
 
 ### Tóm tắt cho người dùng
@@ -195,9 +195,9 @@ Báo cáo riêng source coverage, invalid source rate, invalid quote rate và ti
 
 ## NoteChat và RAG
 
-| Trạng thái | Partial / Prototype |
-| --- | --- |
-| Dành cho | Product, Người dùng nghiệp vụ, Backend, AI |
+| Trạng thái | Partial / Prototype                                                           |
+| ---------- | ----------------------------------------------------------------------------- |
+| Dành cho   | Product, Người dùng nghiệp vụ, Backend, AI                                    |
 | Bằng chứng | RAG indexing/retrieval code và API citation path; chưa có retrieval benchmark |
 
 ### Tóm tắt cho người dùng
@@ -236,9 +236,9 @@ Cho phép hỏi đáp sau cuộc họp trên transcript/index đã tạo, kèm c
 
 ## Human review và export
 
-| Trạng thái | Partial |
-| --- | --- |
-| Dành cho | Host, Reviewer, Product, Backend |
+| Trạng thái | Partial                                                    |
+| ---------- | ---------------------------------------------------------- |
+| Dành cho   | Host, Reviewer, Product, Backend                           |
 | Bằng chứng | Review policy, frontend workspace và worker renderer tests |
 
 ### Tóm tắt cho người dùng

@@ -18,12 +18,15 @@ một yêu cầu; Gemini Flash-Lite xử lý các tính năng LLM. `auto` là m�
 trong runtime, Docker Compose và `.env.example`: ưu tiên API, tự chuyển sang
 local khi API hết quota. `api_key` chỉ dùng API và báo lỗi khi API lỗi.
 
-Ở chế độ `auto`, mỗi bước thử API trước. Khi API trả HTTP **429** (quota hoặc
-giới hạn tần suất) hoặc **402** (hạn mức thanh toán), bước đó chạy lại bằng
-provider trong nhóm `*_LOCAL_*`. Cơ chế này áp dụng cho ASR, diarization, tạo
-biên bản/tóm tắt và hỏi đáp. API realtime tương thích OpenAI cũng hỗ trợ fallback;
-Gemini realtime chưa được adapter hiện tại hỗ trợ. Lỗi sai key/quyền (401/403),
-mất mạng, 5xx và phản hồi không hợp lệ vẫn báo lỗi, không kích hoạt fallback.
+Ở chế độ `auto`, các bước batch thử API trước. Khi API trả HTTP **429** (quota
+hoặc giới hạn tần suất) hoặc **402** (hạn mức thanh toán), bước đó chạy lại bằng
+provider trong nhóm `*_LOCAL_*`. Cơ chế này áp dụng cho ASR file, diarization,
+tạo biên bản/tóm tắt và hỏi đáp. Đường preview WebM cũ cũng có quota fallback.
+Gemini Live dùng kết nối PCM streaming v2 riêng: hiện chưa chuyển một phiên live
+sang local khi Gemini Live lỗi hoặc hết quota. UI giữ bản thu gốc, báo gián đoạn;
+sau khi dừng, worker xử lý file theo profile `auto` và có thể fallback local
+theo quy tắc batch. Lỗi sai key/quyền (401/403), mất mạng, 5xx và phản hồi
+không hợp lệ ở các bước batch vẫn báo lỗi, không kích hoạt fallback.
 
 Với Gemini dùng chung ASR/diarization, khi ASR chuyển sang local, lựa chọn được
 lưu cùng audio trong object storage để diarization và các lần retry của cùng
@@ -104,11 +107,13 @@ ASR và diarization là Gemini, model, key và base URL phải khớp để dùn
 kết quả, tránh gọi API hai lần. Local mode vẫn đọc riêng nhóm `*_LOCAL_*` trong
 `.env.example`; key Gemini không được dùng ở mode local.
 
-Gemini Transcribe hỗ trợ timestamp từng từ và nhãn người nói, tối đa 8 người
-nói; từ 3 người nói trở lên, diarization đang ở mức thử nghiệm. Ghi âm dài được
-chia thành đoạn 25 phút để tuân thủ giới hạn 30 phút mỗi yêu cầu. Nhãn người nói
-giữa các đoạn dài **chưa** được đối chiếu lại, nên cùng một người có thể nhận
-hai nhãn khi cuộc họp vượt qua ranh giới đoạn.
+Gemini Transcribe cho file hỗ trợ timestamp từng từ và nhãn người nói, tối đa
+8 người nói; từ 3 người nói trở lên, diarization đang ở mức thử nghiệm. Worker
+chia file thành đoạn chính mặc định 120 giây (`GEMINI_ASR_CHUNK_SECONDS`, cho
+phép 30–240 giây), thêm ngữ cảnh chồng lấn ở ranh giới. Nhãn người nói giữa các
+đoạn dài **chưa** được đối chiếu lại, nên cùng một người có thể nhận hai nhãn
+khi cuộc họp vượt qua ranh giới đoạn. Gemini Live là model/phiên riêng và hiện
+không trả timestamp từng từ hoặc nhãn người nói.
 
 Gemini không nhận cấu hình ép số người nói. Để trống
 `DIARIZATION_API_NUM_SPEAKERS`, `DIARIZATION_API_MIN_SPEAKERS` và

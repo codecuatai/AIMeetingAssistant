@@ -2,7 +2,7 @@
 FROM python:3.12-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -15,12 +15,12 @@ WORKDIR /app
 COPY packages/ai-runtime /app/packages/ai-runtime
 RUN pip install /app/packages/ai-runtime
 
-COPY services/worker/pyproject.toml /app/services/worker/pyproject.toml
-
 RUN pip install --upgrade pip \
     && pip install --index-url https://download.pytorch.org/whl/cpu \
-        torch==2.11.0+cpu torchaudio==2.11.0+cpu \
-    && python -c "import tomllib,subprocess,sys; deps=tomllib.load(open('/app/services/worker/pyproject.toml','rb'))['project']['dependencies']; subprocess.check_call([sys.executable,'-m','pip','install',*deps])"
+        torch==2.11.0+cpu torchaudio==2.11.0+cpu
+
+COPY services/worker/pyproject.toml /app/services/worker/pyproject.toml
+RUN python -c "import tomllib,subprocess,sys; deps=tomllib.load(open('/app/services/worker/pyproject.toml','rb'))['project']['dependencies']; subprocess.check_call([sys.executable,'-m','pip','install',*deps])"
 
 COPY services/worker/src /app/services/worker/src
 

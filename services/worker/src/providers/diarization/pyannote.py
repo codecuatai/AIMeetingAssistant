@@ -15,20 +15,50 @@ from pipelines.speaker_diarization.models import SpeakerTurn
 @lru_cache(maxsize=2)
 def _load_pipeline(model: str, device: str, token: str, model_dir: str) -> Any:
     """Load weights once per worker process; fail visibly when access is missing."""
+    import os
+
     try:
         import torch
+        import huggingface_hub.constants as hf_constants
         from pyannote.audio import Pipeline
     except ImportError as exc:
         raise RuntimeError("Install the worker's diarization dependency before selecting pyannote") from exc
 
     Path(model_dir).mkdir(parents=True, exist_ok=True)
+    cached_snapshots = Path(model_dir) / f"models--{model.replace('/', '--')}" / "snapshots"
+    has_local_cache = cached_snapshots.is_dir() and any(cached_snapshots.iterdir())
+    previous_offline = hf_constants.HF_HUB_OFFLINE
+    previous_env_offline = os.environ.get("HF_HUB_OFFLINE")
+    if has_local_cache:
+        hf_constants.HF_HUB_OFFLINE = True
+        os.environ["HF_HUB_OFFLINE"] = "1"
     try:
-        pipeline = Pipeline.from_pretrained(model, token=token or None, cache_dir=model_dir)
-    except Exception as exc:
-        raise RuntimeError(
-            "Cannot load pyannote diarization model. Accept its Hugging Face access "
-            "conditions and set HF_TOKEN, or provide an accessible local model path."
-        ) from exc
+        try:
+            pipeline = Pipeline.from_pretrained(model, token=token or None, cache_dir=model_dir)
+        except Exception as offline_exc:
+            if not has_local_cache:
+                raise RuntimeError(
+                    "Cannot load pyannote diarization model. Accept its Hugging Face access "
+                    "conditions and set HF_TOKEN, or provide an accessible local model path."
+                ) from offline_exc
+            hf_constants.HF_HUB_OFFLINE = previous_offline
+            if previous_env_offline is None:
+                os.environ.pop("HF_HUB_OFFLINE", None)
+            else:
+                os.environ["HF_HUB_OFFLINE"] = previous_env_offline
+            try:
+                pipeline = Pipeline.from_pretrained(model, token=token or None, cache_dir=model_dir)
+            except Exception as exc:
+                raise RuntimeError(
+                    "Cannot load pyannote diarization model. Accept its Hugging Face access "
+                    "conditions and set HF_TOKEN, or provide an accessible local model path."
+                ) from exc
+    finally:
+        hf_constants.HF_HUB_OFFLINE = previous_offline
+        if previous_env_offline is None:
+            os.environ.pop("HF_HUB_OFFLINE", None)
+        else:
+            os.environ["HF_HUB_OFFLINE"] = previous_env_offline
     if pipeline is None:
         raise RuntimeError("Pyannote returned no pipeline; check model access and HF_TOKEN")
     target = "cuda" if device == "auto" and torch.cuda.is_available() else device

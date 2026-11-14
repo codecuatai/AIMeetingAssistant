@@ -120,6 +120,17 @@ class SpeakerMergeResponse(ApiModel):
     updated_utterances: int
 
 
+class SpeakerUtteranceCorrectionRequest(ApiModel):
+    source_id: SourceId
+    speaker_label: str = Field(min_length=1, max_length=100)
+
+
+class SpeakerUtteranceCorrectionResponse(ApiModel):
+    meeting_id: str
+    source_id: SourceId
+    speaker_label: str
+
+
 class MeetingListResponse(ApiModel):
     """Biểu diễn cuộc họp list phản hồi và các trường dữ liệu liên quan."""
     items: list[MeetingResponse]

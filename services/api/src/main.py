@@ -21,6 +21,8 @@ async def lifespan(_: FastAPI):
     if storage_initialize is not None:
         storage_initialize()
     yield
+    from modules.realtime.session import recording_sessions
+    await recording_sessions.close()
     close = getattr(meeting_repository, "close", None)
     if close is not None:
         await close()

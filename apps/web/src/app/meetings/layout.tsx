@@ -1,18 +1,14 @@
-/** Đặt khung điều hướng và trạng thái xác thực cho các trang cuộc họp. */
+/** Bảo vệ các trang cuộc họp và hiển thị trạng thái kiểm tra phiên đăng nhập. */
 "use client";
 
 import React, { useEffect } from "react";
 import type { Route } from "next";
 import { useRouter, usePathname } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { useAuth } from "../../features/auth/auth-context";
-import { Sparkles } from "lucide-react";
 
-/** Bao các trang cuộc họp bằng khung ứng dụng và kiểm tra phiên. */
-export default function MeetingsLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+/** Bao các trang cuộc họp và chuyển về đăng nhập nếu chưa có phiên hợp lệ. */
+export default function MeetingsLayout({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -26,12 +22,10 @@ export default function MeetingsLayout({
 
   if (isLoading) {
     return (
-      <div className="auth-guard-loading-screen">
-        <div className="auth-guard-spinner-card">
-          <div className="auth-logo-badge pulse">
-            <Sparkles size={24} />
-          </div>
-          <p className="loading-text">Đang kiểm tra quyền truy cập không gian làm việc...</p>
+      <div className="auth-guard-screen">
+        <div className="auth-guard-card" role="status">
+          <Loader2 size={18} className="animate-spin" color="var(--accent-primary)" />
+          <span>Đang kiểm tra phiên làm việc...</span>
         </div>
       </div>
     );

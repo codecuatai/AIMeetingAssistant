@@ -17,6 +17,7 @@ export interface ApiAiCapabilities {
   aiMode: "local" | "api_key" | "auto";
   speakerAutoMerge?: boolean;
   diarization: { canRetry: boolean; supportsSpeakerBounds: boolean };
+  realtime?: { available: boolean; protocolVersion: number; supportsPartials: boolean; frameMs: number };
 }
 
 export interface ApiTranscriptPreview {
@@ -28,12 +29,23 @@ export interface ApiTranscriptPreview {
     text: string;
     speakerLabel: string;
     isFinal?: boolean;
+    isSpeakerProvisional?: boolean;
+    speakerRevision?: number;
+    segmentRevision?: number;
+    timestampSource?: "provider" | "capture_approximate";
   }>;
   isFinal?: boolean;
+  liveSpeakerDiarized?: boolean;
   processingStatus?: "IDLE" | "RUNNING" | "FINALIZING" | "FAILED";
   revision: number;
   status: string;
   source?: "batch" | "recording";
+  protocolVersion?: number;
+  sessionId?: string;
+  cursor?: number;
+  coverageComplete?: boolean;
+  sequence?: number;
+  sampleCount?: number;
   endSeconds?: number;
 }
 
@@ -218,6 +230,10 @@ export function createApiClient(baseUrl: string) {
     mergeSpeakers: (meetingId: string, sourceSpeaker: string, targetSpeaker: string) =>
       request<{ updatedUtterances: number }>(`/v1/meetings/${meetingId}/speakers/merge`, {
         method: "POST", body: JSON.stringify({ sourceSpeaker, targetSpeaker }),
+      }),
+    correctUtteranceSpeaker: (meetingId: string, sourceId: string, speakerLabel: string) =>
+      request<{ sourceId: string; speakerLabel: string }>(`/v1/meetings/${meetingId}/transcript/speaker`, {
+        method: "PATCH", body: JSON.stringify({ sourceId, speakerLabel }),
       }),
     getSummary: (meetingId: string) => request<Record<string, unknown>>(`/v1/meetings/${meetingId}/summary`),
     updateAction: (meetingId: string, taskId: string, payload: { status?: string; assignee?: string }) =>

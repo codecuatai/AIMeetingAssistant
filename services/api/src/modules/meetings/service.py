@@ -96,6 +96,7 @@ class MeetingApplicationService:
             "operationalMode": record.operational_mode.value,
             "executiveSummary8Groups": {
                 "overview": request.overview,
+                "discussionItems": [],
                 "technicalTopics": request.technical_topics,
                 "finalDecisions": [self._contract_item(item) for item in accepted_decisions if item.status.value == "FINAL"],
                 "tentativeDecisions": [self._contract_item(item) for item in accepted_decisions if item.status.value == "TENTATIVE"],
@@ -127,6 +128,12 @@ class MeetingApplicationService:
             raise ValueError("Không thể gộp toàn bộ các đoạn chưa xác định người nói.")
         return await self._call(self.repository.merge_speakers, meeting_id, record.pipeline_revision, source, target)
 
+    async def correct_utterance_speaker(self, meeting_id: str, source_id: str, speaker: str) -> None:
+        record = await self.get(meeting_id)
+        if record.status not in {MeetingStatus.TRANSCRIPT_READY, MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED}:
+            raise RuntimeError("Hãy đợi bản ghi hoàn tất trước khi sửa người nói.")
+        await self._call(self.repository.correct_utterance_speaker, meeting_id, record.pipeline_revision, source_id, speaker)
+
     async def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
         """Lưu tài sản trong kho dữ liệu của thành phần."""
         await self.get(meeting_id)
@@ -152,9 +159,11 @@ class MeetingApplicationService:
         snapshot = await self._call(self.repository.transcript_preview, meeting_id, record.pipeline_revision)
         return {**snapshot, "revision": record.pipeline_revision, "status": record.status.value}
 
-    async def save_recording_preview(self, meeting_id: str, preview: dict) -> None:
+    async def save_recording_preview(self, meeting_id: str, preview: dict, *, expected_revision: int | None = None) -> bool:
         record = await self.get(meeting_id)
-        await self._call(self.repository.save_recording_preview, meeting_id, record.pipeline_revision, preview)
+        if expected_revision is not None and record.pipeline_revision != expected_revision:
+            return False
+        return bool(await self._call(self.repository.save_recording_preview, meeting_id, record.pipeline_revision, preview))
 
     async def update_asset_sha256(self, meeting_id: str, asset_id: str, sha256: str) -> dict[str, object] | None:
         """Lưu tài sản sha256 trong kho dữ liệu của thành phần."""

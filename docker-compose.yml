@@ -2,8 +2,26 @@
 x-ai-environment: &ai-environment
   AI_MODE: ${AI_MODE:-auto}
   SPEAKER_AUTO_MERGE: ${SPEAKER_AUTO_MERGE:-true}
+  SPEAKER_ACOUSTIC_VERIFY: ${SPEAKER_ACOUSTIC_VERIFY:-true}
+  DISCUSSION_SUMMARY_V2_ENABLED: ${DISCUSSION_SUMMARY_V2_ENABLED:-true}
+  DISCUSSION_MAX_WINDOW_CHARS: ${DISCUSSION_MAX_WINDOW_CHARS:-6000}
   ASR_LANGUAGE: ${ASR_LANGUAGE:-vi}
+  GEMINI_ASR_CHUNK_SECONDS: ${GEMINI_ASR_CHUNK_SECONDS:-120}
+  GEMINI_ASR_RPM: ${GEMINI_ASR_RPM:-3}
+  GEMINI_ASR_TPM: ${GEMINI_ASR_TPM:-10000}
+  REALTIME_ASR_ENABLED: ${REALTIME_ASR_ENABLED:-true}
+  REALTIME_ASR_MODEL: ${REALTIME_ASR_MODEL:-gemini-3.5-transcribe-live}
+  REALTIME_ASR_LANGUAGE: ${REALTIME_ASR_LANGUAGE:-vi-VN}
+  REALTIME_ASR_STOP_TIMEOUT_SECONDS: ${REALTIME_ASR_STOP_TIMEOUT_SECONDS:-5}
+  REALTIME_ASR_MAX_SESSIONS: ${REALTIME_ASR_MAX_SESSIONS:-4}
+  REALTIME_ASR_ROTATION_SECONDS: ${REALTIME_ASR_ROTATION_SECONDS:-480}
+  REALTIME_ASR_CONNECT_TIMEOUT_SECONDS: ${REALTIME_ASR_CONNECT_TIMEOUT_SECONDS:-15}
+  REALTIME_ASR_RECONNECT_SECONDS: ${REALTIME_ASR_RECONNECT_SECONDS:-10}
+  REALTIME_SPEAKER_DIARIZATION_ENABLED: ${REALTIME_SPEAKER_DIARIZATION_ENABLED:-true}
+  REALTIME_SPEAKER_EMBED_URL: ${REALTIME_SPEAKER_EMBED_URL:-http://speaker-embed:8770}
   LLM_REQUEST_TIMEOUT_SECONDS: ${LLM_REQUEST_TIMEOUT_SECONDS:-300}
+  MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-450000000}
+  MAX_MEDIA_BYTES: ${MAX_MEDIA_BYTES:-450000000}
   ASR_LOCAL_PROVIDER: ${ASR_LOCAL_PROVIDER:-faster_whisper}
   ASR_LOCAL_MODEL: ${ASR_LOCAL_MODEL:-large-v3-turbo}
   ASR_LOCAL_DEVICE: ${ASR_LOCAL_DEVICE:-auto}
@@ -112,6 +130,23 @@ services:
         condition: service_healthy
       storage:
         condition: service_healthy
+
+  speaker-embed:
+    build:
+      context: .
+      dockerfile: infra/docker/worker.Dockerfile
+    command: ["python", "-m", "realtime_embed_server"]
+    environment:
+      DIARIZATION_LOCAL_MODEL_DIR: /app/models/diarization
+      SPEAKER_EMBED_PORT: "8770"
+      LOG_LEVEL: INFO
+    volumes:
+      - ./models/diarization:/app/models/diarization:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8770/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   web:
     build:
