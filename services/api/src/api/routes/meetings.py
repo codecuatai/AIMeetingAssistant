@@ -17,7 +17,7 @@ from ai_runtime import diarization_capabilities
 from ai_runtime.meeting_export import render_meeting_markdown
 
 from core.config import settings
-from dependencies import meeting_service, object_storage
+from dependencies import meeting_service, object_storage, rag_service
 from infrastructure.events.hub import event_hub
 from modules.media.policy import UploadPolicy, InvalidUpload, validate_media_signature, validate_upload_filename, validate_upload_size
 from modules.meetings.lifecycle import InvalidMeetingTransition, MeetingStatus, transition
@@ -529,32 +529,66 @@ async def _answer_from_citations(question: str, citations: list[dict[str, object
 
 @router.post("/{meeting_id}/chat", response_model=ChatResponse)
 async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
-    """Trả lời câu hỏi từ các đoạn transcript được xếp hạng làm bằng chứng."""
+    """Trả lời câu hỏi từ các đoạn transcript qua luồng RAG Pro."""
     await _record(meeting_id)
     rows = await meeting_service.utterances(meeting_id)
-    citations = _rank_citations(request.question, rows, request.limit)
-    answer, citations = await _answer_from_citations(request.question, citations)
-    return ChatResponse(
-        answer=answer,
-        citations=[CitationResponse(source_ids=[str(row["sourceId"])], quote=str(row["text"]), start_time=float(row["startTime"]), end_time=float(row["endTime"]), score=float(row["score"])) for row in citations],
-    )
+    try:
+        answer, citations = await rag_service.answer(
+            meeting_id=meeting_id,
+            question=request.question,
+            utterances=rows,
+            limit=request.limit or 6,
+            settings=settings,
+        )
+    except ChatLlmError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    citation_responses = []
+    for row in citations:
+        source_ids = row.get("sourceIds") or [str(row.get("sourceId", "s1"))]
+        citation_responses.append(
+            CitationResponse(
+                source_ids=[str(sid) for sid in source_ids],
+                quote=str(row.get("text", "")),
+                start_time=float(row.get("startTime", 0.0)),
+                end_time=float(row.get("endTime", 0.0)),
+                score=float(row.get("score", 0.5)),
+            )
+        )
+    return ChatResponse(answer=answer, citations=citation_responses)
 
 
 @router.get("/{meeting_id}/chat/stream")
 async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> StreamingResponse:
-    """Trả lời câu hỏi theo luồng sự kiện SSE có trích dẫn."""
+    """Trả lời câu hỏi theo luồng sự kiện SSE qua luồng RAG Pro."""
     await _record(meeting_id)
     rows = await meeting_service.utterances(meeting_id)
-    citations = _rank_citations(question, rows, limit)
-    answer, citations = await _answer_from_citations(question, citations)
+    try:
+        answer, citations = await rag_service.answer(
+            meeting_id=meeting_id,
+            question=question,
+            utterances=rows,
+            limit=limit,
+            settings=settings,
+        )
+    except ChatLlmError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     async def events():
         """Trả các sự kiện tiến trình đã lưu để client phát lại."""
         yield f"event: message.start\ndata: {json.dumps({'meetingId': meeting_id})}\n\n"
         for word in answer.split(" "):
             yield f"event: message.delta\ndata: {json.dumps({'text': word + ' '}, ensure_ascii=False)}\n\n"
-        for citation in citations:
-            yield f"event: citation\ndata: {json.dumps(citation, ensure_ascii=False)}\n\n"
+        for row in citations:
+            source_ids = row.get("sourceIds") or [str(row.get("sourceId", "s1"))]
+            citation_data = {
+                "sourceIds": [str(sid) for sid in source_ids],
+                "quote": str(row.get("text", "")),
+                "startTime": float(row.get("startTime", 0.0)),
+                "endTime": float(row.get("endTime", 0.0)),
+                "score": float(row.get("score", 0.5)),
+            }
+            yield f"event: citation\ndata: {json.dumps(citation_data, ensure_ascii=False)}\n\n"
         yield f"event: message.done\ndata: {json.dumps({'done': True})}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})

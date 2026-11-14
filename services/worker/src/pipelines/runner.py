@@ -803,8 +803,28 @@ class PipelineRunner:
 
     def _index_rag(self, meeting_id: str, aligned: dict[str, Any]) -> dict[str, Any]:
         """Lập chỉ mục các đoạn transcript đã căn chỉnh để phục vụ hỏi đáp."""
-        rows = [(row["sourceId"], row["text"]) for row in aligned["segments"]]
+        segments = aligned.get("segments", [])
+        rows = [(row["sourceId"], row["text"]) for row in segments]
         chunks, embeddings = RagIndexer(self.embedder).build(meeting_id, rows)
-        serialized = [{"chunkId": chunk.chunk_id, "sourceIds": list(chunk.source_ids), "text": chunk.text} for chunk in chunks]
+        seg_times = {
+            s["sourceId"]: (float(s.get("startTime", 0.0)), float(s.get("endTime", 0.0)), s.get("speakerLabel"))
+            for s in segments
+        }
+        serialized = []
+        for chunk in chunks:
+            chunk_sids = list(chunk.source_ids)
+            first_sid = chunk_sids[0] if chunk_sids else ""
+            last_sid = chunk_sids[-1] if chunk_sids else ""
+            st = seg_times.get(first_sid, (0.0, 0.0, None))[0]
+            et = seg_times.get(last_sid, (0.0, 0.0, None))[1]
+            spk = seg_times.get(first_sid, (0.0, 0.0, None))[2]
+            serialized.append({
+                "chunkId": chunk.chunk_id,
+                "sourceIds": chunk_sids,
+                "text": chunk.text,
+                "speakerName": spk,
+                "startTime": st,
+                "endTime": et,
+            })
         self.meetings.save_chunks(meeting_id, serialized, embeddings)
         return {"chunkCount": len(chunks), "embeddingDimension": self.settings.embedding_dimension}

@@ -11,6 +11,7 @@ from infrastructure.object_storage.storage import ObjectStorage, build_object_st
 from modules.identity.service import IdentityApplicationService
 from modules.meetings.ports import MeetingRepository
 from modules.meetings.service import MeetingApplicationService
+from modules.rag.service import RagService
 
 meeting_repository: MeetingRepository
 identity_repository: Any
@@ -32,6 +33,7 @@ else:
 meeting_service = MeetingApplicationService(meeting_repository)
 identity_service = IdentityApplicationService(identity_repository)
 object_storage: ObjectStorage = build_object_storage(settings)
+rag_service = RagService(settings, engine=getattr(meeting_repository, "engine", None))
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
