@@ -179,7 +179,8 @@ def test_incomplete_or_legacy_preview_cannot_skip_batch_asr(snapshot):
 def test_realtime_preview_skips_gemini_batch_diarizer_and_uses_local_turns(tmp_path):
     from core.config import WorkerSettings
     from providers.asr.gemini import GeminiSpeechProvider
-    import io, wave
+    import io
+    import wave
 
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:

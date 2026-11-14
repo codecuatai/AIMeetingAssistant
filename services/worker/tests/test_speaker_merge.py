@@ -1,10 +1,7 @@
 """Kiểm thử làm mịn các lượt phát ngôn đệm ngắn (Micro-turn smoothing)."""
 
-import pytest
-
 from pipelines.speaker_diarization.alignment import (
     FILLER_WORDS_PATTERN,
-    _smooth_word_groups,
     smooth_micro_turns,
     split_transcript_at_speaker_turns,
 )
