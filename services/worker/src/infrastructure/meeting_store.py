@@ -171,9 +171,28 @@ class MeetingStore:
             cursor.execute("DELETE FROM transcript_chunks WHERE meeting_id=%s", (meeting_id,))
             for chunk, embedding in zip(chunks, embeddings, strict=True):
                 vector = "[" + ",".join(str(float(value)) for value in embedding) + "]"
+                source_ids = chunk.get("sourceIds") or [chunk.get("sourceId", "s1")]
+                speaker_id = chunk.get("speakerId") or chunk.get("speaker_id")
+                speaker_name = chunk.get("speakerName") or chunk.get("speaker_name")
+                start_time = chunk.get("startTime") or chunk.get("start_time")
+                end_time = chunk.get("endTime") or chunk.get("end_time")
                 cursor.execute(
-                    "INSERT INTO transcript_chunks (meeting_id, source_id, chunk_text, embedding) VALUES (%s, %s, %s, %s::vector)",
-                    (meeting_id, ",".join(chunk["sourceIds"]), chunk["text"], vector),
+                    """
+                    INSERT INTO transcript_chunks (
+                        meeting_id, source_id, chunk_text, embedding,
+                        speaker_id, speaker_name, start_time, end_time
+                    ) VALUES (%s, %s, %s, %s::vector, %s, %s, %s, %s)
+                    """,
+                    (
+                        meeting_id,
+                        ",".join(str(s) for s in source_ids),
+                        chunk["text"],
+                        vector,
+                        str(speaker_id) if speaker_id else None,
+                        str(speaker_name) if speaker_name else None,
+                        float(start_time) if start_time is not None else None,
+                        float(end_time) if end_time is not None else None,
+                    ),
                 )
 
     def chunks(self, meeting_id: str) -> list[dict[str, Any]]:

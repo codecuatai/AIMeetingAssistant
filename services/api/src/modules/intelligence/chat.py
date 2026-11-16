@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from urllib import error, request
 
@@ -119,8 +120,14 @@ def answer_from_evidence(
         for item in evidence:
             source_id = item["sourceId"]
             quote = item["exactQuote"]
+            if source_id not in sources:
+                raise KeyError(f"source {source_id} not found in citations")
             source = sources[source_id]
-            if not isinstance(quote, str) or not quote.strip() or quote not in str(source["text"]):
+            if not isinstance(quote, str) or not quote.strip():
+                raise ValueError("empty or invalid quote")
+            norm_quote = re.sub(r"[^\w\s]", "", quote.casefold()).strip()
+            norm_source = re.sub(r"[^\w\s]", "", str(source["text"]).casefold()).strip()
+            if not (quote in str(source["text"]) or (norm_quote and norm_quote in norm_source)):
                 raise ValueError("quote does not match transcript")
             verified[source_id] = source
     except (KeyError, IndexError, TypeError, ValueError) as exc:

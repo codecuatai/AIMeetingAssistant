@@ -253,7 +253,8 @@ class GeminiSpeechProvider:
             try:
                 return self._recognize_with_key(audio, key)
             except Exception as exc:
-                if not is_quota_error(exc):
+                is_server_error = "HTTP 503" in str(exc) or "HTTP 502" in str(exc) or "HTTP 504" in str(exc)
+                if not (is_quota_error(exc) or is_server_error):
                     raise
                 self._exhausted_keys.add(key)
                 # An interrupted stream may have published a partial hypothesis.
@@ -305,10 +306,17 @@ class GeminiSpeechProvider:
         call = request.Request(f"{self.base_url}/v1beta/interactions", method="POST",
                                data=json.dumps(payload).encode(),
                                headers={**headers, "Content-Type": "application/json"})
-        with self._open(call) as response:
-            if self._on_progress is not None and "text/event-stream" in response.headers.get("Content-Type", ""):
-                return self._stream_result(response)
-            result = json.load(response)
+        for attempt in range(3):
+            try:
+                with self._open(call) as response:
+                    if self._on_progress is not None and "text/event-stream" in response.headers.get("Content-Type", ""):
+                        return self._stream_result(response)
+                    result = json.load(response)
+                break
+            except Exception as exc:
+                if attempt == 2 or not ("HTTP 503" in str(exc) or "HTTP 502" in str(exc) or "HTTP 504" in str(exc)):
+                    raise
+                time.sleep((2.0, 5.0)[min(attempt, 1)])
         deadline = time.monotonic() + self.timeout
         while result.get("status") == "in_progress":
             if time.monotonic() >= deadline:
