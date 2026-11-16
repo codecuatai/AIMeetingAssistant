@@ -51,6 +51,19 @@ def test_gemini_key_pool_accepts_delimiters_deduplicates_and_hides_values():
     assert all(key not in repr(config) for key in config.gemini_api_keys)
 
 
+def test_gemini_primary_key_prioritized_over_pool():
+    config = resolve_profile({
+        "AI_MODE": "api_key",
+        "GEMINI_API_KEY": "new-primary-key",
+        "GEMINI_API_KEYS": "key-a, key-b, new-primary-key",
+        "ASR_API_PROVIDER": "gemini",
+        "DIARIZATION_API_PROVIDER": "gemini",
+        "LLM_API_PROVIDER": "gemini",
+    })
+    assert config.gemini_api_keys == ("new-primary-key", "key-a", "key-b")
+    assert config.asr_api_key == config.diarization_api_key == config.llm_api_key == "new-primary-key"
+
+
 def test_gemini_asr_and_diarization_must_share_model_and_endpoint():
     with pytest.raises(AiConfigurationError, match="cùng model"):
         resolve_profile({

@@ -114,7 +114,14 @@ def resolve_profile(values: Mapping[str, str]) -> AiProfile:
     local = mode == "local"
     group = "LOCAL" if local else "API"
     issues: list[str] = []
-    gemini_api_keys = () if local else (key_list("GEMINI_API_KEYS") or key_list("GEMINI_API_KEY"))
+    primary_gemini_key = read("GEMINI_API_KEY")
+    pool_keys = key_list("GEMINI_API_KEYS")
+    if primary_gemini_key:
+        if primary_gemini_key in pool_keys:
+            pool_keys = (primary_gemini_key,) + tuple(k for k in pool_keys if k != primary_gemini_key)
+        else:
+            pool_keys = (primary_gemini_key,) + pool_keys
+    gemini_api_keys = () if local else (pool_keys or key_list("GEMINI_API_KEY"))
 
     def number(name: str, default: float, integer: bool = False) -> float | int:
         raw = read(name, str(default))

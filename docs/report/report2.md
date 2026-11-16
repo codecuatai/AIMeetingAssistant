@@ -113,67 +113,53 @@ Kết quả đo kiểm thực nghiệm tự động ghi nhận trên luồng aud
 
 ## Vấn đề 5: Nhận diện và theo dõi người nói (Speaker Tracking & Diarization Auto-Merge) (Kế thừa Vấn đề 4 — Report 1)
 
-**Mô tả:** Nhãn người nói cũ chỉ có giá trị phân biệt cục bộ trong một phiên chạy; một người nói thường bị tách thành nhiều nhãn ngắn rời rạc (`SPEAKER_00`, `SPEAKER_02`) do ngắt giọng; chưa có tính năng theo dõi người nói trực tiếp (realtime speaker tracking) và chưa hỗ trợ người dùng chỉnh sửa gắn tên thật.
+**Mô tả:** Nhãn người nói cũ chỉ có giá trị phân biệt cục bộ trong một phiên chạy; một người nói thường bị tách thành nhiều nhãn ngắn rời rạc (`SPEAKER_00`, `SPEAKER_02`) do ngắt giọng; chưa có tính năng theo dõi người nói trực tiếp (realtime speaker tracking) và chưa hỗ trợ nhận diện tự động danh tính người nói xuyên suốt giữa các cuộc họp khác nhau.
 
 **Nội dung mới cập nhật từ nhánh main:**
-- Phát triển tính năng theo dõi người nói thời gian thực (Live Speaker Tracking):
+- **Phát triển tính năng theo dõi người nói thời gian thực (Live Speaker Tracking):**
   - Tích hợp lớp `LiveSpeakerTracker` (`services/api/src/modules/realtime/speaker_tracker.py`) và máy chủ nhúng âm học `realtime_embed_server.py` sử dụng mô hình WeSpeaker.
   - Thực hiện phân cụm người nói trực tuyến (online clustering) ngay trong quá trình truyền phát âm thanh, gán nhãn nhất quán theo luồng thời gian thực.
-- Triển khai cơ chế tự động đối chiếu và gộp nhãn âm học (`auto_merge.py`, `acoustic.py`):
+- **Triển khai cơ chế tự động đối chiếu và gộp nhãn âm học (`auto_merge.py`, `acoustic.py`):**
   - Tự động trích xuất các vector đặc trưng giọng nói bằng mô hình Nemotron local để gộp các phân đoạn ngắn (thời lượng 0,5 đến 3 giây) về đúng nhãn người nói chính trong cùng bản ghi.
-- Làm mịn các lượt phát biểu đệm (filler micro-turns):
+- **Làm mịn các lượt phát biểu đệm (filler micro-turns):**
   - Xử lý làm mịn trong bước căn chỉnh (`alignment.py`), ngăn chặn hiện tượng nhảy nhãn người nói vô lý khi xuất hiện các từ đệm ngắn như "ờ", "ừm".
-- Chuẩn hóa quy cách định danh người nói:
+- **Chuẩn hóa quy cách định danh người nói & Chỉnh sửa thủ công:**
   - Thống nhất tiền tố `SPEAKER_01`, `SPEAKER_02`... bắt đầu từ 1 trên toàn bộ tầng dữ liệu, API và giao diện.
-- Hỗ trợ chỉnh sửa nhãn người nói thủ công:
-  - Cung cấp API và giao diện trực quan cho phép người dùng gán lại tên người nói; lưu trữ lịch sử theo revision và tự động bảo lưu ánh xạ này khi chạy lại (re-run) pipeline.
+  - Cung cấp API và giao diện trực quan cho phép người dùng gán lại tên người nói thật; lưu trữ lịch sử theo revision và bảo lưu ánh xạ này khi chạy lại pipeline.
 
-**Ảnh hưởng:** Cải thiện vượt bậc độ chính xác của biên bản cuộc họp, loại bỏ tình trạng phân mảnh giọng nói và mang lại trải nghiệm định danh người nói trực quan, chuẩn xác.
+### Luồng Đăng ký & Nhận diện Giọng nói Tự động Xuyên Cuộc họp (Voice Enrollment & Cross-Meeting Speaker Recognition)
 
-**Hướng xử lý đề xuất:** Xây dựng cơ sở dữ liệu hồ sơ giọng nói (voice enrollment) và thuật toán so khớp vector đặc trưng (voiceprint embedding) để tự động nhận diện định danh thành viên xuyên suốt giữa các cuộc họp khác nhau.
+Hệ thống thiết kế luồng tự động học và nhận diện giọng nói thành viên qua 2 giai đoạn khép kín:
 
----
+```mermaid
+flowchart TD
+    subgraph GiaiDoan1["Giai đoạn 1: Đăng ký Hồ sơ Giọng nói (Cuộc họp 1)"]
+        A["1. Người dùng đổi nhãn SPEAKER_01 -> 'Nguyễn Văn A'"] --> B["2. Trích xuất mẫu âm thanh 3-5s (SNR cao, không lẫn tạp âm)"]
+        B --> C["3. Mô hình WeSpeaker ResNet34 tạo Voiceprint Vector"]
+        C --> D[("4. Lưu vào bảng speaker_profiles (PostgreSQL pgvector)")]
+    end
 
-## Vấn đề 6: Hạ tầng thu âm trình duyệt & Giao thức truyền vận âm thanh chịu lỗi (Browser Ingestion, AudioWorklet & Fail-Safe Recording)
+    subgraph GiaiDoan2["Giai đoạn 2: Tự động Nhận diện (Cuộc họp tiếp theo)"]
+        E["1. Diarization bóc tách giọng mới tạo nhãn tạm SPEAKER_X"] --> F["2. Trích xuất Vector đại diện của SPEAKER_X"]
+        F --> G["3. Truy vấn Cosine Similarity với bảng speaker_profiles"]
+        G --> H{"4. Kiểm tra độ tương đồng (Score)?"}
+        H -- "Score >= 0.78 (Khớp cao)" --> I["TỰ ĐỘNG GÁN: SPEAKER_X -> 'Nguyễn Văn A'"]
+        H -- "0.65 <= Score < 0.78 (Nghi vấn)" --> J["Gợi ý trên UI: 'Có phải Nguyễn Văn A?'"]
+        H -- "Score < 0.65" --> K["Giữ nguyên nhãn mới SPEAKER_X"]
+    end
+```
 
-**Mô tả:** Cơ chế ghi âm cũ tại trình duyệt thiếu khả năng trộn âm thanh đa kênh (chỉ thu được micro hoặc âm thanh máy tính), dễ mất dữ liệu khi rớt mạng WebSocket hoặc khi người dùng vô tình tải lại (refresh) trang trong quá trình cuộc họp đang diễn ra.
+**Chi tiết 4 bước kỹ thuật trong luồng:**
+1. **Bước 1 — Gán tên & Kích hoạt Đăng ký (HITL Tagging):** Khi người dùng đổi tên `SPEAKER_01` thành tên thành viên cụ thể (VD: "Nguyễn Văn A"), giao diện kích hoạt sự kiện lưu hồ sơ giọng nói (*Voice Enrollment Trigger*).
+2. **Bước 2 — Trích xuất & Lưu trữ Hồ sơ Âm học (Voiceprint Embedding):** Celery Worker tự động lọc lấy các phân đoạn thoại rõ nhất của người đó (thời lượng 3–5 giây, chỉ số SNR cao, không bị chồng lấn/crosstalk), đưa qua mạng nơ-ron âm học **WeSpeaker (ResNet34)** trong `realtime_embed_server.py` để sinh vector đặc trưng 256 chiều và lưu trữ vào bảng `speaker_profiles` qua `pgvector`.
+3. **Bước 3 — Đối chiếu & So khớp Tự động (Cosine Similarity Matching):** Trong các cuộc họp tiếp theo, sau khi thuật toán Diarization bóc tách các lượt thoại tạm thời, hệ thống tính toán vector trọng tâm (centroid) của từng giọng nói mới và chạy truy vấn khoảng cách Cosine với kho `speaker_profiles` qua toán tử `<=>` của `pgvector`.
+4. **Bước 4 — Tự động Gán Tên Xuyên Suốt (Auto-Assignment with Threshold):**
+   - **Độ tương đồng $\ge 0.78$:** AI tự động điền tên thật `"Nguyễn Văn A"` ngay từ đầu mà người dùng không cần thao tác lại.
+   - **Khoảng nghi vấn $0.65 \le \text{score} < 0.78$:** Hệ thống hiển thị gợi ý thông minh trên giao diện: *"Giọng này có 74% khả năng là Nguyễn Văn A, bạn có muốn xác nhận?"*.
+   - **Cập nhật thích ứng (Adaptive Learning):** Sau mỗi lần xác nhận đúng, hệ thống tự động cập nhật lại vector trung bình (moving average centroid) để giọng nói của thành viên được nhận diện ngày càng chuẩn xác hơn dù môi trường thu âm thay đổi.
 
-**Nội dung mới cập nhật từ nhánh main:**
-- **Thu âm đa kênh đồng thời tại trình duyệt (Dual-Channel Audio Ingestion):**
-  - Sử dụng Web Audio API để thu và trộn song song tín hiệu Micro (`getUserMedia`) và Âm thanh hệ thống từ tab cuộc họp từ xa (`getDisplayMedia`).
-  - Tích hợp `AudioWorklet` chuyên dụng (`apps/web/public/audio/pcm-recorder.worklet.js`) resample luồng âm thanh theo thời gian thực sang chuẩn PCM16 mono 16 kHz, truyền phát từng khung 100ms.
-- **Giao thức truyền vận âm thanh độ tin cậy cao (WebSocket Protocol v2):**
-  - Triển khai định dạng bắt tay chuẩn hóa (`session.start`, `protocolVersion: 2`, `session.ready`), quản lý theo sequence và cursor để loại bỏ hoàn toàn các khung âm thanh trùng lặp.
-- **Cơ chế xoay phiên mượt mà (Seamless Session Rotation):**
-  - Tự động xoay phiên kết nối sau mỗi **480 giây** (8 phút) trong nền để tránh giới hạn kết nối của nhà cung cấp mà không làm gián đoạn dòng âm thanh.
-- **Cơ chế đệm bảo vệ 2 tầng & Phục hồi sự cố (Fail-Safe Dual-Buffer):**
-  - Client giữ tối đa 5 giây audio chưa ack; Server duy trì phiên 10 giây sau khi ngắt kết nối để hỗ trợ tự động nối lại (reconnect).
-  - Tích hợp bộ đệm an toàn qua **IndexedDB** tại trình duyệt: khi người dùng tải lại trang ngoài ý muốn, hệ thống khôi phục thành công các đoạn audio đã thu (đã kiểm chứng khôi phục 72.644 bytes ~ 4,5 giây audio qua PyAV).
-  - Song song với stream PCM, `MediaRecorder` vẫn lưu file gốc WebM để upload lên máy chủ làm nguồn dữ liệu đối chiếu cuối cùng khi bấm dừng cuộc họp.
+**Ảnh hưởng:** Cải thiện vượt bậc độ chính xác của biên bản cuộc họp, loại bỏ tình trạng phân mảnh giọng nói và đạt bước đột phá quan trọng: tự động nhận diện danh tính người tham gia xuyên suốt mọi cuộc họp mà không cần gán nhãn thủ công lặp đi lặp lại.
 
-**Ảnh hưởng:** Bảo toàn 100% dữ liệu âm thanh cuộc họp, loại bỏ hoàn toàn rủi ro mất mát bản ghi do sự cố mạng hay thao tác nhầm trên trình duyệt.
+**Hướng xử lý đề xuất:** Xây dựng giao diện quản lý tập trung kho hồ sơ giọng nói (Voiceprint Profile Manager) trong phần cài đặt tổ chức, cho phép quản trị viên xem, nghe lại mẫu âm thanh và xóa hoặc gộp các vector giọng nói trùng lặp.
 
-**Hướng xử lý đề xuất:** Tối ưu hóa mức tiêu thụ bộ nhớ của AudioWorklet trên các thiết bị cấu hình thấp và kiểm thử độ ổn định trên mạng di động băng thông yếu.
 
----
-
-## Vấn đề 7: Tái thiết kế toàn diện Giao diện Workspace, Báo cáo Scrum & Trích xuất thông minh
-
-**Mô tả:** Giao diện cũ trên nhánh `main` sử dụng một tệp CSS đơn khối khổng lồ (`globals.css` gần 5.000 dòng) gây xung đột kiểu dáng; bố cục trang họp thiếu tính gắn kết; trình phát âm thanh bị dừng mỗi khi người dùng chuyển tab và phần tóm tắt chưa bám sát chuẩn Scrum/Agile.
-
-**Nội dung mới cập nhật từ nhánh main:**
-- Tái cấu trúc toàn bộ mã nguồn giao diện sang CSS Modules:
-  - Loại bỏ hoàn toàn khối CSS toàn cục cũ, phân tách thành các module giao diện độc lập: `Workspace.module.css`, `AppShell.module.css`, `Dashboard.module.css`, `NewMeeting.module.css`.
-- Nâng cấp màn hình Tóm tắt cuộc họp thành chế độ Báo cáo chuyên sâu (Report View):
-  - Trình bày trực quan và khoa học các cấu phần của cuộc họp Agile/Scrum: Mục tiêu Sprint, Nội dung thảo luận chính, Thách thức kỹ thuật, Quyết định đã thống nhất và Bảng công việc cần làm (Action Items).
-- Thanh phát âm thanh độc lập và xuyên suốt (`AudioPlayerBar`):
-  - Cố định ở cuối giao diện, tiếp tục phát âm thanh liên tục khi người dùng tự do chuyển đổi giữa các tab Bản ghi, Tóm tắt, Quyết định, Thảo luận (Chat). Tự động cập nhật URL khi phiên hết hạn.
-- Cải tiến bộ trích xuất công việc và kiểm chứng bằng chứng (Grounding Verifier):
-  - Hỗ trợ gán người thực hiện công việc (assignee) theo vai trò hoặc nhóm trách nhiệm (thay vì chỉ chấp nhận tên cá nhân cứng nhắc).
-  - Chuẩn hóa việc so khớp bằng chứng trích dẫn theo token ngắn 2 ký tự, tăng độ tin cậy của các Action Items được trích xuất.
-- Tối ưu hóa hiệu ứng chuyển tab và tiến trình:
-  - Giữ biểu tượng tiến trình xoay liên tục (continuous spinning), không bị giật lùi về trạng thái chờ (pending) trong quá trình dừng ghi âm và đẩy file lên máy chủ.
-
-**Ảnh hưởng:** Nâng tầm trải nghiệm người dùng, mang lại giao diện hiện đại, mượt mà và tối ưu hóa tối đa cho các nhóm phát triển Agile/Scrum quản lý biên bản cuộc họp.
-
-**Hướng xử lý đề xuất:** Bổ sung tính năng xuất bản báo cáo cuộc họp ra các định dạng chuẩn văn phòng như PDF và Microsoft Word (.docx) kèm tùy biến nhận diện thương hiệu.
