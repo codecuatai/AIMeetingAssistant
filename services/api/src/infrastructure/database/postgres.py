@@ -48,12 +48,85 @@ class PostgresMeetingRepository:
         async with self.engine.begin() as connection:
             await connection.execute(text("ALTER TABLE meetings DROP CONSTRAINT IF EXISTS meetings_status_check"))
             await connection.execute(text("ALTER TABLE meetings ADD CONSTRAINT meetings_status_check CHECK (status IN ('CREATED', 'RECORDING', 'UPLOADING', 'PROCESSING_SPEECH', 'ALIGNING_SPEAKERS', 'TRANSCRIPT_READY', 'EXTRACTING_LLM', 'VERIFIED_READY', 'EXPORTED', 'FAILED'))"))
-            # Ensure authentication schema exists even on existing pre-migration databases
+            # Ensure authentication & enterprise/department/voice schema exists on pre-migration databases
             await connection.execute(
                 text("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;")
             )
             await connection.execute(
                 text("CREATE INDEX IF NOT EXISTS users_email_active_idx ON users (email) WHERE deleted_at IS NULL;")
+            )
+            await connection.execute(
+                text(
+                    "ALTER TABLE organizations "
+                    "ADD COLUMN IF NOT EXISTS workspace_type TEXT NOT NULL DEFAULT 'TEAM', "
+                    "ADD COLUMN IF NOT EXISTS company_code TEXT, "
+                    "ADD COLUMN IF NOT EXISTS require_member_approval BOOLEAN NOT NULL DEFAULT true, "
+                    "ADD COLUMN IF NOT EXISTS require_voice_enrollment BOOLEAN NOT NULL DEFAULT true;"
+                )
+            )
+            await connection.execute(
+                text(
+                    "UPDATE organizations "
+                    "SET company_code = 'TEAM-' || UPPER(SUBSTRING(REPLACE(id::text, '-', ''), 1, 6)) "
+                    "WHERE company_code IS NULL;"
+                )
+            )
+            await connection.execute(
+                text("CREATE UNIQUE INDEX IF NOT EXISTS organizations_company_code_idx ON organizations (company_code);")
+            )
+            await connection.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS departments ("
+                    "id UUID PRIMARY KEY DEFAULT gen_random_uuid(), "
+                    "organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, "
+                    "name TEXT NOT NULL, "
+                    "slug TEXT NOT NULL, "
+                    "created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+                    "UNIQUE (organization_id, slug), "
+                    "UNIQUE (organization_id, name));"
+                )
+            )
+            await connection.execute(
+                text(
+                    "ALTER TABLE organization_memberships "
+                    "ADD COLUMN IF NOT EXISTS department_id UUID REFERENCES departments(id) ON DELETE SET NULL, "
+                    "ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ACTIVE', "
+                    "ADD COLUMN IF NOT EXISTS approved_by UUID REFERENCES users(id), "
+                    "ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ, "
+                    "ADD COLUMN IF NOT EXISTS removed_by UUID REFERENCES users(id), "
+                    "ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ;"
+                )
+            )
+            await connection.execute(
+                text(
+                    "ALTER TABLE meetings "
+                    "ADD COLUMN IF NOT EXISTS department_id UUID REFERENCES departments(id) ON DELETE SET NULL, "
+                    "ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'ORG_ALL';"
+                )
+            )
+            await connection.execute(
+                text(
+                    "ALTER TABLE speakers "
+                    "ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES users(id) ON DELETE SET NULL, "
+                    "ADD COLUMN IF NOT EXISTS identity_source TEXT NOT NULL DEFAULT 'UNASSIGNED', "
+                    "ADD COLUMN IF NOT EXISTS match_score NUMERIC(5, 4);"
+                )
+            )
+            await connection.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS user_voice_profiles ("
+                    "id UUID PRIMARY KEY DEFAULT gen_random_uuid(), "
+                    "user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+                    "organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, "
+                    "sample_object_key TEXT, "
+                    "embedding vector(256) NOT NULL, "
+                    "embedding_model TEXT NOT NULL DEFAULT 'pyannote/wespeaker-voxceleb-resnet34-LM', "
+                    "sample_duration_seconds NUMERIC(6, 2) NOT NULL, "
+                    "sample_rms NUMERIC(8, 6) NOT NULL, "
+                    "created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+                    "updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+                    "UNIQUE (user_id, organization_id));"
+                )
             )
             organization = (
                 await connection.execute(
@@ -120,23 +193,29 @@ class PostgresMeetingRepository:
     async def add(self, record: MeetingRecord) -> MeetingRecord:
         """Thêm bản ghi vào repository để các bước sau truy xuất được tại PostgreSQL."""
         await self._ensure_defaults()
+        org_uuid = UUID(record.organization_id) if record.organization_id else self.organization_id
+        creator_uuid = UUID(record.created_by) if record.created_by else self.user_id
+        dept_uuid = UUID(record.department_id) if record.department_id else None
         async with self.engine.begin() as connection:
             await connection.execute(
                 text(
                     "INSERT INTO meetings "
-                    "(id, organization_id, title, anchor_datetime, operational_mode, status, "
-                    "pipeline_revision, created_by) VALUES (:id, :organization_id, :title, :anchor_datetime, "
+                    "(id, organization_id, department_id, visibility, title, anchor_datetime, "
+                    "operational_mode, status, pipeline_revision, created_by) "
+                    "VALUES (:id, :organization_id, :department_id, :visibility, :title, :anchor_datetime, "
                     ":operational_mode, :status, :pipeline_revision, :created_by)"
                 ),
                 {
                     "id": UUID(record.meeting_id),
-                    "organization_id": self.organization_id,
+                    "organization_id": org_uuid,
+                    "department_id": dept_uuid,
+                    "visibility": record.visibility,
                     "title": record.title,
                     "anchor_datetime": record.anchor_datetime,
                     "operational_mode": record.operational_mode.value,
                     "status": record.status.value,
                     "pipeline_revision": record.pipeline_revision,
-                    "created_by": self.user_id,
+                    "created_by": creator_uuid,
                 },
             )
         return record
@@ -147,7 +226,8 @@ class PostgresMeetingRepository:
             row = (
                 await connection.execute(
                     text(
-                        "SELECT id, title, anchor_datetime, operational_mode, status, pipeline_revision "
+                        "SELECT id, title, anchor_datetime, operational_mode, status, pipeline_revision, "
+                        "organization_id, created_by, department_id, visibility "
                         "FROM meetings WHERE id = :id"
                     ),
                     {"id": UUID(meeting_id)},
@@ -168,21 +248,51 @@ class PostgresMeetingRepository:
                 operational_mode=OperationalMode(row["operational_mode"]),
                 status=MeetingStatus(row["status"]),
                 pipeline_revision=row["pipeline_revision"],
+                organization_id=str(row["organization_id"]),
+                created_by=str(row["created_by"]),
+                department_id=str(row["department_id"]) if row["department_id"] else None,
+                visibility=str(row["visibility"] or "ORG_ALL"),
                 summary=summary_row["output_json"] if summary_row else None,
                 rejected_items=(summary_row["rejected_items"] if summary_row else []) or [],
                 review_status=summary_row["status"] if summary_row else "DRAFT",
                 utterances=await self.get_utterances(meeting_id),
             )
 
-    async def list(self, *, limit: int = 50, offset: int = 0) -> List[MeetingRecord]:
-        """Liệt kê bản ghi theo bộ lọc và giới hạn phân trang tại PostgreSQL."""
+    async def list(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        organization_id: str | None = None,
+        actor_user_id: str | None = None,
+        actor_role: str | None = None,
+        actor_department_id: str | None = None,
+    ) -> List[MeetingRecord]:
+        """Liệt kê bản ghi theo bộ lọc tổ chức, phòng ban và giới hạn phân trang tại PostgreSQL."""
+        conditions = []
+        params: dict[str, object] = {"limit": limit, "offset": offset}
+        if organization_id is not None:
+            conditions.append("organization_id = :org_id")
+            params["org_id"] = UUID(organization_id)
+            if actor_role not in {"OWNER", "ADMIN"}:
+                if actor_department_id is not None:
+                    conditions.append(
+                        "(visibility = 'ORG_ALL' OR created_by = :actor_id "
+                        "OR (visibility = 'DEPARTMENT' AND department_id = :dept_id))"
+                    )
+                    params["dept_id"] = UUID(actor_department_id)
+                else:
+                    conditions.append("(visibility = 'ORG_ALL' OR created_by = :actor_id)")
+                params["actor_id"] = UUID(actor_user_id) if actor_user_id else None
+        where_clause = f"WHERE {' AND '.join(conditions)} " if conditions else ""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
                     text(
-                        "SELECT id FROM meetings ORDER BY created_at DESC LIMIT :limit OFFSET :offset"
+                        f"SELECT id FROM meetings {where_clause}"
+                        "ORDER BY created_at DESC LIMIT :limit OFFSET :offset"
                     ),
-                    {"limit": limit, "offset": offset},
+                    params,
                 )
             ).scalars().all()
         records = [await self.get(str(meeting_id)) for meeting_id in rows]
@@ -327,13 +437,14 @@ class PostgresMeetingRepository:
                 )
 
     async def get_utterances(self, meeting_id: str) -> List[dict[str, object]]:
-        """Trả về utterances từ postgres cuộc họp repository."""
+        """Trả về utterances từ postgres cuộc họp repository kèm danh tính người nói (nếu có)."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
                     text(
                         "SELECT u.source_id, u.start_time_seconds, u.end_time_seconds, u.text, "
-                        "u.is_retracted, s.provider_label "
+                        "u.is_retracted, s.provider_label, s.display_name, s.user_id, "
+                        "s.identity_source, s.match_score "
                         "FROM utterances u LEFT JOIN speakers s ON s.id = u.speaker_id "
                         "WHERE u.meeting_id = :id ORDER BY u.start_time_seconds"
                     ),
@@ -346,11 +457,74 @@ class PostgresMeetingRepository:
                 "startTime": float(row["start_time_seconds"]),
                 "endTime": float(row["end_time_seconds"]),
                 "speakerLabel": row["provider_label"] or "SPEAKER_00",
+                "speakerDisplayName": row["display_name"],
+                "speakerUserId": str(row["user_id"]) if row["user_id"] else None,
+                "identitySource": row["identity_source"],
+                "matchScore": float(row["match_score"]) if row["match_score"] is not None else None,
                 "text": row["text"],
                 "isRetracted": row["is_retracted"],
             }
             for row in rows
         ]
+
+    async def list_speakers(self, meeting_id: str) -> List[dict[str, object]]:
+        """Liệt kê các nhãn speaker và danh tính được gán trong cuộc họp."""
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT provider_label, display_name, user_id, identity_source, match_score "
+                        "FROM speakers WHERE meeting_id = :id ORDER BY provider_label ASC"
+                    ),
+                    {"id": UUID(meeting_id)},
+                )
+            ).mappings().all()
+        return [
+            {
+                "providerLabel": str(row["provider_label"]),
+                "displayName": row["display_name"],
+                "userId": str(row["user_id"]) if row["user_id"] else None,
+                "identitySource": str(row["identity_source"] or "UNASSIGNED"),
+                "matchScore": float(row["match_score"]) if row["match_score"] is not None else None,
+            }
+            for row in rows
+        ]
+
+    async def assign_speaker(
+        self,
+        meeting_id: str,
+        provider_label: str,
+        *,
+        user_id: str | None,
+        display_name: str | None,
+        identity_source: str = "MANUAL",
+    ) -> dict[str, object]:
+        """Gán thủ công nhãn speaker trong cuộc họp tới nhân viên hoặc tên hiển thị."""
+        user_uuid = UUID(user_id) if user_id else None
+        async with self.engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO speakers (meeting_id, provider_label, display_name, user_id, identity_source, match_score) "
+                    "VALUES (:id, :label, :name, :user_id, :source, NULL) "
+                    "ON CONFLICT (meeting_id, provider_label) DO UPDATE "
+                    "SET display_name = EXCLUDED.display_name, user_id = EXCLUDED.user_id, "
+                    "identity_source = EXCLUDED.identity_source, match_score = NULL"
+                ),
+                {
+                    "id": UUID(meeting_id),
+                    "label": provider_label,
+                    "name": display_name,
+                    "user_id": user_uuid,
+                    "source": identity_source,
+                },
+            )
+        return {
+            "providerLabel": provider_label,
+            "displayName": display_name,
+            "userId": user_id,
+            "identitySource": identity_source,
+            "matchScore": None,
+        }
 
     async def merge_speakers(self, meeting_id: str, revision: int, source: str, target: str) -> int:
         """Gộp atomically và lưu ánh xạ theo revision cho các lần retry diarization."""
@@ -547,71 +721,497 @@ class PostgresMeetingRepository:
 
 class PostgresIdentityRepository:
     """Triển khai postgres danh tính repository và quản lý các thao tác liên quan."""
+
+    _USER_SELECT = (
+        "SELECT u.id, u.email, u.password_hash, u.display_name, u.deleted_at, "
+        "m.organization_id, o.name AS organization_name, m.role, "
+        "o.workspace_type, o.company_code, o.require_voice_enrollment, "
+        "m.department_id, d.name AS department_name, m.status AS membership_status, "
+        "(vp.id IS NOT NULL) AS voice_enrollment_completed "
+        "FROM users u "
+        "JOIN organization_memberships m ON u.id = m.user_id "
+        "JOIN organizations o ON m.organization_id = o.id "
+        "LEFT JOIN departments d ON m.department_id = d.id "
+        "LEFT JOIN user_voice_profiles vp ON vp.user_id = u.id AND vp.organization_id = o.id "
+    )
+
     def __init__(self, engine: AsyncEngine) -> None:
         """Lưu cấu hình kết nối và chuẩn bị repository cho các thao tác dữ liệu."""
         self.engine = engine
 
-    async def get_by_email(self, email: str):
-        """Trả về by email từ postgres danh tính repository."""
+    @staticmethod
+    def _row_to_user_record(row) -> object:
         from modules.identity.models import UserRecord
 
+        role = str(row["role"])
+        require_voice = bool(row["require_voice_enrollment"]) and role not in {"OWNER", "ADMIN"}
+        status_value = "REMOVED" if row["deleted_at"] is not None else str(row["membership_status"])
+        return UserRecord(
+            id=str(row["id"]),
+            email=str(row["email"]),
+            password_hash=str(row["password_hash"]) if row["password_hash"] else None,
+            display_name=str(row["display_name"]),
+            organization_id=str(row["organization_id"]),
+            organization_name=str(row["organization_name"]),
+            role=role,
+            workspace_type=str(row["workspace_type"]),
+            company_code=str(row["company_code"]) if row["company_code"] else None,
+            department_id=str(row["department_id"]) if row["department_id"] else None,
+            department_name=str(row["department_name"]) if row["department_name"] else None,
+            membership_status=status_value,
+            voice_enrollment_required=require_voice,
+            voice_enrollment_completed=bool(row["voice_enrollment_completed"]),
+        )
+
+    async def get_by_email(self, email: str):
+        """Trả về by email từ postgres danh tính repository."""
         async with self.engine.connect() as connection:
             row = (
                 await connection.execute(
-                    text(
-                        "SELECT u.id, u.email, u.password_hash, u.display_name, "
-                        "m.organization_id, o.name AS organization_name, m.role "
-                        "FROM users u "
-                        "JOIN organization_memberships m ON u.id = m.user_id "
-                        "JOIN organizations o ON m.organization_id = o.id "
-                        "WHERE LOWER(u.email) = LOWER(:email) AND u.deleted_at IS NULL "
-                        "LIMIT 1"
-                    ),
+                    text(self._USER_SELECT + "WHERE LOWER(u.email) = LOWER(:email) LIMIT 1"),
                     {"email": email},
                 )
             ).mappings().one_or_none()
-            if row is None:
-                return None
-            return UserRecord(
-                id=str(row["id"]),
-                email=str(row["email"]),
-                password_hash=str(row["password_hash"]) if row["password_hash"] else None,
-                display_name=str(row["display_name"]),
-                organization_id=str(row["organization_id"]),
-                organization_name=str(row["organization_name"]),
-                role=str(row["role"]),
-            )
+            return self._row_to_user_record(row) if row is not None else None
 
     async def get_by_id(self, user_id: str):
         """Trả về by id từ postgres danh tính repository."""
-        from modules.identity.models import UserRecord
-
         async with self.engine.connect() as connection:
             row = (
                 await connection.execute(
-                    text(
-                        "SELECT u.id, u.email, u.password_hash, u.display_name, "
-                        "m.organization_id, o.name AS organization_name, m.role "
-                        "FROM users u "
-                        "JOIN organization_memberships m ON u.id = m.user_id "
-                        "JOIN organizations o ON m.organization_id = o.id "
-                        "WHERE u.id = :id AND u.deleted_at IS NULL "
-                        "LIMIT 1"
-                    ),
+                    text(self._USER_SELECT + "WHERE u.id = :id LIMIT 1"),
                     {"id": UUID(user_id)},
+                )
+            ).mappings().one_or_none()
+            return self._row_to_user_record(row) if row is not None else None
+
+    async def _load_organization_details(self, connection, where_clause: str, params: dict[str, object]):
+        from modules.identity.models import DepartmentRecord, OrganizationRecord
+
+        org_row = (
+            await connection.execute(
+                text(
+                    "SELECT id, name, slug, workspace_type, company_code, "
+                    "require_member_approval, require_voice_enrollment "
+                    f"FROM organizations WHERE {where_clause} LIMIT 1"
+                ),
+                params,
+            )
+        ).mappings().one_or_none()
+        if org_row is None:
+            return None
+
+        dept_rows = (
+            await connection.execute(
+                text(
+                    "SELECT d.id, d.organization_id, d.name, d.slug, "
+                    "COUNT(m.user_id) FILTER (WHERE m.status = 'ACTIVE') AS member_count "
+                    "FROM departments d "
+                    "LEFT JOIN organization_memberships m ON m.department_id = d.id AND m.organization_id = d.organization_id "
+                    "WHERE d.organization_id = :org_id "
+                    "GROUP BY d.id ORDER BY d.created_at ASC, d.name ASC"
+                ),
+                {"org_id": org_row["id"]},
+            )
+        ).mappings().all()
+        counts = (
+            await connection.execute(
+                text(
+                    "SELECT "
+                    "COUNT(*) FILTER (WHERE status = 'ACTIVE') AS active_count, "
+                    "COUNT(*) FILTER (WHERE status = 'PENDING') AS pending_count "
+                    "FROM organization_memberships WHERE organization_id = :org_id"
+                ),
+                {"org_id": org_row["id"]},
+            )
+        ).mappings().one()
+        departments = tuple(
+            DepartmentRecord(
+                id=str(row["id"]),
+                organization_id=str(row["organization_id"]),
+                name=str(row["name"]),
+                slug=str(row["slug"]),
+                member_count=int(row["member_count"] or 0),
+            )
+            for row in dept_rows
+        )
+        return OrganizationRecord(
+            id=str(org_row["id"]),
+            name=str(org_row["name"]),
+            slug=str(org_row["slug"]),
+            workspace_type=str(org_row["workspace_type"]),
+            company_code=str(org_row["company_code"]),
+            require_member_approval=bool(org_row["require_member_approval"]),
+            require_voice_enrollment=bool(org_row["require_voice_enrollment"]),
+            departments=departments,
+            member_count=int(counts["active_count"] or 0),
+            pending_count=int(counts["pending_count"] or 0),
+        )
+
+    async def get_organization_by_code(self, company_code: str):
+        """Tra cứu tổ chức và danh sách phòng ban theo mã doanh nghiệp."""
+        from modules.identity.codes import normalize_company_code
+
+        normalized = normalize_company_code(company_code)
+        async with self.engine.connect() as connection:
+            return await self._load_organization_details(
+                connection, "UPPER(company_code) = :code", {"code": normalized}
+            )
+
+    async def get_organization_details(self, org_id: str):
+        """Trả về thông tin chi tiết tổ chức kèm phòng ban và thống kê thành viên."""
+        async with self.engine.connect() as connection:
+            return await self._load_organization_details(connection, "id = :org_id", {"org_id": UUID(org_id)})
+
+    async def update_organization(
+        self,
+        org_id: str,
+        *,
+        name: str | None = None,
+        require_member_approval: bool | None = None,
+        require_voice_enrollment: bool | None = None,
+    ):
+        """Cập nhật tên và chính sách phê duyệt/giọng nói của tổ chức."""
+        updates = []
+        params: dict[str, object] = {"org_id": UUID(org_id)}
+        if name is not None:
+            updates.append("name = :name")
+            params["name"] = name
+        if require_member_approval is not None:
+            updates.append("require_member_approval = :approval")
+            params["approval"] = require_member_approval
+        if require_voice_enrollment is not None:
+            updates.append("require_voice_enrollment = :voice")
+            params["voice"] = require_voice_enrollment
+        async with self.engine.begin() as connection:
+            if updates:
+                await connection.execute(
+                    text(f"UPDATE organizations SET {', '.join(updates)} WHERE id = :org_id"),
+                    params,
+                )
+            return await self._load_organization_details(connection, "id = :org_id", {"org_id": UUID(org_id)})
+
+    async def rotate_company_code(self, org_id: str):
+        """Tạo mã doanh nghiệp mới và thu hồi mã cũ."""
+        from modules.identity.codes import generate_company_code
+
+        async with self.engine.begin() as connection:
+            workspace_type = (
+                await connection.execute(
+                    text("SELECT workspace_type FROM organizations WHERE id = :org_id LIMIT 1"),
+                    {"org_id": UUID(org_id)},
+                )
+            ).scalar_one_or_none()
+            if workspace_type is None:
+                return None
+            new_code = ""
+            for _ in range(10):
+                candidate = generate_company_code(str(workspace_type))
+                exists = (
+                    await connection.execute(
+                        text("SELECT 1 FROM organizations WHERE company_code = :code LIMIT 1"),
+                        {"code": candidate},
+                    )
+                ).scalar_one_or_none()
+                if exists is None:
+                    new_code = candidate
+                    break
+            if not new_code:
+                raise RuntimeError("Could not generate unique company code")
+            await connection.execute(
+                text("UPDATE organizations SET company_code = :code WHERE id = :org_id"),
+                {"code": new_code, "org_id": UUID(org_id)},
+            )
+            return await self._load_organization_details(connection, "id = :org_id", {"org_id": UUID(org_id)})
+
+    async def list_departments(self, org_id: str):
+        """Liệt kê phòng ban trong tổ chức."""
+        org = await self.get_organization_details(org_id)
+        return list(org.departments) if org else []
+
+    async def create_department(self, org_id: str, name: str):
+        """Thêm phòng ban mới vào tổ chức."""
+        from modules.identity.codes import unique_department_slug
+        from modules.identity.models import DepartmentRecord
+
+        async with self.engine.begin() as connection:
+            rows = (
+                await connection.execute(
+                    text("SELECT name, slug FROM departments WHERE organization_id = :org_id"),
+                    {"org_id": UUID(org_id)},
+                )
+            ).mappings().all()
+            if any(str(row["name"]).lower() == name.lower() for row in rows):
+                raise ValueError("DEPARTMENT_ALREADY_EXISTS")
+            used_slugs = {str(row["slug"]) for row in rows}
+            dept_slug = unique_department_slug(name, used_slugs)
+            dept_id = (
+                await connection.execute(
+                    text(
+                        "INSERT INTO departments (organization_id, name, slug) "
+                        "VALUES (:org_id, :name, :slug) RETURNING id"
+                    ),
+                    {"org_id": UUID(org_id), "name": name, "slug": dept_slug},
+                )
+            ).scalar_one()
+            return DepartmentRecord(
+                id=str(dept_id),
+                organization_id=org_id,
+                name=name,
+                slug=dept_slug,
+                member_count=0,
+            )
+
+    async def update_department(self, org_id: str, department_id: str, name: str):
+        """Đổi tên phòng ban trong tổ chức."""
+        from modules.identity.codes import unique_department_slug
+
+        async with self.engine.begin() as connection:
+            rows = (
+                await connection.execute(
+                    text("SELECT id, name, slug FROM departments WHERE organization_id = :org_id"),
+                    {"org_id": UUID(org_id)},
+                )
+            ).mappings().all()
+            target = next((row for row in rows if str(row["id"]) == department_id), None)
+            if target is None:
+                return None
+            if any(str(row["id"]) != department_id and str(row["name"]).lower() == name.lower() for row in rows):
+                raise ValueError("DEPARTMENT_ALREADY_EXISTS")
+            used_slugs = {str(row["slug"]) for row in rows if str(row["id"]) != department_id}
+            new_slug = unique_department_slug(name, used_slugs)
+            await connection.execute(
+                text(
+                    "UPDATE departments SET name = :name, slug = :slug "
+                    "WHERE id = :dept_id AND organization_id = :org_id"
+                ),
+                {"name": name, "slug": new_slug, "dept_id": UUID(department_id), "org_id": UUID(org_id)},
+            )
+        return next((d for d in await self.list_departments(org_id) if d.id == department_id), None)
+
+    async def delete_department(self, org_id: str, department_id: str, *, unassign_members: bool = False) -> bool:
+        """Xóa phòng ban trong tổ chức."""
+        async with self.engine.begin() as connection:
+            exists = (
+                await connection.execute(
+                    text("SELECT 1 FROM departments WHERE id = :dept_id AND organization_id = :org_id LIMIT 1"),
+                    {"dept_id": UUID(department_id), "org_id": UUID(org_id)},
+                )
+            ).scalar_one_or_none()
+            if exists is None:
+                return False
+            count = (
+                await connection.execute(
+                    text(
+                        "SELECT COUNT(*) FROM organization_memberships "
+                        "WHERE organization_id = :org_id AND department_id = :dept_id AND status != 'REMOVED'"
+                    ),
+                    {"org_id": UUID(org_id), "dept_id": UUID(department_id)},
+                )
+            ).scalar_one()
+            if count and not unassign_members:
+                raise ValueError("DEPARTMENT_HAS_MEMBERS")
+            if count:
+                await connection.execute(
+                    text(
+                        "UPDATE organization_memberships SET department_id = NULL "
+                        "WHERE organization_id = :org_id AND department_id = :dept_id"
+                    ),
+                    {"org_id": UUID(org_id), "dept_id": UUID(department_id)},
+                )
+            await connection.execute(
+                text("DELETE FROM departments WHERE id = :dept_id AND organization_id = :org_id"),
+                {"dept_id": UUID(department_id), "org_id": UUID(org_id)},
+            )
+            return True
+
+    async def list_members(self, org_id: str, *, status: str | None = None, department_id: str | None = None):
+        """Liệt kê nhân viên trong doanh nghiệp theo trạng thái và phòng ban."""
+        conditions = ["m.organization_id = :org_id"]
+        params: dict[str, object] = {"org_id": UUID(org_id)}
+        if status:
+            conditions.append("m.status = :status")
+            params["status"] = status
+        if department_id:
+            conditions.append("m.department_id = :dept_id")
+            params["dept_id"] = UUID(department_id)
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(self._USER_SELECT + f"WHERE {' AND '.join(conditions)} ORDER BY u.created_at ASC"),
+                    params,
+                )
+            ).mappings().all()
+            return [self._row_to_user_record(row) for row in rows]
+
+    async def get_member(self, org_id: str, user_id: str):
+        """Tìm thành viên trong phạm vi doanh nghiệp."""
+        async with self.engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    text(self._USER_SELECT + "WHERE m.organization_id = :org_id AND u.id = :user_id LIMIT 1"),
+                    {"org_id": UUID(org_id), "user_id": UUID(user_id)},
+                )
+            ).mappings().one_or_none()
+            return self._row_to_user_record(row) if row is not None else None
+
+    async def approve_member(self, org_id: str, user_id: str, *, actor_user_id: str):
+        """Duyệt nhân viên từ PENDING sang ACTIVE."""
+        async with self.engine.begin() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT status FROM organization_memberships "
+                        "WHERE organization_id = :org_id AND user_id = :user_id FOR UPDATE"
+                    ),
+                    {"org_id": UUID(org_id), "user_id": UUID(user_id)},
                 )
             ).mappings().one_or_none()
             if row is None:
                 return None
-            return UserRecord(
-                id=str(row["id"]),
-                email=str(row["email"]),
-                password_hash=str(row["password_hash"]) if row["password_hash"] else None,
-                display_name=str(row["display_name"]),
-                organization_id=str(row["organization_id"]),
-                organization_name=str(row["organization_name"]),
-                role=str(row["role"]),
+            if row["status"] == "REMOVED":
+                raise ValueError("MEMBER_REMOVED")
+            await connection.execute(
+                text(
+                    "UPDATE organization_memberships "
+                    "SET status = 'ACTIVE', approved_by = :actor_id, approved_at = now() "
+                    "WHERE organization_id = :org_id AND user_id = :user_id"
+                ),
+                {"org_id": UUID(org_id), "user_id": UUID(user_id), "actor_id": UUID(actor_user_id)},
             )
+        return await self.get_member(org_id, user_id)
+
+    async def update_member(
+        self,
+        org_id: str,
+        user_id: str,
+        *,
+        department_id_provided: bool,
+        department_id: str | None,
+        role: str | None,
+    ):
+        """Cập nhật phòng ban hoặc vai trò thành viên trong cùng tổ chức."""
+        async with self.engine.begin() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT role, status FROM organization_memberships "
+                        "WHERE organization_id = :org_id AND user_id = :user_id FOR UPDATE"
+                    ),
+                    {"org_id": UUID(org_id), "user_id": UUID(user_id)},
+                )
+            ).mappings().one_or_none()
+            if row is None:
+                return None
+            if row["status"] == "REMOVED":
+                raise ValueError("MEMBER_REMOVED")
+            if role is not None and row["role"] in {"OWNER", "ADMIN"} and role not in {"OWNER", "ADMIN"}:
+                admin_count = (
+                    await connection.execute(
+                        text(
+                            "SELECT COUNT(*) FROM organization_memberships "
+                            "WHERE organization_id = :org_id AND status = 'ACTIVE' AND role IN ('OWNER', 'ADMIN')"
+                        ),
+                        {"org_id": UUID(org_id)},
+                    )
+                ).scalar_one()
+                if admin_count <= 1:
+                    raise ValueError("LAST_ADMIN_CANNOT_BE_DEMOTED")
+            updates = []
+            params: dict[str, object] = {"org_id": UUID(org_id), "user_id": UUID(user_id)}
+            if department_id_provided:
+                if department_id is not None:
+                    dept_exists = (
+                        await connection.execute(
+                            text(
+                                "SELECT 1 FROM departments WHERE id = :dept_id AND organization_id = :org_id LIMIT 1"
+                            ),
+                            {"dept_id": UUID(department_id), "org_id": UUID(org_id)},
+                        )
+                    ).scalar_one_or_none()
+                    if dept_exists is None:
+                        raise ValueError("DEPARTMENT_NOT_FOUND")
+                    params["dept_id"] = UUID(department_id)
+                else:
+                    params["dept_id"] = None
+                updates.append("department_id = :dept_id")
+            if role is not None:
+                updates.append("role = :role")
+                params["role"] = role
+            if updates:
+                await connection.execute(
+                    text(
+                        f"UPDATE organization_memberships SET {', '.join(updates)} "
+                        "WHERE organization_id = :org_id AND user_id = :user_id"
+                    ),
+                    params,
+                )
+        return await self.get_member(org_id, user_id)
+
+    async def remove_member(self, org_id: str, user_id: str, *, actor_user_id: str):
+        """Xóa mềm nhân viên khỏi doanh nghiệp, xóa voiceprint và ghi audit event."""
+        async with self.engine.begin() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT role, status FROM organization_memberships "
+                        "WHERE organization_id = :org_id AND user_id = :user_id FOR UPDATE"
+                    ),
+                    {"org_id": UUID(org_id), "user_id": UUID(user_id)},
+                )
+            ).mappings().one_or_none()
+            if row is None:
+                return None
+            if row["role"] in {"OWNER", "ADMIN"} and row["status"] == "ACTIVE":
+                admin_count = (
+                    await connection.execute(
+                        text(
+                            "SELECT COUNT(*) FROM organization_memberships "
+                            "WHERE organization_id = :org_id AND status = 'ACTIVE' AND role IN ('OWNER', 'ADMIN')"
+                        ),
+                        {"org_id": UUID(org_id)},
+                    )
+                ).scalar_one()
+                if admin_count <= 1:
+                    raise ValueError("LAST_ADMIN_CANNOT_BE_REMOVED")
+            await connection.execute(
+                text(
+                    "UPDATE organization_memberships "
+                    "SET status = 'REMOVED', removed_by = :actor_id, removed_at = now() "
+                    "WHERE organization_id = :org_id AND user_id = :user_id"
+                ),
+                {"org_id": UUID(org_id), "user_id": UUID(user_id), "actor_id": UUID(actor_user_id)},
+            )
+            remaining_active = (
+                await connection.execute(
+                    text(
+                        "SELECT COUNT(*) FROM organization_memberships "
+                        "WHERE user_id = :user_id AND status != 'REMOVED'"
+                    ),
+                    {"user_id": UUID(user_id)},
+                )
+            ).scalar_one()
+            if remaining_active == 0:
+                await connection.execute(
+                    text("UPDATE users SET deleted_at = now() WHERE id = :user_id"),
+                    {"user_id": UUID(user_id)},
+                )
+            await connection.execute(
+                text("DELETE FROM user_voice_profiles WHERE user_id = :user_id AND organization_id = :org_id"),
+                {"user_id": UUID(user_id), "org_id": UUID(org_id)},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO audit_events (organization_id, actor_user_id, event_type, payload) "
+                    "VALUES (:org_id, :actor_id, 'MEMBER_REMOVED', CAST(:payload AS jsonb))"
+                ),
+                {
+                    "org_id": UUID(org_id),
+                    "actor_id": UUID(actor_user_id),
+                    "payload": json.dumps({"removedUserId": user_id}),
+                },
+            )
+        return await self.get_member(org_id, user_id)
 
     async def create(
         self,
@@ -620,19 +1220,90 @@ class PostgresIdentityRepository:
         display_name: str,
         organization_name: str | None = None,
     ):
-        """Tạo bản ghi mới sau khi kiểm tra dữ liệu đầu vào."""
+        """Tạo bản ghi mới theo flow đăng ký cơ bản (TEAM mặc định)."""
+        org_name = organization_name or f"{display_name}'s Team"
+        return await self.create_organization_account(
+            workspace_type="TEAM",
+            organization_name=org_name,
+            departments=[],
+            email=email,
+            password_hash=password_hash,
+            display_name=display_name,
+            require_member_approval=False,
+            require_voice_enrollment=False,
+            role="OWNER",
+        )
+
+    async def create_organization_account(
+        self,
+        *,
+        workspace_type: str,
+        organization_name: str,
+        departments: list[str],
+        email: str,
+        password_hash: str,
+        display_name: str,
+        require_member_approval: bool,
+        require_voice_enrollment: bool,
+        role: str,
+    ):
+        """Tạo mới doanh nghiệp/team, phòng ban khởi tạo và tài khoản quản trị."""
         from uuid import uuid4
+        from modules.identity.codes import generate_company_code, slugify_name
         from modules.identity.models import UserRecord
 
-        org_name = organization_name or f"{display_name}'s Team"
         org_slug = f"org-{uuid4().hex[:8]}"
         async with self.engine.begin() as connection:
+            company_code = ""
+            for _ in range(10):
+                candidate = generate_company_code(workspace_type)
+                exists = (
+                    await connection.execute(
+                        text("SELECT 1 FROM organizations WHERE company_code = :code LIMIT 1"),
+                        {"code": candidate},
+                    )
+                ).scalar_one_or_none()
+                if exists is None:
+                    company_code = candidate
+                    break
+            if not company_code:
+                raise RuntimeError("Could not generate unique company code")
+
             org_id = (
                 await connection.execute(
-                    text("INSERT INTO organizations (name, slug) VALUES (:name, :slug) RETURNING id"),
-                    {"name": org_name, "slug": org_slug},
+                    text(
+                        "INSERT INTO organizations "
+                        "(name, slug, workspace_type, company_code, require_member_approval, require_voice_enrollment) "
+                        "VALUES (:name, :slug, :workspace_type, :company_code, :approval, :voice) RETURNING id"
+                    ),
+                    {
+                        "name": organization_name,
+                        "slug": org_slug,
+                        "workspace_type": workspace_type,
+                        "company_code": company_code,
+                        "approval": require_member_approval,
+                        "voice": require_voice_enrollment,
+                    },
                 )
             ).scalar_one()
+
+            used_slugs: set[str] = set()
+            for raw_name in departments:
+                base_slug = slugify_name(raw_name)
+                dept_slug = base_slug
+                suffix = 2
+                while dept_slug in used_slugs:
+                    dept_slug = f"{base_slug}-{suffix}"
+                    suffix += 1
+                used_slugs.add(dept_slug)
+                await connection.execute(
+                    text(
+                        "INSERT INTO departments (organization_id, name, slug) "
+                        "VALUES (:org_id, :name, :slug)"
+                    ),
+                    {"org_id": org_id, "name": raw_name, "slug": dept_slug},
+                )
+
             user_id = (
                 await connection.execute(
                     text("INSERT INTO users (email, display_name, password_hash) VALUES (:email, :name, :hash) RETURNING id"),
@@ -640,8 +1311,11 @@ class PostgresIdentityRepository:
                 )
             ).scalar_one()
             await connection.execute(
-                text("INSERT INTO organization_memberships (organization_id, user_id, role) VALUES (:org_id, :user_id, 'OWNER')"),
-                {"org_id": org_id, "user_id": user_id},
+                text(
+                    "INSERT INTO organization_memberships (organization_id, user_id, role, status) "
+                    "VALUES (:org_id, :user_id, :role, 'ACTIVE')"
+                ),
+                {"org_id": org_id, "user_id": user_id, "role": role},
             )
             return UserRecord(
                 id=str(user_id),
@@ -649,7 +1323,160 @@ class PostgresIdentityRepository:
                 password_hash=password_hash,
                 display_name=display_name,
                 organization_id=str(org_id),
-                organization_name=org_name,
-                role="OWNER",
+                organization_name=organization_name,
+                role=role,
+                workspace_type=workspace_type,
+                company_code=company_code,
+                membership_status="ACTIVE",
+                voice_enrollment_required=False,
+                voice_enrollment_completed=False,
             )
+
+    async def create_member_account(
+        self,
+        *,
+        organization_id: str,
+        department_id: str | None,
+        email: str,
+        password_hash: str,
+        display_name: str,
+        membership_status: str,
+        role: str = "PARTICIPANT",
+    ):
+        """Tạo tài khoản nhân viên/thành viên tham gia tổ chức hiện có."""
+        from modules.identity.models import UserRecord
+
+        async with self.engine.begin() as connection:
+            org_row = (
+                await connection.execute(
+                    text(
+                        "SELECT id, name, workspace_type, company_code, require_voice_enrollment "
+                        "FROM organizations WHERE id = :org_id LIMIT 1"
+                    ),
+                    {"org_id": UUID(organization_id)},
+                )
+            ).mappings().one()
+            dept_name: str | None = None
+            dept_uuid: UUID | None = UUID(department_id) if department_id else None
+            if dept_uuid is not None:
+                dept_name = (
+                    await connection.execute(
+                        text(
+                            "SELECT name FROM departments WHERE id = :dept_id AND organization_id = :org_id LIMIT 1"
+                        ),
+                        {"dept_id": dept_uuid, "org_id": UUID(organization_id)},
+                    )
+                ).scalar_one()
+
+            user_id = (
+                await connection.execute(
+                    text("INSERT INTO users (email, display_name, password_hash) VALUES (:email, :name, :hash) RETURNING id"),
+                    {"email": email.lower(), "name": display_name, "hash": password_hash},
+                )
+            ).scalar_one()
+            await connection.execute(
+                text(
+                    "INSERT INTO organization_memberships (organization_id, user_id, department_id, role, status) "
+                    "VALUES (:org_id, :user_id, :dept_id, :role, :status)"
+                ),
+                {
+                    "org_id": UUID(organization_id),
+                    "user_id": user_id,
+                    "dept_id": dept_uuid,
+                    "role": role,
+                    "status": membership_status,
+                },
+            )
+            return UserRecord(
+                id=str(user_id),
+                email=email.lower(),
+                password_hash=password_hash,
+                display_name=display_name,
+                organization_id=str(org_row["id"]),
+                organization_name=str(org_row["name"]),
+                role=role,
+                workspace_type=str(org_row["workspace_type"]),
+                company_code=str(org_row["company_code"]),
+                department_id=str(dept_uuid) if dept_uuid else None,
+                department_name=str(dept_name) if dept_name else None,
+                membership_status=membership_status,
+                voice_enrollment_required=bool(org_row["require_voice_enrollment"]),
+                voice_enrollment_completed=False,
+            )
+
+    async def get_voice_profile(self, user_id: str, organization_id: str):
+        """Đọc hồ sơ giọng nói của nhân viên trong doanh nghiệp."""
+        from modules.identity.models import VoiceProfileRecord
+
+        async with self.engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT user_id, organization_id, sample_object_key, embedding::text AS embedding_text, "
+                        "embedding_model, sample_duration_seconds, sample_rms, updated_at "
+                        "FROM user_voice_profiles "
+                        "WHERE user_id = :user_id AND organization_id = :org_id LIMIT 1"
+                    ),
+                    {"user_id": UUID(user_id), "org_id": UUID(organization_id)},
+                )
+            ).mappings().one_or_none()
+            if row is None:
+                return None
+            raw_vec = str(row["embedding_text"]).strip("[]")
+            embedding = [float(x) for x in raw_vec.split(",") if x.strip()] if raw_vec else []
+            return VoiceProfileRecord(
+                user_id=str(row["user_id"]),
+                organization_id=str(row["organization_id"]),
+                sample_object_key=str(row["sample_object_key"]) if row["sample_object_key"] else None,
+                embedding=embedding,
+                embedding_model=str(row["embedding_model"]),
+                sample_duration_seconds=float(row["sample_duration_seconds"]),
+                sample_rms=float(row["sample_rms"]),
+                updated_at=row["updated_at"],
+            )
+
+    async def upsert_voice_profile(self, profile):
+        """Lưu hoặc cập nhật vector giọng nói (pgvector) cho nhân viên."""
+        vector_literal = "[" + ",".join(str(float(x)) for x in profile.embedding) + "]"
+        async with self.engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO user_voice_profiles "
+                    "(user_id, organization_id, sample_object_key, embedding, embedding_model, "
+                    "sample_duration_seconds, sample_rms, updated_at) "
+                    "VALUES (:user_id, :org_id, :obj_key, CAST(:embedding AS vector), :model, :duration, :rms, now()) "
+                    "ON CONFLICT (user_id, organization_id) DO UPDATE "
+                    "SET sample_object_key = EXCLUDED.sample_object_key, "
+                    "embedding = EXCLUDED.embedding, "
+                    "embedding_model = EXCLUDED.embedding_model, "
+                    "sample_duration_seconds = EXCLUDED.sample_duration_seconds, "
+                    "sample_rms = EXCLUDED.sample_rms, "
+                    "updated_at = now()"
+                ),
+                {
+                    "user_id": UUID(profile.user_id),
+                    "org_id": UUID(profile.organization_id),
+                    "obj_key": profile.sample_object_key,
+                    "embedding": vector_literal,
+                    "model": profile.embedding_model,
+                    "duration": profile.sample_duration_seconds,
+                    "rms": profile.sample_rms,
+                },
+            )
+        return await self.get_voice_profile(profile.user_id, profile.organization_id) or profile
+
+    async def delete_voice_profile(self, user_id: str, organization_id: str) -> str | None:
+        """Xóa hồ sơ giọng nói của nhân viên và trả về object_key mẫu audio (nếu có)."""
+        async with self.engine.begin() as connection:
+            object_key = (
+                await connection.execute(
+                    text(
+                        "DELETE FROM user_voice_profiles "
+                        "WHERE user_id = :user_id AND organization_id = :org_id "
+                        "RETURNING sample_object_key"
+                    ),
+                    {"user_id": UUID(user_id), "org_id": UUID(organization_id)},
+                )
+            ).scalar_one_or_none()
+        return str(object_key) if object_key else None
 

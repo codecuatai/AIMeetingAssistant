@@ -36,6 +36,7 @@ class WorkerSettings(AiProfile):
     auto_merge_speakers: bool = field(default_factory=lambda: _env("SPEAKER_AUTO_MERGE", "true").lower() in {"1", "true", "yes"})
     acoustic_verify_speakers: bool = field(default_factory=lambda: _env("SPEAKER_ACOUSTIC_VERIFY", "true").lower() in {"1", "true", "yes"})
     acoustic_model_dir: str = field(default_factory=lambda: _env("DIARIZATION_LOCAL_MODEL_DIR", "models/diarization"))
+    speaker_embed_url: str = field(default_factory=lambda: _env("REALTIME_SPEAKER_EMBED_URL", ""))
     gemini_asr_chunk_seconds: int = field(default_factory=lambda: int(_env("GEMINI_ASR_CHUNK_SECONDS", "120")))
     gemini_asr_rpm: int = field(default_factory=lambda: int(_env("GEMINI_ASR_RPM", "3")))
     gemini_asr_tpm: int = field(default_factory=lambda: int(_env("GEMINI_ASR_TPM", "10000")))

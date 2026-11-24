@@ -20,6 +20,13 @@ CONTRACT_SCHEMA = Path(__file__).parents[3] / "packages" / "contracts" / "json" 
 
 def create_meeting(client: TestClient) -> str:
     """Tạo cuộc họp từ dữ liệu đầu vào."""
+    if "Authorization" not in client.headers:
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "duy.lead@local.dev", "password": "Password123@"},
+        )
+        assert login.status_code == 200, login.text
+        client.headers["Authorization"] = f"Bearer {login.json()['accessToken']}"
     response = client.post(
         "/api/v1/meetings",
         json={

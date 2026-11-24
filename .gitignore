@@ -45,6 +45,7 @@ _docx_review/
 .DS_Store
 Thumbs.db
 .idea/
+.vscode/
 *.pem
 *.key
 *.p12

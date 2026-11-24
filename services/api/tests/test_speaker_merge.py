@@ -9,6 +9,13 @@ from modules.meetings.lifecycle import MeetingStatus
 
 
 def ready_meeting(client):
+    if "Authorization" not in client.headers:
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "duy.lead@local.dev", "password": "Password123@"},
+        )
+        assert login.status_code == 200, login.text
+        client.headers["Authorization"] = f"Bearer {login.json()['accessToken']}"
     meeting = client.post("/api/v1/meetings", json={
         "title": "Speaker correction test", "anchorDatetime": "2026-10-29T08:00:00Z", "operationalMode": "HYBRID_AUDIT",
     }).json()["meetingId"]

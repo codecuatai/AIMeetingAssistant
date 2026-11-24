@@ -126,3 +126,191 @@ def test_get_me_invalid_token() -> None:
         )
         assert response.status_code == 401
         assert response.json()["detail"]["code"] == "AUTH_REQUIRED"
+
+
+def test_register_enterprise_lookup_and_member_pending_flow() -> None:
+    """Kiểm tra đăng ký doanh nghiệp, tra cứu mã và nhân viên tự đăng ký vào phòng ban."""
+    with TestClient(app) as client:
+        org_resp = client.post(
+            "/api/v1/auth/register-organization",
+            json={
+                "workspaceType": "ENTERPRISE",
+                "organizationName": "Công ty ABC",
+                "departments": ["Ban Nhân sự", "Ban Công nghệ thông tin", "Ban Sale"],
+                "adminEmail": "admin@abc.local",
+                "password": "AdminPassword123!",
+                "displayName": "Nguyễn Admin",
+            },
+        )
+        assert org_resp.status_code == 201, org_resp.text
+        org_data = org_resp.json()
+        admin_user = org_data["user"]
+        company_code = admin_user["companyCode"]
+        assert admin_user["role"] == "ADMIN"
+        assert admin_user["workspaceType"] == "ENTERPRISE"
+        assert company_code.startswith("ENT-")
+
+        # Lookup hỗ trợ viết thường và khoảng trắng đầu/cuối
+        lookup_resp = client.get(f"/api/v1/organizations/lookup?code= {company_code.lower()} ")
+        assert lookup_resp.status_code == 200, lookup_resp.text
+        lookup_data = lookup_resp.json()
+        assert lookup_data["organizationName"] == "Công ty ABC"
+        assert lookup_data["workspaceType"] == "ENTERPRISE"
+        assert lookup_data["requireMemberApproval"] is True
+        assert lookup_data["requireVoiceEnrollment"] is True
+        assert [d["name"] for d in lookup_data["departments"]] == [
+            "Ban Nhân sự",
+            "Ban Công nghệ thông tin",
+            "Ban Sale",
+        ]
+        it_dept_id = lookup_data["departments"][1]["id"]
+
+        # Nhân viên đăng ký thiếu phòng ban -> 422
+        missing_dept_resp = client.post(
+            "/api/v1/auth/register-member",
+            json={
+                "companyCode": company_code,
+                "email": "nv1@abc.local",
+                "password": "MemberPassword123!",
+                "displayName": "Trần Nhân Viên",
+            },
+        )
+        assert missing_dept_resp.status_code == 422
+        assert missing_dept_resp.json()["detail"]["code"] == "DEPARTMENT_REQUIRED"
+
+        # Nhân viên đăng ký đúng mã doanh nghiệp + phòng ban -> PENDING + bắt buộc giọng nói
+        member_resp = client.post(
+            "/api/v1/auth/register-member",
+            json={
+                "companyCode": company_code,
+                "departmentId": it_dept_id,
+                "email": "nv1@abc.local",
+                "password": "MemberPassword123!",
+                "displayName": "Trần Nhân Viên",
+            },
+        )
+        assert member_resp.status_code == 201, member_resp.text
+        member_data = member_resp.json()
+        member_user = member_data["user"]
+        assert member_user["role"] == "PARTICIPANT"
+        assert member_user["departmentId"] == it_dept_id
+        assert member_user["departmentName"] == "Ban Công nghệ thông tin"
+        assert member_user["membershipStatus"] == "PENDING"
+        assert member_user["voiceEnrollmentRequired"] is True
+        assert member_user["voiceEnrollmentCompleted"] is False
+        assert member_user["companyCode"] is None
+
+        # /me trả lại đúng trạng thái PENDING và phòng ban
+        me_resp = client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {member_data['accessToken']}"},
+        )
+        assert me_resp.status_code == 200
+        assert me_resp.json()["membershipStatus"] == "PENDING"
+        assert me_resp.json()["departmentName"] == "Ban Công nghệ thông tin"
+
+
+def test_register_enterprise_requires_department() -> None:
+    """Doanh nghiệp không khai báo phòng ban sẽ bị từ chối với 422."""
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/v1/auth/register-organization",
+            json={
+                "workspaceType": "ENTERPRISE",
+                "organizationName": "Công ty Thiếu Phòng Ban",
+                "departments": [],
+                "adminEmail": "admin2@abc.local",
+                "password": "AdminPassword123!",
+                "displayName": "Admin Hai",
+            },
+        )
+        assert resp.status_code == 422
+
+
+def test_register_team_and_member_join_flow() -> None:
+    """Teamwork tự do không bắt buộc phòng ban, vào thẳng ACTIVE và giọng nói tùy chọn."""
+    with TestClient(app) as client:
+        team_resp = client.post(
+            "/api/v1/auth/register-organization",
+            json={
+                "workspaceType": "TEAM",
+                "organizationName": "Team Hackathon",
+                "adminEmail": "lead@team.local",
+                "password": "TeamPassword123!",
+                "displayName": "Team Lead",
+            },
+        )
+        assert team_resp.status_code == 201, team_resp.text
+        team_user = team_resp.json()["user"]
+        team_code = team_user["companyCode"]
+        assert team_user["role"] == "OWNER"
+        assert team_user["workspaceType"] == "TEAM"
+        assert team_code.startswith("TEAM-")
+
+        join_resp = client.post(
+            "/api/v1/auth/register-member",
+            json={
+                "companyCode": team_code,
+                "email": "dev@team.local",
+                "password": "DevPassword123!",
+                "displayName": "Dev Member",
+            },
+        )
+        assert join_resp.status_code == 201, join_resp.text
+        member = join_resp.json()["user"]
+        assert member["membershipStatus"] == "ACTIVE"
+        assert member["voiceEnrollmentRequired"] is False
+        assert member["departmentId"] is None
+
+
+def test_lookup_unknown_company_code_returns_404() -> None:
+    """Tra cứu mã doanh nghiệp không tồn tại trả về 404."""
+    with TestClient(app) as client:
+        resp = client.get("/api/v1/organizations/lookup?code=ENT-NOTFND")
+        assert resp.status_code == 404
+        assert resp.json()["detail"]["code"] == "ORGANIZATION_NOT_FOUND"
+
+
+def test_removed_member_is_blocked_on_login_and_me() -> None:
+    """Nhân viên đã bị xóa (REMOVED) không thể đăng nhập hoặc dùng token cũ."""
+    from dependencies import identity_repository
+
+    with TestClient(app) as client:
+        org_resp = client.post(
+            "/api/v1/auth/register-organization",
+            json={
+                "workspaceType": "TEAM",
+                "organizationName": "Team Revoke",
+                "adminEmail": "owner.revoke@team.local",
+                "password": "TeamPassword123!",
+                "displayName": "Owner Revoke",
+            },
+        )
+        team_code = org_resp.json()["user"]["companyCode"]
+        join_resp = client.post(
+            "/api/v1/auth/register-member",
+            json={
+                "companyCode": team_code,
+                "email": "removed.member@team.local",
+                "password": "MemberPassword123!",
+                "displayName": "Removed Member",
+            },
+        )
+        token = join_resp.json()["accessToken"]
+
+        # Giả lập trạng thái REMOVED trước khi có API Phase 2
+        record = identity_repository.get_by_email("removed.member@team.local")
+        assert record is not None
+        record.membership_status = "REMOVED"
+
+        me_resp = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert me_resp.status_code == 403
+        assert me_resp.json()["detail"]["code"] == "ACCOUNT_REMOVED"
+
+        login_resp = client.post(
+            "/api/v1/auth/login",
+            json={"email": "removed.member@team.local", "password": "MemberPassword123!"},
+        )
+        assert login_resp.status_code == 403
+        assert login_resp.json()["detail"]["code"] == "ACCOUNT_REMOVED"
+

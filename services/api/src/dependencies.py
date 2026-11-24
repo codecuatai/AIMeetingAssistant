@@ -1,20 +1,20 @@
 """Thành phần dự án; cung cấp dependency cho các route API."""
 
-from typing import Any
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from core.config import settings
 from core.security import decode_access_token
 from infrastructure.database.in_memory import InMemoryIdentityRepository, InMemoryMeetingRepository
 from infrastructure.object_storage.storage import ObjectStorage, build_object_storage
+from modules.identity.schemas import MembershipStatus, UserResponse, UserRole
 from modules.identity.service import IdentityApplicationService
 from modules.meetings.ports import MeetingRepository
 from modules.meetings.service import MeetingApplicationService
 from modules.rag.service import RagService
 
 meeting_repository: MeetingRepository
-identity_repository: Any
+identity_repository: InMemoryIdentityRepository | object
 if settings.persistence_backend == "postgres":
     from infrastructure.database.postgres import PostgresIdentityRepository, PostgresMeetingRepository
 
@@ -38,20 +38,80 @@ rag_service = RagService(settings, engine=getattr(meeting_repository, "engine", 
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> dict[str, Any]:
-    """Trả về hiện tại người dùng từ nguồn dữ liệu hiện hành."""
-    if credentials is None:
+async def _authenticate_token(raw_token: str | None) -> UserResponse:
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "AUTH_REQUIRED", "message": "Yêu cầu đăng nhập để tiếp tục."},
         )
     try:
-        payload = decode_access_token(credentials.credentials)
-        return payload
+        payload = decode_access_token(raw_token)
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "AUTH_REQUIRED", "message": "Token không hợp lệ hoặc đã hết hạn."},
+        ) from None
+    return await identity_service.get_user_profile(str(payload["sub"]))
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> UserResponse:
+    """Giải mã JWT và kiểm tra hồ sơ người dùng hiện hành."""
+    return await _authenticate_token(credentials.credentials if credentials else None)
+
+
+async def get_active_user(
+    current_user: UserResponse = Depends(get_current_user),
+) -> UserResponse:
+    """Yêu cầu tài khoản đang ở trạng thái ACTIVE trong doanh nghiệp/team."""
+    if current_user.membership_status == MembershipStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "MEMBERSHIP_PENDING",
+                "message": "Tài khoản đang chờ quản trị viên doanh nghiệp phê duyệt.",
+            },
         )
+    if current_user.membership_status == MembershipStatus.REMOVED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "ACCOUNT_REMOVED",
+                "message": "Tài khoản đã bị quản trị viên doanh nghiệp vô hiệu hóa.",
+            },
+        )
+    if current_user.voice_enrollment_required and not current_user.voice_enrollment_completed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "VOICE_ENROLLMENT_REQUIRED",
+                "message": "Vui lòng hoàn tất bước cung cấp mẫu giọng nói trước khi truy cập cuộc họp.",
+            },
+        )
+    return current_user
+
+
+async def get_active_user_sse(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    token: str | None = Query(default=None),
+) -> UserResponse:
+    """Hỗ trợ xác thực Bearer header hoặc ?token= cho luồng EventSource SSE."""
+    raw_token = credentials.credentials if credentials else token
+    user = await _authenticate_token(raw_token)
+    return await get_active_user(user)
+
+
+async def require_org_admin(
+    current_user: UserResponse = Depends(get_active_user),
+) -> UserResponse:
+    """Chỉ cho phép OWNER hoặc ADMIN của chính doanh nghiệp/team thực hiện thao tác quản trị."""
+    if current_user.role not in {UserRole.OWNER, UserRole.ADMIN}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "ORG_ADMIN_REQUIRED",
+                "message": "Chỉ quản trị viên doanh nghiệp mới có quyền thực hiện thao tác này.",
+            },
+        )
+    return current_user

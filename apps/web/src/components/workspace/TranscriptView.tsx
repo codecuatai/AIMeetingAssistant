@@ -145,7 +145,7 @@ function TranscriptViewComponent({
         activeSpeaker === "Tất cả" || turn.speakerLabel.startsWith(activeSpeaker);
       const searchMatches =
         !normalized ||
-        `${turn.speakerLabel} ${turn.segments.map((row) => row.text).join(" ")}`
+        `${turn.speakerLabel} ${turn.segments[0]?.speakerDisplayName ?? ""} ${turn.segments.map((row) => row.text).join(" ")}`
           .toLowerCase()
           .includes(normalized);
       return speakerMatches && searchMatches;
@@ -502,7 +502,31 @@ function TranscriptViewComponent({
                     {turn.speakerLabel === "SPEAKER_UNKNOWN" &&
                     turn.segments.some((segment) => segment.isLive)
                       ? "Đang nhận dạng..."
-                      : turn.speakerLabel}
+                      : (turn.segments[0]?.speakerDisplayName || turn.speakerLabel)}
+                    {turn.segments[0]?.speakerDisplayName && (
+                      <small style={{ marginLeft: 6, fontWeight: 400, color: "var(--ink-muted)" }}>
+                        ({turn.speakerLabel})
+                      </small>
+                    )}
+                    {turn.segments[0]?.identitySource === "AUTO_VOICEPRINT" && (
+                      <span
+                        className="status-badge is-accent"
+                        style={{ marginLeft: 8, fontSize: 11, verticalAlign: "middle" }}
+                      >
+                        Tự nhận diện
+                        {typeof turn.segments[0].matchScore === "number"
+                          ? ` · ${Math.round(turn.segments[0].matchScore * 100)}%`
+                          : ""}
+                      </span>
+                    )}
+                    {turn.segments[0]?.identitySource === "MANUAL" && (
+                      <span
+                        className="status-badge is-ok"
+                        style={{ marginLeft: 8, fontSize: 11, verticalAlign: "middle" }}
+                      >
+                        Đã gán tên
+                      </span>
+                    )}
                     {turn.segments.some((segment) => segment.isSpeakerProvisional) &&
                       turn.speakerLabel !== "SPEAKER_UNKNOWN" && (
                         <small style={{ marginLeft: 6, fontWeight: 400, color: "var(--ink-muted)" }}>

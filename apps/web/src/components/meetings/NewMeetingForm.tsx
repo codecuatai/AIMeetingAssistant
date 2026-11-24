@@ -3,7 +3,7 @@
 
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
-import { useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -15,6 +15,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import type { DepartmentAdmin, MeetingVisibility } from "@ai-meeting/contracts";
+import { useAuth } from "../../features/auth/auth-context";
 import { api } from "../../features/meetings/api";
 import styles from "./NewMeeting.module.css";
 
@@ -54,13 +56,39 @@ function defaultVietnamDateTime(): string {
 /** Thu thập nguồn âm thanh và thông tin cơ bản để tạo cuộc họp. */
 export function NewMeetingForm() {
   const router = useRouter();
+  const { user } = useAuth();
   const [title, setTitle] = useState("");
   const [mode, setMode] = useState<MeetingSource>("upload");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [anchorDatetime, setAnchorDatetime] = useState(defaultVietnamDateTime);
+  const [visibility, setVisibility] = useState<MeetingVisibility>("ORG_ALL");
+  const [departmentId, setDepartmentId] = useState<string>("");
+  const [departments, setDepartments] = useState<DepartmentAdmin[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const isOrgAdmin = user?.role === "OWNER" || user?.role === "ADMIN";
+
+  useEffect(() => {
+    if (user?.departmentId && !departmentId) {
+      setDepartmentId(user.departmentId);
+    }
+  }, [user?.departmentId, departmentId]);
+
+  useEffect(() => {
+    if (!isOrgAdmin) return;
+    let active = true;
+    api
+      .listDepartments()
+      .then((rows) => {
+        if (active) setDepartments(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [isOrgAdmin]);
 
   function acceptFile(file: File | undefined) {
     if (!file) return;
@@ -95,6 +123,8 @@ export function NewMeetingForm() {
         title: title.trim(),
         anchorDatetime: toVietnamIso(anchorDatetime),
         operationalMode: "REALTIME_STREAMING",
+        visibility,
+        departmentId: visibility === "DEPARTMENT" ? departmentId || user?.departmentId || null : null,
       });
       router.push(`/meetings/${meeting.meetingId}` as Route);
     } catch (reason) {
@@ -125,6 +155,8 @@ export function NewMeetingForm() {
         title: title.trim(),
         anchorDatetime: toVietnamIso(anchorDatetime),
         operationalMode: "HYBRID_AUDIT",
+        visibility,
+        departmentId: visibility === "DEPARTMENT" ? departmentId || user?.departmentId || null : null,
       });
       await api.uploadAsset(meeting.meetingId, selectedFile);
       await api.dispatchPipeline(meeting.meetingId);
@@ -295,6 +327,55 @@ export function NewMeetingForm() {
             onChange={(event) => setAnchorDatetime(event.target.value)}
           />
         </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor="meeting-visibility">
+            Phạm vi truy cập cuộc họp
+          </label>
+          <select
+            id="meeting-visibility"
+            className="input-control"
+            value={visibility}
+            onChange={(event) => setVisibility(event.target.value as MeetingVisibility)}
+          >
+            <option value="ORG_ALL">Toàn doanh nghiệp / Team (Mặc định)</option>
+            {(departments.length > 0 || user?.departmentId) && (
+              <option value="DEPARTMENT">Chỉ trong phòng ban</option>
+            )}
+            <option value="PRIVATE">Riêng tư (chỉ người tạo & Quản trị viên)</option>
+          </select>
+        </div>
+
+        {visibility === "DEPARTMENT" && (
+          <div className="field-group">
+            <label className="field-label" htmlFor="meeting-dept">
+              Phòng ban được phép xem
+            </label>
+            {departments.length > 0 ? (
+              <select
+                id="meeting-dept"
+                className="input-control"
+                value={departmentId}
+                onChange={(event) => setDepartmentId(event.target.value)}
+                required
+              >
+                <option value="">-- Chọn phòng ban --</option>
+                {departments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id="meeting-dept"
+                className="input-control"
+                value={user?.departmentName ?? "Phòng ban hiện tại"}
+                readOnly
+              />
+            )}
+          </div>
+        )}
 
         <div className={styles.privacyBox}>
           <ShieldCheck size={17} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 1 }} />

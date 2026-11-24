@@ -10,6 +10,10 @@ export interface TranscriptUtterance {
   speakerLabel: string;
   text: string;
   isRetracted: boolean;
+  speakerDisplayName?: string | null;
+  speakerUserId?: string | null;
+  identitySource?: string | null;
+  matchScore?: number | null;
   isLive?: boolean;
   isFinal?: boolean;
   isSpeakerProvisional?: boolean;

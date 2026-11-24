@@ -10,26 +10,30 @@ import asyncio
 from urllib.parse import unquote
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from ai_runtime import diarization_capabilities
 from ai_runtime.meeting_export import render_meeting_markdown
 
 from core.config import settings
-from dependencies import meeting_service, object_storage, rag_service
+from dependencies import get_active_user, get_active_user_sse, identity_service, meeting_service, object_storage, rag_service
 from infrastructure.events.hub import event_hub
+from modules.identity.schemas import UserResponse
 from modules.media.policy import UploadPolicy, InvalidUpload, validate_media_signature, validate_upload_filename, validate_upload_size
 from modules.meetings.lifecycle import InvalidMeetingTransition, MeetingStatus, transition
 from modules.meetings.schemas import (
     ActionUpdateRequest,
     ActionCreateRequest,
     AssetResponse,
+    AssignSpeakerRequest,
     ChatRequest,
     ChatResponse,
     CitationResponse,
     CreateMeetingRequest,
     DiarizationRetryRequest,
+    MeetingVisibility,
+    SpeakerIdentityResponse,
     SpeakerMergeRequest,
     SpeakerMergeResponse,
     SpeakerUtteranceCorrectionRequest,
@@ -49,7 +53,7 @@ from modules.meetings.schemas import (
     UploadSessionRequest,
     UploadSessionResponse,
 )
-from modules.meetings.service import MeetingNotFound
+from modules.meetings.service import MeetingAccessDenied, MeetingNotFound
 from modules.intelligence.chat import ChatLlmError, answer_from_evidence
 from modules.realtime.asr import RealtimeAsrError, realtime_asr
 
@@ -65,6 +69,10 @@ def to_response(record) -> MeetingResponse:
         operational_mode=record.operational_mode,
         status=record.status,
         pipeline_revision=record.pipeline_revision,
+        organization_id=record.organization_id,
+        department_id=record.department_id,
+        visibility=MeetingVisibility(record.visibility),
+        created_by=record.created_by,
     )
 
 
@@ -73,48 +81,88 @@ def to_asset_response(asset: dict[str, object]) -> AssetResponse:
     return AssetResponse(**asset)
 
 
-async def _record(meeting_id: str):
-    """Tải cuộc họp hoặc trả lỗi HTTP 404 nếu không tìm thấy."""
+async def _record(meeting_id: str, actor: UserResponse):
+    """Tải cuộc họp và xác thực quyền truy cập theo doanh nghiệp/phòng ban."""
     try:
-        return await meeting_service.get(meeting_id)
+        return await meeting_service.get_for_actor(meeting_id, actor)
     except (MeetingNotFound, ValueError):
         raise HTTPException(status_code=404, detail="meeting not found") from None
+    except MeetingAccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": exc.code, "message": exc.message},
+        ) from None
 
 
 @router.post("", response_model=MeetingResponse, status_code=status.HTTP_201_CREATED)
-async def create_meeting(request: CreateMeetingRequest) -> MeetingResponse:
-    """Tạo cuộc họp từ dữ liệu đầu vào."""
-    record = await meeting_service.create(request)
+async def create_meeting(
+    request: CreateMeetingRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> MeetingResponse:
+    """Tạo cuộc họp từ dữ liệu đầu vào thuộc doanh nghiệp/team của người dùng."""
+    depts = await identity_service.list_departments(current_user.organization_id)
+    try:
+        record = await meeting_service.create(
+            request,
+            actor=current_user,
+            valid_department_ids={dept.id for dept in depts},
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == "DEPARTMENT_NOT_FOUND":
+            raise HTTPException(
+                status_code=422,
+                detail={"code": code, "message": "Phòng ban không thuộc doanh nghiệp này."},
+            ) from None
+        if code == "DEPARTMENT_REQUIRED":
+            raise HTTPException(
+                status_code=422,
+                detail={"code": code, "message": "Cần chọn phòng ban cho cuộc họp phạm vi DEPARTMENT."},
+            ) from None
+        raise
     await event_hub.publish(record.meeting_id, "meeting.created", {"title": record.title})
     return to_response(record)
 
 
 @router.get("", response_model=MeetingListResponse)
-async def list_meetings(limit: int = 50, offset: int = 0) -> MeetingListResponse:
-    """Kiểm tra tham số phân trang rồi trả danh sách cuộc họp."""
+async def list_meetings(
+    limit: int = 50,
+    offset: int = 0,
+    current_user: UserResponse = Depends(get_active_user),
+) -> MeetingListResponse:
+    """Kiểm tra tham số phân trang rồi trả danh sách cuộc họp trong phạm vi quyền xem."""
     if limit < 1 or limit > 100 or offset < 0:
         raise HTTPException(status_code=422, detail="limit must be 1..100 and offset must be non-negative")
-    records = await meeting_service.list(limit=limit, offset=offset)
+    records = await meeting_service.list(limit=limit, offset=offset, actor=current_user)
     return MeetingListResponse(items=[to_response(record) for record in records], limit=limit, offset=offset)
 
 
 @router.get("/{meeting_id}", response_model=MeetingResponse)
-async def get_meeting(meeting_id: str) -> MeetingResponse:
+async def get_meeting(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> MeetingResponse:
     """Trả về cuộc họp từ nguồn dữ liệu hiện hành."""
-    return to_response(await _record(meeting_id))
+    return to_response(await _record(meeting_id, current_user))
 
 
 @router.get("/{meeting_id}/pipeline/stages", response_model=list[PipelineStageResponse])
-async def list_pipeline_stages(meeting_id: str) -> list[PipelineStageResponse]:
+async def list_pipeline_stages(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> list[PipelineStageResponse]:
     """Trả tiến trình từng giai đoạn pipeline của cuộc họp."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     return [PipelineStageResponse(**row) for row in await meeting_service.stage_runs(meeting_id)]
 
 
 @router.delete("/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_meeting(meeting_id: str) -> None:
+async def delete_meeting(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> None:
     """Xóa tài sản lưu trữ và dữ liệu cuộc họp, sau đó phát sự kiện xóa."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     assets = await meeting_service.assets(meeting_id)
     for asset in assets:
         object_storage.delete(str(asset["objectKey"]))
@@ -123,9 +171,12 @@ async def delete_meeting(meeting_id: str) -> None:
 
 
 @router.post("/{meeting_id}/recording/start", response_model=MeetingResponse)
-async def start_recording(meeting_id: str) -> MeetingResponse:
+async def start_recording(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> MeetingResponse:
     """Chuyển cuộc họp sang trạng thái ghi âm và công bố thay đổi."""
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     try:
         record.status = transition(record.status, MeetingStatus.RECORDING)
     except InvalidMeetingTransition as exc:
@@ -136,14 +187,23 @@ async def start_recording(meeting_id: str) -> MeetingResponse:
 
 
 @router.post("/{meeting_id}/recording/stop", response_model=ProcessMeetingResponse)
-async def stop_recording(meeting_id: str, request: ProcessMeetingRequest) -> ProcessMeetingResponse:
+async def stop_recording(
+    meeting_id: str,
+    request: ProcessMeetingRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> ProcessMeetingResponse:
     """Dừng ghi âm và xử lý nội dung đã ghi theo yêu cầu."""
-    return await process_meeting(meeting_id, request)
+    return await process_meeting(meeting_id, request, current_user=current_user)
 
 
 @router.post("/{meeting_id}/process", response_model=ProcessMeetingResponse)
-async def process_meeting(meeting_id: str, request: ProcessMeetingRequest) -> ProcessMeetingResponse:
+async def process_meeting(
+    meeting_id: str,
+    request: ProcessMeetingRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> ProcessMeetingResponse:
     """Kiểm tra và lưu đầu ra cuộc họp từ dữ liệu đầu vào có bằng chứng."""
+    await _record(meeting_id, current_user)
     try:
         record = await meeting_service.process(meeting_id, request)
     except MeetingNotFound as exc:
@@ -156,9 +216,12 @@ async def process_meeting(meeting_id: str, request: ProcessMeetingRequest) -> Pr
 
 
 @router.post("/{meeting_id}/pipeline", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
-async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
+async def dispatch_pipeline(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> PipelineDispatchResponse:
     """Đưa cuộc họp vào hàng đợi xử lý batch và trả trạng thái dispatch."""
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     previous_status, previous_revision = record.status, record.pipeline_revision
     preview = await meeting_service.transcript_preview(meeting_id)
     recovering_stream = (record.status == MeetingStatus.RECORDING
@@ -187,9 +250,12 @@ async def dispatch_pipeline(meeting_id: str) -> PipelineDispatchResponse:
 
 
 @router.post("/{meeting_id}/summary/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
-async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
+async def retry_summary(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> PipelineDispatchResponse:
     """Tạo biên bản từ bản ghi đã có hoặc chạy lại bước AI gặp lỗi."""
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     stages = {row["stage"]: row["status"] for row in await meeting_service.stage_runs(meeting_id)}
     can_start = record.status == MeetingStatus.TRANSCRIPT_READY and stages.get("INTELLIGENCE") not in {"RUNNING", "COMPLETED"}
     can_retry = record.status == MeetingStatus.FAILED and stages.get("INTELLIGENCE") == "FAILED"
@@ -220,7 +286,11 @@ async def retry_summary(meeting_id: str) -> PipelineDispatchResponse:
 
 
 @router.post("/{meeting_id}/diarization/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
-async def retry_diarization(meeting_id: str, request: DiarizationRetryRequest) -> PipelineDispatchResponse:
+async def retry_diarization(
+    meeting_id: str,
+    request: DiarizationRetryRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> PipelineDispatchResponse:
     """Run the selected diarizer again, reusing saved audio and ASR."""
     capabilities = diarization_capabilities(settings.diarization_provider)
     if not capabilities["canRetry"]:
@@ -229,7 +299,7 @@ async def retry_diarization(meeting_id: str, request: DiarizationRetryRequest) -
         raise HTTPException(status_code=422, detail="Nemotron tự nhận diện số người; không hỗ trợ khoảng số người.")
     if request.min_speakers is not None and request.max_speakers is not None and request.min_speakers > request.max_speakers:
         raise HTTPException(status_code=422, detail="minSpeakers must not exceed maxSpeakers")
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     stages = {row["stage"]: row["status"] for row in await meeting_service.stage_runs(meeting_id)}
     if stages.get("SPEECH_TO_TEXT") != "COMPLETED":
         raise HTTPException(status_code=409, detail="ASR checkpoint is required before diarization retry")
@@ -256,25 +326,34 @@ async def retry_diarization(meeting_id: str, request: DiarizationRetryRequest) -
 
 
 @router.get("/{meeting_id}/summary")
-async def get_summary(meeting_id: str) -> dict[str, object]:
+async def get_summary(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> dict[str, object]:
     """Trả biên bản hiện tại của cuộc họp nếu đã được tạo."""
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
     return record.summary
 
 
 @router.get("/{meeting_id}/transcript/preview")
-async def transcript_preview(meeting_id: str) -> dict:
+async def transcript_preview(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> dict:
     """Provisional ASR text, separate from citeable diarized utterances."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     return await meeting_service.transcript_preview(meeting_id)
 
 
 @router.get("/{meeting_id}/transcript", response_model=TranscriptResponse)
-async def get_transcript(meeting_id: str) -> TranscriptResponse:
+async def get_transcript(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> TranscriptResponse:
     """Trả các phát ngôn đã nhận dạng cùng mốc thời gian và speaker."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     rows = await meeting_service.utterances(meeting_id)
     return TranscriptResponse(
         meeting_id=meeting_id,
@@ -285,15 +364,69 @@ async def get_transcript(meeting_id: str) -> TranscriptResponse:
                 end_time=float(row["endTime"]),
                 speaker_label=str(row.get("speakerLabel") or "SPEAKER_00"),
                 text=str(row["text"]),
+                speaker_display_name=str(row["speakerDisplayName"]) if row.get("speakerDisplayName") else None,
+                speaker_user_id=str(row["speakerUserId"]) if row.get("speakerUserId") else None,
+                identity_source=str(row["identitySource"]) if row.get("identitySource") else None,
+                match_score=float(row["matchScore"]) if row.get("matchScore") is not None else None,
             )
             for row in rows
         ],
     )
 
 
+@router.get("/{meeting_id}/speakers", response_model=list[SpeakerIdentityResponse])
+async def list_speakers(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> list[SpeakerIdentityResponse]:
+    """Liệt kê các nhãn người nói và danh tính nhân viên được nhận diện/gán trong cuộc họp."""
+    await _record(meeting_id, current_user)
+    rows = await meeting_service.list_speakers(meeting_id)
+    return [SpeakerIdentityResponse(**row) for row in rows]
+
+
+@router.post("/{meeting_id}/speakers/{speaker_label}/assign", response_model=SpeakerIdentityResponse)
+async def assign_speaker(
+    meeting_id: str,
+    speaker_label: str,
+    request: AssignSpeakerRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> SpeakerIdentityResponse:
+    """Gán thủ công một nhãn speaker (SPEAKER_XX) tới nhân viên trong doanh nghiệp hoặc tên hiển thị."""
+    await _record(meeting_id, current_user)
+    display_name = request.display_name.strip() if request.display_name else None
+    user_id = request.user_id
+    if user_id:
+        member = await identity_service.get_member_in_organization(current_user.organization_id, user_id)
+        if member is None:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "MEMBER_NOT_FOUND", "message": "Nhân viên không thuộc doanh nghiệp này."},
+            )
+        if not display_name:
+            display_name = member.display_name
+    if not display_name:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "DISPLAY_NAME_REQUIRED", "message": "Cần chọn nhân viên hoặc nhập tên hiển thị."},
+        )
+    assigned = await meeting_service.assign_speaker(
+        meeting_id,
+        speaker_label,
+        user_id=user_id,
+        display_name=display_name,
+    )
+    await event_hub.publish(meeting_id, "transcript.speaker.assigned", assigned)
+    return SpeakerIdentityResponse(**assigned)
+
+
 @router.post("/{meeting_id}/speakers/merge", response_model=SpeakerMergeResponse)
-async def merge_speakers(meeting_id: str, request: SpeakerMergeRequest) -> SpeakerMergeResponse:
-    await _record(meeting_id)
+async def merge_speakers(
+    meeting_id: str,
+    request: SpeakerMergeRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> SpeakerMergeResponse:
+    await _record(meeting_id, current_user)
     try:
         count = await meeting_service.merge_speakers(meeting_id, request.source_speaker, request.target_speaker)
     except ValueError as exc:
@@ -309,8 +442,12 @@ async def merge_speakers(meeting_id: str, request: SpeakerMergeRequest) -> Speak
 
 
 @router.patch("/{meeting_id}/transcript/speaker", response_model=SpeakerUtteranceCorrectionResponse)
-async def correct_utterance_speaker(meeting_id: str, request: SpeakerUtteranceCorrectionRequest) -> SpeakerUtteranceCorrectionResponse:
-    await _record(meeting_id)
+async def correct_utterance_speaker(
+    meeting_id: str,
+    request: SpeakerUtteranceCorrectionRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> SpeakerUtteranceCorrectionResponse:
+    await _record(meeting_id, current_user)
     try:
         await meeting_service.correct_utterance_speaker(meeting_id, request.source_id, request.speaker_label)
     except ValueError as exc:
@@ -325,9 +462,12 @@ async def correct_utterance_speaker(meeting_id: str, request: SpeakerUtteranceCo
 
 
 @router.get("/{meeting_id}/assets", response_model=list[AssetResponse])
-async def list_assets(meeting_id: str) -> list[AssetResponse]:
+async def list_assets(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> list[AssetResponse]:
     """Liệt kê các tệp âm thanh và bản xuất của cuộc họp."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     assets = await meeting_service.assets(meeting_id)
     responses: list[AssetResponse] = []
     for asset in assets:
@@ -339,9 +479,13 @@ async def list_assets(meeting_id: str) -> list[AssetResponse]:
 
 
 @router.post("/{meeting_id}/assets", response_model=AssetResponse, status_code=status.HTTP_201_CREATED)
-async def upload_asset(meeting_id: str, request: Request) -> AssetResponse:
+async def upload_asset(
+    meeting_id: str,
+    request: Request,
+    current_user: UserResponse = Depends(get_active_user),
+) -> AssetResponse:
     """Nhận media tải lên, kiểm tra chính sách và lưu tệp gốc."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     filename = request.headers.get("x-filename", "meeting.wav")
     if filename.startswith("UTF-8''"):
         try:
@@ -375,9 +519,13 @@ async def upload_asset(meeting_id: str, request: Request) -> AssetResponse:
 
 
 @router.post("/{meeting_id}/upload-session", response_model=UploadSessionResponse)
-async def create_upload_session(meeting_id: str, request: UploadSessionRequest) -> UploadSessionResponse:
+async def create_upload_session(
+    meeting_id: str,
+    request: UploadSessionRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> UploadSessionResponse:
     """Tạo phiên tải lên và URL ký trước cho media của cuộc họp."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     try:
         validate_upload_filename(request.filename)
         validate_upload_size(request.byte_size, policy=UploadPolicy(max_bytes=settings.max_upload_bytes))
@@ -406,9 +554,13 @@ async def create_upload_session(meeting_id: str, request: UploadSessionRequest) 
 
 
 @router.post("/{meeting_id}/upload-complete", response_model=AssetResponse)
-async def complete_upload(meeting_id: str, request: UploadCompleteRequest) -> AssetResponse:
+async def complete_upload(
+    meeting_id: str,
+    request: UploadCompleteRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> AssetResponse:
     """Xác nhận tệp đã tải lên và gắn metadata vào cuộc họp."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     asset = await meeting_service.get_asset(meeting_id, request.asset_id)
     if asset is None:
         raise HTTPException(status_code=404, detail="upload session not found")
@@ -420,9 +572,13 @@ async def complete_upload(meeting_id: str, request: UploadCompleteRequest) -> As
 
 
 @router.post("/{meeting_id}/review", response_model=MeetingResponse)
-async def review_summary(meeting_id: str, request: ReviewRequest) -> MeetingResponse:
+async def review_summary(
+    meeting_id: str,
+    request: ReviewRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> MeetingResponse:
     """Ghi nhận chỉnh sửa của người duyệt đối với biên bản."""
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     if record.summary is None or record.status not in {MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED}:
         raise HTTPException(status_code=409, detail="verified summary is required before review")
     groups = record.summary.get("executiveSummary8Groups", {})
@@ -437,16 +593,24 @@ async def review_summary(meeting_id: str, request: ReviewRequest) -> MeetingResp
 
 
 @router.post("/{meeting_id}/confirm", response_model=MeetingResponse)
-async def confirm_summary(meeting_id: str) -> MeetingResponse:
+async def confirm_summary(
+    meeting_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> MeetingResponse:
     """Chốt biên bản khi các điều kiện xác nhận được đáp ứng."""
-    return await review_summary(meeting_id, ReviewRequest(decision="CONFIRM"))
+    return await review_summary(meeting_id, ReviewRequest(decision="CONFIRM"), current_user=current_user)
 
 
 @router.patch("/{meeting_id}/actions/{task_id}")
 @router.patch("/{meeting_id}/action-items/{task_id}")
-async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequest) -> dict[str, object]:
+async def update_action(
+    meeting_id: str,
+    task_id: str,
+    request: ActionUpdateRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> dict[str, object]:
     """Cập nhật một việc cần làm của cuộc họp theo yêu cầu người dùng."""
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
     groups = record.summary.get("executiveSummary8Groups", {})
@@ -472,9 +636,13 @@ async def update_action(meeting_id: str, task_id: str, request: ActionUpdateRequ
 
 @router.post("/{meeting_id}/actions")
 @router.post("/{meeting_id}/action-items")
-async def create_action(meeting_id: str, request: ActionCreateRequest) -> dict[str, object]:
+async def create_action(
+    meeting_id: str,
+    request: ActionCreateRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> dict[str, object]:
     """Tạo việc cần làm thủ công trong biên bản cuộc họp."""
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
 
@@ -528,9 +696,13 @@ async def _answer_from_citations(question: str, citations: list[dict[str, object
 
 
 @router.post("/{meeting_id}/chat", response_model=ChatResponse)
-async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
+async def chat(
+    meeting_id: str,
+    request: ChatRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> ChatResponse:
     """Trả lời câu hỏi từ các đoạn transcript qua luồng RAG Pro."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     rows = await meeting_service.utterances(meeting_id)
     try:
         answer, citations = await rag_service.answer(
@@ -559,9 +731,14 @@ async def chat(meeting_id: str, request: ChatRequest) -> ChatResponse:
 
 
 @router.get("/{meeting_id}/chat/stream")
-async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> StreamingResponse:
+async def chat_stream(
+    meeting_id: str,
+    question: str,
+    limit: int = 6,
+    current_user: UserResponse = Depends(get_active_user_sse),
+) -> StreamingResponse:
     """Trả lời câu hỏi theo luồng sự kiện SSE qua luồng RAG Pro."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     rows = await meeting_service.utterances(meeting_id)
     try:
         answer, citations = await rag_service.answer(
@@ -596,9 +773,13 @@ async def chat_stream(meeting_id: str, question: str, limit: int = 6) -> Streami
 
 @router.post("/{meeting_id}/export", response_model=ExportResponse)
 @router.post("/{meeting_id}/exports", response_model=ExportResponse)
-async def export_meeting(meeting_id: str, request: ExportRequest) -> ExportResponse:
+async def export_meeting(
+    meeting_id: str,
+    request: ExportRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> ExportResponse:
     """Tạo bản xuất cuộc họp theo định dạng được yêu cầu."""
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     if record.summary is None:
         raise HTTPException(status_code=409, detail="meeting has not been processed")
     if request.format == "json":
@@ -630,9 +811,13 @@ async def export_meeting(meeting_id: str, request: ExportRequest) -> ExportRespo
 
 
 @router.get("/{meeting_id}/exports/{export_id}", response_model=AssetResponse)
-async def get_export(meeting_id: str, export_id: str) -> AssetResponse:
+async def get_export(
+    meeting_id: str,
+    export_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> AssetResponse:
     """Trả metadata của bản xuất đã tạo."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     asset = await meeting_service.get_asset(meeting_id, export_id)
     if asset is None or asset.get("kind") != "EXPORT":
         raise HTTPException(status_code=404, detail="export not found")
@@ -641,9 +826,13 @@ async def get_export(meeting_id: str, export_id: str) -> AssetResponse:
 
 
 @router.get("/{meeting_id}/exports/{export_id}/download")
-async def download_export(meeting_id: str, export_id: str) -> Response:
+async def download_export(
+    meeting_id: str,
+    export_id: str,
+    current_user: UserResponse = Depends(get_active_user),
+) -> Response:
     """Tải nội dung bản xuất của cuộc họp."""
-    record = await _record(meeting_id)
+    record = await _record(meeting_id, current_user)
     asset = await meeting_service.get_asset(meeting_id, export_id)
     if asset is None or asset.get("kind") != "EXPORT":
         raise HTTPException(status_code=404, detail="export not found")
@@ -658,9 +847,13 @@ async def download_export(meeting_id: str, export_id: str) -> Response:
 
 
 @router.get("/{meeting_id}/events")
-async def replay_events(meeting_id: str, after_event_id: str | None = None) -> dict[str, object]:
+async def replay_events(
+    meeting_id: str,
+    after_event_id: str | None = None,
+    current_user: UserResponse = Depends(get_active_user),
+) -> dict[str, object]:
     """Phát lại sự kiện sau một ID để client đồng bộ tiến trình."""
-    await _record(meeting_id)
+    await _record(meeting_id, current_user)
     return {"items": event_hub.replay(meeting_id, after_event_id=after_event_id)}
 
 

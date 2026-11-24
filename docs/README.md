@@ -25,6 +25,7 @@ AI Meeting Assistant nhận audio cuộc họp, tạo transcript và gợi ý n�
 - [Kế hoạch sửa ASR thiếu lời và dừng sớm](features/asr-completeness-and-missing-speech-plan.md): bằng chứng Video 11, điều tra điểm mất chữ, sửa filter/timestamp, chia file và nghiệm thu.
 - [Kế hoạch ghi âm trực tiếp và ASR streaming](features/live-recording-streaming-plan.md): hiện chữ theo từ/nhóm từ với mục tiêu khoảng 1 giây qua API streaming; partial/final, khôi phục phiên, benchmark và rollout.
 - [Định hướng Audio → Text](features/audio-to-text-roadmap.md), [phân biệt người nói](features/diarization.md) và [gán tên người nói](features/speaker-identification.md): hướng phát triển và giới hạn.
+- [Đặc tả Doanh nghiệp, Phòng ban, Teamwork và Voice Enrollment](features/enterprise-department-voice-enrollment-spec.md): kiến trúc đa tổ chức, mã doanh nghiệp, phân quyền Admin nội bộ, vòng đời nhân viên và đăng ký/nhận diện giọng nói qua WeSpeaker.
 - [Tóm tắt cuộc họp Agile](features/agile-meeting-summaries.md): khái niệm nghiệp vụ và cách áp dụng.
 
 ### Thiết kế kỹ thuật

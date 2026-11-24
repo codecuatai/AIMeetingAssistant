@@ -8,6 +8,7 @@ from typing import Any, List
 from uuid import uuid4
 
 from domain.models import ActionItem, DecisionItem, UtteranceEvidence
+from modules.identity.schemas import UserResponse, UserRole
 from modules.intelligence.evidence import validate_summary_with
 from modules.intelligence.heuristic import enrich_request_with_local_proposals
 from modules.meetings.lifecycle import MeetingStatus, transition
@@ -17,6 +18,7 @@ from modules.meetings.schemas import (
     CandidateActionItem,
     CandidateDecision,
     CreateMeetingRequest,
+    MeetingVisibility,
     ProcessMeetingRequest,
 )
 
@@ -26,14 +28,39 @@ class MeetingNotFound(KeyError):
     pass
 
 
+class MeetingAccessDenied(PermissionError):
+    """Báo lỗi người dùng không có quyền truy cập cuộc họp theo phòng ban/phạm vi."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
 class MeetingApplicationService:
     """Triển khai cuộc họp application service và quản lý các thao tác liên quan."""
     def __init__(self, repository: MeetingRepository) -> None:
         """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.repository = repository
 
-    async def create(self, request: CreateMeetingRequest) -> MeetingRecord:
-        """Tạo bản ghi mới sau khi kiểm tra dữ liệu đầu vào."""
+    async def create(
+        self,
+        request: CreateMeetingRequest,
+        *,
+        actor: UserResponse | None = None,
+        valid_department_ids: set[str] | None = None,
+    ) -> MeetingRecord:
+        """Tạo bản ghi mới sau khi kiểm tra dữ liệu đầu vào và phạm vi phòng ban."""
+        org_id = actor.organization_id if actor else "01918a22-0000-7000-8000-000000000000"
+        created_by = actor.id if actor else "01918a22-0000-7000-8000-000000000001"
+        department_id = request.department_id
+        if department_id is not None and valid_department_ids is not None and department_id not in valid_department_ids:
+            raise ValueError("DEPARTMENT_NOT_FOUND")
+        if request.visibility == MeetingVisibility.DEPARTMENT:
+            if department_id is None and actor is not None:
+                department_id = actor.department_id
+            if department_id is None:
+                raise ValueError("DEPARTMENT_REQUIRED")
         return await self._call(
             self.repository.add,
             MeetingRecord(
@@ -41,6 +68,10 @@ class MeetingApplicationService:
                 title=request.title,
                 anchor_datetime=request.anchor_datetime,
                 operational_mode=request.operational_mode,
+                organization_id=org_id,
+                created_by=created_by,
+                department_id=department_id,
+                visibility=request.visibility.value,
             )
         )
 
@@ -51,9 +82,51 @@ class MeetingApplicationService:
             raise MeetingNotFound(meeting_id)
         return record
 
-    async def list(self, *, limit: int = 50, offset: int = 0) -> List[MeetingRecord]:
-        """Liệt kê bản ghi theo bộ lọc và giới hạn phân trang."""
-        return await self._call(self.repository.list, limit=limit, offset=offset)
+    @staticmethod
+    def authorize_access(record: MeetingRecord, actor: UserResponse) -> MeetingRecord:
+        """Kiểm tra quyền truy cập cuộc họp theo doanh nghiệp, phòng ban và phạm vi."""
+        if record.organization_id != actor.organization_id:
+            raise MeetingNotFound(record.meeting_id)
+        if actor.role in {UserRole.OWNER, UserRole.ADMIN}:
+            return record
+        if record.visibility == MeetingVisibility.ORG_ALL.value or record.created_by == actor.id:
+            return record
+        if record.visibility == MeetingVisibility.DEPARTMENT.value:
+            if actor.department_id is not None and actor.department_id == record.department_id:
+                return record
+            raise MeetingAccessDenied(
+                "DEPARTMENT_ACCESS_DENIED",
+                "Cuộc họp này thuộc phạm vi phòng ban khác.",
+            )
+        raise MeetingAccessDenied(
+            "MEETING_ACCESS_DENIED",
+            "Bạn không có quyền truy cập cuộc họp riêng tư này.",
+        )
+
+    async def get_for_actor(self, meeting_id: str, actor: UserResponse) -> MeetingRecord:
+        """Đọc cuộc họp và xác thực quyền truy cập theo doanh nghiệp/phòng ban."""
+        record = await self.get(meeting_id)
+        return self.authorize_access(record, actor)
+
+    async def list(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        actor: UserResponse | None = None,
+    ) -> List[MeetingRecord]:
+        """Liệt kê bản ghi theo bộ lọc tổ chức/phòng ban và giới hạn phân trang."""
+        if actor is None:
+            return await self._call(self.repository.list, limit=limit, offset=offset)
+        return await self._call(
+            self.repository.list,
+            limit=limit,
+            offset=offset,
+            organization_id=actor.organization_id,
+            actor_user_id=actor.id,
+            actor_role=actor.role.value,
+            actor_department_id=actor.department_id,
+        )
 
     async def process(self, meeting_id: str, request: ProcessMeetingRequest) -> MeetingRecord:
         """Kiểm tra đầu vào và cập nhật nội dung đã xử lý của cuộc họp."""
@@ -133,6 +206,30 @@ class MeetingApplicationService:
         if record.status not in {MeetingStatus.TRANSCRIPT_READY, MeetingStatus.VERIFIED_READY, MeetingStatus.EXPORTED}:
             raise RuntimeError("Hãy đợi bản ghi hoàn tất trước khi sửa người nói.")
         await self._call(self.repository.correct_utterance_speaker, meeting_id, record.pipeline_revision, source_id, speaker)
+
+    async def list_speakers(self, meeting_id: str) -> List[dict[str, object]]:
+        """Liệt kê danh sách nhãn speaker và ánh xạ nhân viên trong cuộc họp."""
+        await self.get(meeting_id)
+        return await self._call(self.repository.list_speakers, meeting_id)
+
+    async def assign_speaker(
+        self,
+        meeting_id: str,
+        provider_label: str,
+        *,
+        user_id: str | None,
+        display_name: str | None,
+    ) -> dict[str, object]:
+        """Gán thủ công một nhãn speaker trong cuộc họp tới nhân viên thật."""
+        await self.get(meeting_id)
+        return await self._call(
+            self.repository.assign_speaker,
+            meeting_id,
+            provider_label,
+            user_id=user_id,
+            display_name=display_name,
+            identity_source="MANUAL",
+        )
 
     async def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
         """Lưu tài sản trong kho dữ liệu của thành phần."""

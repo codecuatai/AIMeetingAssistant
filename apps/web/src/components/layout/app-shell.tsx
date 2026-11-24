@@ -6,10 +6,12 @@ import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  Building2,
   FolderKanban,
   LogIn,
   LogOut,
   Menu,
+  Mic,
   Moon,
   Plus,
   Search,
@@ -156,6 +158,24 @@ export function AppShell({
           <FolderKanban size={16} />
           <span>Tổng quan cuộc họp</span>
         </Link>
+        {user && (
+          <Link
+            className={`${styles.navItem} ${pathname === "/onboarding/voice" ? styles.active : ""}`}
+            href={"/onboarding/voice" as Route}
+          >
+            <Mic size={16} />
+            <span>Hồ sơ giọng nói</span>
+          </Link>
+        )}
+        {user && (user.role === "OWNER" || user.role === "ADMIN") && (
+          <Link
+            className={`${styles.navItem} ${pathname === "/org/admin" ? styles.active : ""}`}
+            href={"/org/admin" as Route}
+          >
+            <Building2 size={16} />
+            <span>Quản trị doanh nghiệp</span>
+          </Link>
+        )}
       </nav>
 
       <div className={styles.meetingsSection}>
