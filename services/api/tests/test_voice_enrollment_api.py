@@ -1,0 +1,243 @@
+"""Kiểm thử API đăng ký giọng nói (Voice Enrollment) và gán danh tính speaker trong cuộc họp."""
+
+from __future__ import annotations
+
+import io
+import math
+import struct
+import wave
+
+from fastapi.testclient import TestClient
+
+from dependencies import object_storage
+from main import app
+from modules.voice import enrollment as voice_enrollment
+
+
+def _make_wav(duration_seconds: float, *, amplitude: int = 8000, sample_rate: int = 16_000) -> bytes:
+    """Sinh WAV PCM16 mono 16kHz dạng sóng sin chuẩn phục vụ test."""
+    count = int(duration_seconds * sample_rate)
+    samples = [
+        int(amplitude * math.sin(2.0 * math.pi * 440.0 * idx / sample_rate))
+        for idx in range(count)
+    ]
+    pcm = struct.pack(f"<{count}h", *samples)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(sample_rate)
+        writer.writeframes(pcm)
+    return buf.getvalue()
+
+
+def _setup_enterprise_member(client: TestClient, *, suffix: str) -> tuple[dict, dict, str]:
+    org = client.post(
+        "/api/v1/auth/register-organization",
+        json={
+            "workspaceType": "ENTERPRISE",
+            "organizationName": f"Enterprise Voice {suffix}",
+            "departments": ["Ban CNTT"],
+            "adminEmail": f"admin.voice.{suffix}@corp.local",
+            "password": "AdminPassword123!",
+            "displayName": "Admin Voice",
+        },
+    ).json()
+    admin_headers = {"Authorization": f"Bearer {org['accessToken']}"}
+    dept_id = client.get("/api/v1/org/departments", headers=admin_headers).json()[0]["id"]
+    member = client.post(
+        "/api/v1/auth/register-member",
+        json={
+            "companyCode": org["user"]["companyCode"],
+            "departmentId": dept_id,
+            "email": f"nv.voice.{suffix}@corp.local",
+            "password": "MemberPassword123!",
+            "displayName": "Nguyễn Văn A",
+        },
+    ).json()
+    return org, member, dept_id
+
+
+def test_voice_enrollment_gates_meetings_and_unblocks_after_upload(monkeypatch) -> None:
+    """Nhân viên doanh nghiệp phải hoàn tất thu mẫu giọng nói mới được truy cập cuộc họp."""
+    unit_vec = [0.0] * 256
+    unit_vec[0] = 1.0
+
+    async def fake_embed(_pcm: bytes, _rate: int) -> list[float]:
+        return list(unit_vec)
+
+    monkeypatch.setattr(voice_enrollment, "build_http_embedder", lambda *_a, **_kw: fake_embed)
+
+    with TestClient(app) as client:
+        org, member, _ = _setup_enterprise_member(client, suffix="gate")
+        admin_headers = {"Authorization": f"Bearer {org['accessToken']}"}
+        member_headers = {"Authorization": f"Bearer {member['accessToken']}"}
+
+        # Đang PENDING -> bị chặn 403 MEMBERSHIP_PENDING
+        pending_resp = client.get("/api/v1/meetings", headers=member_headers)
+        assert pending_resp.status_code == 403
+        assert pending_resp.json()["detail"]["code"] == "MEMBERSHIP_PENDING"
+
+        # Được phép xem trạng thái voice profile ngay cả khi đang PENDING
+        vp_before = client.get("/api/v1/users/me/voice-profile", headers=member_headers)
+        assert vp_before.status_code == 200
+        assert vp_before.json()["enrolled"] is False
+        assert vp_before.json()["voiceEnrollmentRequired"] is True
+
+        # Admin duyệt -> ACTIVE nhưng chưa thu mẫu giọng nói -> 403 VOICE_ENROLLMENT_REQUIRED
+        approve = client.post(f"/api/v1/org/members/{member['user']['id']}/approve", headers=admin_headers)
+        assert approve.status_code == 200
+        blocked = client.get("/api/v1/meetings", headers=member_headers)
+        assert blocked.status_code == 403
+        assert blocked.json()["detail"]["code"] == "VOICE_ENROLLMENT_REQUIRED"
+
+        # Upload mẫu WAV 8 giây hợp lệ -> lưu thành công, không lộ raw embedding
+        wav_bytes = _make_wav(8.0)
+        enrolled = client.post(
+            "/api/v1/users/me/voice-profile",
+            content=wav_bytes,
+            headers={**member_headers, "Content-Type": "audio/wav"},
+        )
+        assert enrolled.status_code == 201, enrolled.text
+        data = enrolled.json()
+        assert data["enrolled"] is True
+        assert data["sampleDurationSeconds"] == 8.0
+        assert "embedding" not in data
+
+        # Kiểm tra file WAV chuẩn hóa đã được lưu vào object storage
+        object_key = f"voice-samples/{member['user']['organizationId']}/{member['user']['id']}.wav"
+        assert object_storage.get(object_key)[:4] == b"RIFF"
+
+        # /auth/me cập nhật voiceEnrollmentCompleted=True và mở khóa /meetings
+        me = client.get("/api/v1/auth/me", headers=member_headers).json()
+        assert me["voiceEnrollmentCompleted"] is True
+        assert client.get("/api/v1/meetings", headers=member_headers).status_code == 200
+
+        # Xóa hồ sơ giọng nói -> 204 và chặn lại /meetings cho đến khi thu lại
+        deleted = client.delete("/api/v1/users/me/voice-profile", headers=member_headers)
+        assert deleted.status_code == 204
+        assert client.get("/api/v1/users/me/voice-profile", headers=member_headers).json()["enrolled"] is False
+        assert client.get("/api/v1/meetings", headers=member_headers).status_code == 403
+
+
+def test_voice_enrollment_rejects_short_quiet_and_inconsistent_audio(monkeypatch) -> None:
+    """Từ chối mẫu âm thanh rỗng, quá ngắn, quá nhỏ hoặc lẫn nhiều giọng."""
+    with TestClient(app) as client:
+        _, member, _ = _setup_enterprise_member(client, suffix="validation")
+        headers = {"Authorization": f"Bearer {member['accessToken']}"}
+
+        # Rỗng
+        empty = client.post("/api/v1/users/me/voice-profile", content=b"", headers={**headers, "Content-Type": "audio/wav"})
+        assert empty.status_code == 422
+        assert empty.json()["detail"]["code"] == "VOICE_SAMPLE_EMPTY"
+
+        # Quá ngắn (2 giây < 5 giây)
+        short = client.post(
+            "/api/v1/users/me/voice-profile",
+            content=_make_wav(2.0),
+            headers={**headers, "Content-Type": "audio/wav"},
+        )
+        assert short.status_code == 422
+        assert short.json()["detail"]["code"] == "VOICE_SAMPLE_TOO_SHORT"
+
+        # Quá nhỏ / im lặng
+        quiet = client.post(
+            "/api/v1/users/me/voice-profile",
+            content=_make_wav(6.0, amplitude=10),
+            headers={**headers, "Content-Type": "audio/wav"},
+        )
+        assert quiet.status_code == 422
+        assert quiet.json()["detail"]["code"] == "VOICE_SAMPLE_TOO_QUIET"
+
+        # Hai cửa sổ trả về 2 vector trực giao (lẫn nhiều người nói)
+        calls = {"idx": 0}
+
+        async def orthogonal_embed(_pcm: bytes, _rate: int) -> list[float]:
+            vec = [0.0] * 256
+            vec[calls["idx"] % 256] = 1.0
+            calls["idx"] += 1
+            return vec
+
+        monkeypatch.setattr(voice_enrollment, "build_http_embedder", lambda *_a, **_kw: orthogonal_embed)
+        inconsistent = client.post(
+            "/api/v1/users/me/voice-profile",
+            content=_make_wav(6.0),
+            headers={**headers, "Content-Type": "audio/wav"},
+        )
+        assert inconsistent.status_code == 422
+        assert inconsistent.json()["detail"]["code"] == "VOICE_SAMPLE_INCONSISTENT"
+
+
+def test_voice_enrollment_accepts_multipart_upload(monkeypatch) -> None:
+    """Hỗ trợ upload mẫu giọng nói dạng multipart/form-data từ trình duyệt."""
+    vec = [0.0] * 256
+    vec[3] = 1.0
+
+    async def fake_embed(_pcm: bytes, _rate: int) -> list[float]:
+        return list(vec)
+
+    monkeypatch.setattr(voice_enrollment, "build_http_embedder", lambda *_a, **_kw: fake_embed)
+    with TestClient(app) as client:
+        _, member, _ = _setup_enterprise_member(client, suffix="multipart")
+        headers = {"Authorization": f"Bearer {member['accessToken']}"}
+        resp = client.post(
+            "/api/v1/users/me/voice-profile",
+            files={"file": ("voice.wav", _make_wav(6.0), "audio/wav")},
+            headers=headers,
+        )
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["enrolled"] is True
+
+
+def test_meeting_speakers_list_and_manual_assign() -> None:
+    """Cho phép liệt kê speaker và gán thủ công SPEAKER_01 sang nhân viên cùng doanh nghiệp."""
+    with TestClient(app) as client:
+        org, member, _ = _setup_enterprise_member(client, suffix="assign")
+        other_org, other_member, _ = _setup_enterprise_member(client, suffix="other")
+        admin_headers = {"Authorization": f"Bearer {org['accessToken']}"}
+
+        meeting_id = client.post(
+            "/api/v1/meetings",
+            json={"title": "Họp gán speaker", "anchorDatetime": "2026-11-24T10:00:00Z"},
+            headers=admin_headers,
+        ).json()["meetingId"]
+        client.post(
+            f"/api/v1/meetings/{meeting_id}/process",
+            json={
+                "utterances": [
+                    {
+                        "sourceId": "s1",
+                        "startTime": 0,
+                        "endTime": 5,
+                        "speakerLabel": "SPEAKER_01",
+                        "text": "Chào mọi người, bắt đầu cuộc họp.",
+                    }
+                ]
+            },
+            headers=admin_headers,
+        )
+
+        # Không được gán user thuộc doanh nghiệp khác -> 422
+        cross = client.post(
+            f"/api/v1/meetings/{meeting_id}/speakers/SPEAKER_01/assign",
+            json={"userId": other_member["user"]["id"]},
+            headers=admin_headers,
+        )
+        assert cross.status_code == 422
+        assert cross.json()["detail"]["code"] == "MEMBER_NOT_FOUND"
+
+        # Gán nhân viên cùng doanh nghiệp -> 200 và tự lấy displayName
+        assigned = client.post(
+            f"/api/v1/meetings/{meeting_id}/speakers/SPEAKER_01/assign",
+            json={"userId": member["user"]["id"]},
+            headers=admin_headers,
+        )
+        assert assigned.status_code == 200, assigned.text
+        assert assigned.json()["displayName"] == "Nguyễn Văn A"
+        assert assigned.json()["identitySource"] == "MANUAL"
+
+        speakers = client.get(f"/api/v1/meetings/{meeting_id}/speakers", headers=admin_headers).json()
+        assert speakers[0]["userId"] == member["user"]["id"]
+        transcript = client.get(f"/api/v1/meetings/{meeting_id}/transcript", headers=admin_headers).json()
+        assert transcript["utterances"][0]["speakerDisplayName"] == "Nguyễn Văn A"
+        assert transcript["utterances"][0]["identitySource"] == "MANUAL"

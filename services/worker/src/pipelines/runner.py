@@ -27,6 +27,11 @@ from pipelines.rag.indexing.service import RagIndexer
 from pipelines.speaker_diarization.alignment import split_transcript_at_speaker_turns
 from pipelines.speaker_diarization.auto_merge import build_verification_audio, has_short_speaker_fragment, verified_short_speaker_merges
 from pipelines.speaker_diarization.acoustic import verify_audio_speakers
+from pipelines.speaker_diarization.identification import (
+    DEFAULT_EMBEDDING_MODEL,
+    VoiceprintCandidate,
+    identify_audio_speakers,
+)
 from pipelines.speaker_diarization.models import SpeakerTurn
 from pipelines.speaker_diarization.numbering import normalize_one_based_speakers
 from pipelines.speech_to_text.filters.filters import apply_filters
@@ -176,14 +181,18 @@ class PipelineRunner:
             aligned, speaker_verification = self._verify_acoustic(normalized["objectKey"], aligned)
             aligned = normalize_one_based_speakers(aligned)
             rows = self._correct_speakers(meeting_id, revision, aligned, automatic)
+            speaker_identities, speaker_identification = self._identify_speakers(
+                meeting_id, normalized["objectKey"], rows
+            )
             output = {
                 "segments": rows,
                 "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
                 "speakerRange": {"min": min_speakers, "max": max_speakers},
                 "speakerVerification": speaker_verification,
+                "speakerIdentification": speaker_identification,
                 "_ai": self._ai_metadata("SPEAKER_DIARIZATION"),
             }
-            self.meetings.replace_utterances(meeting_id, rows)
+            self._persist_utterances(meeting_id, rows, speaker_identities)
             self.state.complete(meeting_id, revision, "SPEAKER_DIARIZATION", output)
             for downstream in ("INTELLIGENCE", "RAG_INDEXING"):
                 self.state.invalidate(meeting_id, revision, downstream)
@@ -642,6 +651,71 @@ class PipelineRunner:
             logging.getLogger(__name__).warning("Acoustic speaker verification unavailable; retaining primary labels", exc_info=True)
             return rows, {"status": "unavailable"}
 
+    def _identify_speakers(
+        self,
+        meeting_id: str,
+        normalized_key: str,
+        rows: list[dict[str, Any]],
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+        """Đối chiếu nhãn speaker với danh sách voiceprint nhân viên cùng doanh nghiệp."""
+        voice_profiles_loader = getattr(self.meetings, "voice_profiles", None)
+        if voice_profiles_loader is None:
+            return {}, {"status": "skipped", "reason": "store_unsupported"}
+        try:
+            meeting = self.meetings.meeting(meeting_id)
+            org_id = meeting.get("organizationId")
+            if not org_id:
+                return {}, {"status": "skipped", "reason": "missing_organization"}
+            raw_profiles = voice_profiles_loader(org_id, embedding_model=DEFAULT_EMBEDDING_MODEL)
+            candidates = [
+                VoiceprintCandidate(
+                    user_id=str(item["userId"]),
+                    display_name=str(item["displayName"]),
+                    department_id=item.get("departmentId"),
+                    embedding=list(item["embedding"]),
+                )
+                for item in raw_profiles
+            ]
+            if not candidates:
+                return {}, {"status": "skipped", "reason": "no_enrolled_profiles"}
+            settings = getattr(self, "settings", None)
+            matches, audit = identify_audio_speakers(
+                rows,
+                self.objects.get(normalized_key),
+                candidates,
+                embed_url=getattr(settings, "speaker_embed_url", "") if settings else "",
+                model_dir=getattr(settings, "acoustic_model_dir", "") if settings else "",
+            )
+            serialized = {
+                label: {
+                    "userId": match.user_id,
+                    "displayName": match.display_name,
+                    "identitySource": match.identity_source,
+                    "matchScore": match.match_score,
+                }
+                for label, match in matches.items()
+                if match.user_id is not None
+            }
+            return serialized, audit
+        except Exception:
+            logging.getLogger(__name__).warning("Voiceprint speaker identification unavailable", exc_info=True)
+            return {}, {"status": "unavailable"}
+
+    def _persist_utterances(
+        self,
+        meeting_id: str,
+        rows: list[dict[str, Any]],
+        speaker_identities: dict[str, dict[str, Any]],
+    ) -> None:
+        """Ghi utterances cùng ánh xạ danh tính người nói, tương thích stub test cũ."""
+        if speaker_identities:
+            try:
+                self.meetings.replace_utterances(meeting_id, rows, speaker_identities=speaker_identities)
+                return
+            except TypeError:
+                pass
+        self.meetings.replace_utterances(meeting_id, rows)
+
     def _uses_gemini_batch_diarizer(self) -> bool:
         """Trả về True khi diarizer chính thực chất là Gemini batch ASR+diarization."""
         if not hasattr(self, "settings"):
@@ -755,11 +829,15 @@ class PipelineRunner:
         aligned, speaker_verification = self._verify_acoustic(normalized["objectKey"], aligned)
         aligned = normalize_one_based_speakers(aligned)
         rows = self._correct_speakers(meeting_id, revision, aligned, automatic)
-        self.meetings.replace_utterances(meeting_id, rows)
+        speaker_identities, speaker_identification = self._identify_speakers(
+            meeting_id, normalized["objectKey"], rows
+        )
+        self._persist_utterances(meeting_id, rows, speaker_identities)
         output: dict[str, Any] = {
             "segments": rows,
             "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
             "speakerVerification": speaker_verification,
+            "speakerIdentification": speaker_identification,
         }
         if ai_meta is not None:
             output["_ai"] = ai_meta

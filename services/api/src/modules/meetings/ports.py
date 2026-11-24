@@ -21,7 +21,16 @@ class MeetingRepository(Protocol):
     def get(self, meeting_id: str) -> Any: ...
 
     # Xử lý list cho cuộc họp repository.
-    def list(self, *, limit: int = 50, offset: int = 0) -> Any: ...
+    def list(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        organization_id: str | None = None,
+        actor_user_id: str | None = None,
+        actor_role: str | None = None,
+        actor_department_id: str | None = None,
+    ) -> Any: ...
 
     # Xử lý save cho cuộc họp repository.
     def save(self, record: MeetingRecord) -> Any: ...
@@ -38,6 +47,18 @@ class MeetingRepository(Protocol):
     def merge_speakers(self, meeting_id: str, revision: int, source: str, target: str) -> Any: ...
 
     def correct_utterance_speaker(self, meeting_id: str, revision: int, source_id: str, speaker: str) -> Any: ...
+
+    def list_speakers(self, meeting_id: str) -> Any: ...
+
+    def assign_speaker(
+        self,
+        meeting_id: str,
+        provider_label: str,
+        *,
+        user_id: str | None,
+        display_name: str | None,
+        identity_source: str = "MANUAL",
+    ) -> Any: ...
 
     # Lưu tài sản trong kho dữ liệu của thành phần.
     def add_asset(self, meeting_id: str, asset: dict[str, object]) -> Any: ...

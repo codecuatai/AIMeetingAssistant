@@ -57,6 +57,12 @@ def live(monkeypatch):
         ),
     )
     with TestClient(app) as client:
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "duy.lead@local.dev", "password": "Password123@"},
+        )
+        assert login.status_code == 200, login.text
+        client.headers["Authorization"] = f"Bearer {login.json()['accessToken']}"
         meeting = client.post(
             "/api/v1/meetings",
             json={

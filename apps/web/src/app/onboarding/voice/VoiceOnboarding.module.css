@@ -1,0 +1,173 @@
+.page {
+  min-height: 100vh;
+  background-color: var(--bg-canvas);
+  display: grid;
+  place-items: center;
+  padding: var(--space-8) var(--space-4);
+}
+
+.card {
+  width: min(100%, 660px);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  padding: var(--space-7);
+  display: grid;
+  gap: var(--space-5);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.header h1 {
+  margin: 0 0 6px;
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  color: var(--ink-primary);
+}
+
+.header p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+}
+
+.scriptBox {
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-border);
+  background-color: var(--accent-soft);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.scriptTitle {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-primary);
+}
+
+.scriptList {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--ink-primary);
+  line-height: 1.55;
+}
+
+.recorderBox {
+  padding: var(--space-5);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background-color: var(--bg-canvas);
+  display: grid;
+  gap: var(--space-4);
+}
+
+.recorderControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.timer {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.meterTrack {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.meterFill {
+  height: 100%;
+  background-color: var(--accent-primary);
+  transition: width 90ms linear;
+}
+
+.uploadRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--hairline);
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+.statusCard {
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline-strong);
+  background-color: var(--bg-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.statusMeta {
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+.statusMeta strong {
+  font-size: var(--text-sm);
+  color: var(--ink-primary);
+}
+
+.errorBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-signal-border);
+  background-color: var(--accent-signal-soft);
+  color: var(--status-err);
+  font-size: var(--text-xs);
+}
+
+.pendingBanner {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline-strong);
+  background-color: var(--bg-subtle);
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
+}

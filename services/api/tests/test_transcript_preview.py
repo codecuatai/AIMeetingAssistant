@@ -45,6 +45,12 @@ def test_recording_segments_are_independent_and_preview_survives_reconnect(monke
 
     monkeypatch.setattr(asr.realtime_asr, "transcribe", recognize)
     with TestClient(app) as client:
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "duy.lead@local.dev", "password": "Password123@"},
+        )
+        assert login.status_code == 200, login.text
+        client.headers["Authorization"] = f"Bearer {login.json()['accessToken']}"
         mid = client.post("/api/v1/meetings", json={"title": "Preview", "anchorDatetime": "2026-10-29T10:00:00+07:00",
                                                   "operationalMode": "REALTIME_STREAMING"}).json()["meetingId"]
         client.post(f"/api/v1/meetings/{mid}/recording/start")
@@ -73,6 +79,12 @@ def test_recording_segments_are_independent_and_preview_survives_reconnect(monke
 
 def test_missing_preview_meeting_is_404():
     with TestClient(app) as client:
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "duy.lead@local.dev", "password": "Password123@"},
+        )
+        assert login.status_code == 200, login.text
+        client.headers["Authorization"] = f"Bearer {login.json()['accessToken']}"
         assert client.get("/api/v1/meetings/00000000-0000-0000-0000-000000000000/transcript/preview").status_code == 404
 
 

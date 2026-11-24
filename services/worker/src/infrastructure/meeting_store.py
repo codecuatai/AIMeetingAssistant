@@ -25,10 +25,11 @@ class MeetingStore:
         return self._connection
 
     def meeting(self, meeting_id: str) -> dict[str, Any]:
-        """Đọc metadata cuộc họp để pipeline xác định media và revision."""
+        """Đọc metadata cuộc họp để pipeline xác định media, tổ chức và revision."""
         with self._connect().cursor() as cursor:
             cursor.execute(
-                "SELECT id, anchor_datetime, operational_mode, status, pipeline_revision FROM meetings WHERE id=%s",
+                "SELECT id, anchor_datetime, operational_mode, status, pipeline_revision, "
+                "organization_id, department_id FROM meetings WHERE id=%s",
                 (meeting_id,),
             )
             row = cursor.fetchone()
@@ -40,7 +41,47 @@ class MeetingStore:
             "operationalMode": row[2],
             "status": row[3],
             "revision": row[4],
+            "organizationId": str(row[5]) if row[5] else None,
+            "departmentId": str(row[6]) if row[6] else None,
         }
+
+    def voice_profiles(
+        self,
+        organization_id: str,
+        *,
+        embedding_model: str = "pyannote/wespeaker-voxceleb-resnet34-LM",
+    ) -> list[dict[str, Any]]:
+        """Đọc danh sách voiceprint đang hoạt động thuộc doanh nghiệp để đối chiếu người nói."""
+        with self._connect().cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT vp.user_id, u.display_name, m.department_id, vp.embedding::text
+                FROM user_voice_profiles vp
+                JOIN organization_memberships m
+                  ON m.user_id = vp.user_id AND m.organization_id = vp.organization_id
+                JOIN users u ON u.id = vp.user_id
+                WHERE vp.organization_id = %s
+                  AND vp.embedding_model = %s
+                  AND m.status = 'ACTIVE'
+                  AND u.deleted_at IS NULL
+                """,
+                (organization_id, embedding_model),
+            )
+            rows = cursor.fetchall()
+        profiles: list[dict[str, Any]] = []
+        for row in rows:
+            raw_vec = str(row[3] or "").strip("[]")
+            embedding = [float(x) for x in raw_vec.split(",") if x.strip()] if raw_vec else []
+            if embedding:
+                profiles.append(
+                    {
+                        "userId": str(row[0]),
+                        "displayName": str(row[1]),
+                        "departmentId": str(row[2]) if row[2] else None,
+                        "embedding": embedding,
+                    }
+                )
+        return profiles
 
     def assets(self, meeting_id: str, kind: str | None = None) -> list[dict[str, Any]]:
         """Liệt kê metadata các tài sản gắn với cuộc họp."""
@@ -65,21 +106,52 @@ class MeetingStore:
             for row in rows
         ]
 
-    def replace_utterances(self, meeting_id: str, rows: list[dict[str, Any]]) -> None:
-        """Lưu utterances trong kho dữ liệu của thành phần."""
+    def replace_utterances(
+        self,
+        meeting_id: str,
+        rows: list[dict[str, Any]],
+        *,
+        speaker_identities: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
+        """Lưu utterances và ánh xạ danh tính người nói (giữ nguyên nhãn đã gán thủ công)."""
+        identities = speaker_identities or {}
         with self._connect().cursor() as cursor:
             cursor.execute("DELETE FROM utterances WHERE meeting_id=%s", (meeting_id,))
             for row in rows:
                 speaker_id = None
-                if row.get("speakerLabel"):
-                    cursor.execute(
-                        """
-                        INSERT INTO speakers (meeting_id, provider_label) VALUES (%s, %s)
-                        ON CONFLICT (meeting_id, provider_label) DO UPDATE SET provider_label=EXCLUDED.provider_label
-                        RETURNING id
-                        """,
-                        (meeting_id, row["speakerLabel"]),
-                    )
+                label = row.get("speakerLabel")
+                if label:
+                    identity = identities.get(str(label))
+                    if identity and identity.get("userId"):
+                        cursor.execute(
+                            """
+                            INSERT INTO speakers (meeting_id, provider_label, display_name, user_id, identity_source, match_score)
+                            VALUES (%s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (meeting_id, provider_label) DO UPDATE SET
+                                display_name = CASE WHEN speakers.identity_source = 'MANUAL' THEN speakers.display_name ELSE EXCLUDED.display_name END,
+                                user_id = CASE WHEN speakers.identity_source = 'MANUAL' THEN speakers.user_id ELSE EXCLUDED.user_id END,
+                                identity_source = CASE WHEN speakers.identity_source = 'MANUAL' THEN speakers.identity_source ELSE EXCLUDED.identity_source END,
+                                match_score = CASE WHEN speakers.identity_source = 'MANUAL' THEN speakers.match_score ELSE EXCLUDED.match_score END
+                            RETURNING id
+                            """,
+                            (
+                                meeting_id,
+                                label,
+                                identity.get("displayName"),
+                                identity.get("userId"),
+                                identity.get("identitySource", "AUTO_VOICEPRINT"),
+                                identity.get("matchScore"),
+                            ),
+                        )
+                    else:
+                        cursor.execute(
+                            """
+                            INSERT INTO speakers (meeting_id, provider_label) VALUES (%s, %s)
+                            ON CONFLICT (meeting_id, provider_label) DO UPDATE SET provider_label=EXCLUDED.provider_label
+                            RETURNING id
+                            """,
+                            (meeting_id, label),
+                        )
                     speaker_id = cursor.fetchone()[0]
                 cursor.execute(
                     """

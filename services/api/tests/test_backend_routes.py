@@ -13,8 +13,19 @@ from modules.intelligence import chat as chat_llm
 from modules.realtime.asr import RealtimeTranscript, realtime_asr
 
 
+def _authenticate(client: TestClient) -> None:
+    if "Authorization" not in client.headers:
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "duy.lead@local.dev", "password": "Password123@"},
+        )
+        assert login.status_code == 200, login.text
+        client.headers["Authorization"] = f"Bearer {login.json()['accessToken']}"
+
+
 def create_meeting(client: TestClient) -> str:
     """Tạo cuộc họp từ dữ liệu đầu vào."""
+    _authenticate(client)
     response = client.post(
         "/api/v1/meetings",
         json={"title": "Backend test", "anchorDatetime": "2026-10-09T10:00:00+07:00"},
@@ -165,6 +176,7 @@ def test_backend_deletes_meeting_and_its_assets() -> None:
 def test_backend_returns_not_found_for_missing_meeting_subresources() -> None:
     """Kiểm tra backend returns not found for missing cuộc họp subresources theo hợp đồng của hệ thống."""
     with TestClient(app) as client:
+        _authenticate(client)
         assert client.post("/api/v1/meetings/missing/chat", json={"question": "API"}).status_code == 404
         assert client.post(
             "/api/v1/meetings/missing/upload-complete",

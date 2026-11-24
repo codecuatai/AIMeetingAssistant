@@ -1,7 +1,8 @@
 """Quản lý tài khoản và xác thực; định nghĩa dữ liệu yêu cầu và phản hồi."""
 
+from datetime import datetime
 from enum import Enum
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def to_camel(value: str) -> str:
@@ -24,6 +25,19 @@ class UserRole(str, Enum):
     REVIEWER = "REVIEWER"
 
 
+class WorkspaceType(str, Enum):
+    """Loại không gian làm việc: Doanh nghiệp có phòng ban hoặc Teamwork tự do."""
+    ENTERPRISE = "ENTERPRISE"
+    TEAM = "TEAM"
+
+
+class MembershipStatus(str, Enum):
+    """Trạng thái thành viên trong doanh nghiệp/team."""
+    PENDING = "PENDING"
+    ACTIVE = "ACTIVE"
+    REMOVED = "REMOVED"
+
+
 class LoginRequest(ApiModel):
     """Biểu diễn đăng nhập yêu cầu và các trường dữ liệu liên quan."""
     email: str = Field(min_length=3, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -38,6 +52,58 @@ class RegisterRequest(ApiModel):
     organization_name: str | None = Field(default=None, max_length=150)
 
 
+class RegisterOrganizationRequest(ApiModel):
+    """Đăng ký Doanh nghiệp hoặc Teamwork tự do mới kèm tài khoản quản trị nội bộ."""
+
+    workspace_type: WorkspaceType = WorkspaceType.ENTERPRISE
+    organization_name: str = Field(min_length=2, max_length=150)
+    departments: list[str] = Field(default_factory=list, max_length=50)
+    admin_email: str = Field(min_length=3, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(min_length=6, max_length=128)
+    display_name: str = Field(min_length=1, max_length=100)
+    require_member_approval: bool | None = None
+    require_voice_enrollment: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_enterprise_departments(self) -> "RegisterOrganizationRequest":
+        """Doanh nghiệp bắt buộc khai báo ít nhất 1 phòng ban hợp lệ."""
+        cleaned = [item.strip() for item in self.departments if item and item.strip()]
+        self.departments = list(dict.fromkeys(cleaned))
+        if self.workspace_type == WorkspaceType.ENTERPRISE and not self.departments:
+            raise ValueError("Doanh nghiệp phải có ít nhất 1 phòng ban khi đăng ký.")
+        return self
+
+
+class RegisterMemberRequest(ApiModel):
+    """Nhân viên/thành viên tự tạo tài khoản và tham gia bằng mã doanh nghiệp."""
+
+    company_code: str = Field(min_length=4, max_length=32)
+    department_id: str | None = Field(default=None, max_length=64)
+    email: str = Field(min_length=3, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(min_length=6, max_length=128)
+    display_name: str = Field(min_length=1, max_length=100)
+
+
+class DepartmentResponse(ApiModel):
+    """Thông tin phòng ban công khai phục vụ chọn khi tham gia hoặc quản trị."""
+
+    id: str
+    name: str
+    slug: str
+
+
+class OrganizationLookupResponse(ApiModel):
+    """Kết quả tra cứu mã doanh nghiệp/team trước khi nhân viên đăng ký."""
+
+    organization_id: str
+    organization_name: str
+    workspace_type: WorkspaceType
+    company_code: str
+    require_member_approval: bool
+    require_voice_enrollment: bool
+    departments: list[DepartmentResponse] = Field(default_factory=list)
+
+
 class UserResponse(ApiModel):
     """Biểu diễn người dùng phản hồi và các trường dữ liệu liên quan."""
     id: str
@@ -46,6 +112,13 @@ class UserResponse(ApiModel):
     role: UserRole
     organization_id: str
     organization_name: str | None = None
+    workspace_type: WorkspaceType = WorkspaceType.TEAM
+    company_code: str | None = None
+    department_id: str | None = None
+    department_name: str | None = None
+    membership_status: MembershipStatus = MembershipStatus.ACTIVE
+    voice_enrollment_required: bool = False
+    voice_enrollment_completed: bool = False
 
 
 class AuthTokenResponse(ApiModel):
@@ -54,3 +127,85 @@ class AuthTokenResponse(ApiModel):
     token_type: str = "Bearer"
     expires_in: int
     user: UserResponse
+
+
+class DepartmentAdminResponse(ApiModel):
+    """Thông tin phòng ban kèm số lượng nhân viên cho trang quản trị."""
+
+    id: str
+    name: str
+    slug: str
+    member_count: int = 0
+
+
+class OrganizationDetailResponse(ApiModel):
+    """Thông tin đầy đủ của doanh nghiệp/team dành cho quản trị viên nội bộ."""
+
+    organization_id: str
+    organization_name: str
+    workspace_type: WorkspaceType
+    company_code: str
+    require_member_approval: bool
+    require_voice_enrollment: bool
+    member_count: int
+    pending_count: int
+    departments: list[DepartmentAdminResponse] = Field(default_factory=list)
+
+
+class UpdateOrganizationRequest(ApiModel):
+    """Cập nhật thông tin và chính sách duyệt/giọng nói của doanh nghiệp/team."""
+
+    organization_name: str | None = Field(default=None, min_length=2, max_length=150)
+    require_member_approval: bool | None = None
+    require_voice_enrollment: bool | None = None
+
+
+class CreateDepartmentRequest(ApiModel):
+    """Tạo phòng ban mới trong doanh nghiệp."""
+
+    name: str = Field(min_length=1, max_length=100)
+
+
+class UpdateDepartmentRequest(ApiModel):
+    """Đổi tên phòng ban trong doanh nghiệp."""
+
+    name: str = Field(min_length=1, max_length=100)
+
+
+class OrganizationMemberResponse(ApiModel):
+    """Thông tin nhân viên/thành viên hiển thị cho quản trị viên doanh nghiệp."""
+
+    user_id: str
+    email: str
+    display_name: str
+    role: UserRole
+    department_id: str | None = None
+    department_name: str | None = None
+    membership_status: MembershipStatus
+    voice_enrollment_completed: bool = False
+
+
+class UpdateMemberRequest(ApiModel):
+    """Cập nhật phòng ban hoặc vai trò của nhân viên trong doanh nghiệp."""
+
+    department_id: str | None = None
+    role: UserRole | None = None
+
+
+class RemoveMemberResponse(ApiModel):
+    """Kết quả vô hiệu hóa / xóa nhân viên khỏi doanh nghiệp."""
+
+    user_id: str
+    membership_status: MembershipStatus
+
+
+class VoiceProfileResponse(ApiModel):
+    """Trạng thái hồ sơ giọng nói của nhân viên (không bao giờ trả raw vector)."""
+
+    enrolled: bool
+    voice_enrollment_required: bool
+    embedding_model: str | None = None
+    sample_duration_seconds: float | None = None
+    sample_rms: float | None = None
+    updated_at: datetime | None = None
+

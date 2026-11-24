@@ -57,6 +57,10 @@ export interface ApiMeeting {
   operationalMode: "REALTIME_STREAMING" | "HYBRID_AUDIT";
   status: string;
   pipelineRevision: number;
+  organizationId?: string;
+  departmentId?: string | null;
+  visibility?: MeetingVisibility;
+  createdBy?: string;
 }
 
 /** Định nghĩa dữ liệu api utterance truyền giữa các thành phần. */
@@ -66,6 +70,10 @@ export interface ApiUtterance {
   endTime: number;
   speakerLabel: string;
   text: string;
+  speakerDisplayName?: string | null;
+  speakerUserId?: string | null;
+  identitySource?: string | null;
+  matchScore?: number | null;
 }
 
 /** Định nghĩa dữ liệu api asset truyền giữa các thành phần. */
@@ -99,7 +107,23 @@ export interface ApiChatResponse {
   }>;
 }
 
-import type { AuthTokenResponse, LoginRequest, RegisterRequest, User } from "@ai-meeting/contracts";
+import type {
+  AuthTokenResponse,
+  DepartmentAdmin,
+  LoginRequest,
+  MeetingVisibility,
+  MembershipStatus,
+  OrganizationDetail,
+  OrganizationLookupResponse,
+  OrganizationMember,
+  RegisterMemberRequest,
+  RegisterOrganizationRequest,
+  RegisterRequest,
+  SpeakerIdentity,
+  User,
+  UserRole,
+  VoiceProfileResponse,
+} from "@ai-meeting/contracts";
 
 let currentAuthToken: string | null = null;
 
@@ -203,6 +227,8 @@ export function createApiClient(baseUrl: string) {
       title: string;
       anchorDatetime: string;
       operationalMode: "REALTIME_STREAMING" | "HYBRID_AUDIT";
+      departmentId?: string | null;
+      visibility?: MeetingVisibility;
     }) => request<ApiMeeting>("/v1/meetings", { method: "POST", body: JSON.stringify(payload) }),
     startRecording: (meetingId: string) =>
       request<ApiMeeting>(`/v1/meetings/${meetingId}/recording/start`, { method: "POST" }),
@@ -276,7 +302,95 @@ export function createApiClient(baseUrl: string) {
         method: "POST",
         body: JSON.stringify(payload),
       }),
+    registerOrganization: (payload: RegisterOrganizationRequest) =>
+      request<AuthTokenResponse>("/v1/auth/register-organization", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    registerMember: (payload: RegisterMemberRequest) =>
+      request<AuthTokenResponse>("/v1/auth/register-member", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    lookupOrganization: (code: string) =>
+      request<OrganizationLookupResponse>(
+        `/v1/organizations/lookup?code=${encodeURIComponent(code.trim())}`,
+      ),
     getMe: () => request<User>("/v1/auth/me"),
+    getMyVoiceProfile: () => request<VoiceProfileResponse>("/v1/users/me/voice-profile"),
+    uploadMyVoiceProfile: (audio: Blob, contentType?: string) =>
+      request<VoiceProfileResponse>("/v1/users/me/voice-profile", {
+        method: "POST",
+        body: audio,
+        headers: {
+          "Content-Type": contentType || audio.type || "audio/wav",
+        },
+      }),
+    deleteMyVoiceProfile: () =>
+      request<void>("/v1/users/me/voice-profile", { method: "DELETE" }),
+    getOrganization: () => request<OrganizationDetail>("/v1/org"),
+    updateOrganization: (payload: {
+      organizationName?: string;
+      requireMemberApproval?: boolean;
+      requireVoiceEnrollment?: boolean;
+    }) =>
+      request<OrganizationDetail>("/v1/org", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    rotateCompanyCode: () =>
+      request<OrganizationDetail>("/v1/org/company-code/rotate", { method: "POST" }),
+    listDepartments: () => request<DepartmentAdmin[]>("/v1/org/departments"),
+    createDepartment: (name: string) =>
+      request<DepartmentAdmin>("/v1/org/departments", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      }),
+    updateDepartment: (departmentId: string, name: string) =>
+      request<DepartmentAdmin>(`/v1/org/departments/${departmentId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      }),
+    deleteDepartment: (departmentId: string, unassignMembers = false) =>
+      request<void>(
+        `/v1/org/departments/${departmentId}${unassignMembers ? "?unassignMembers=true" : ""}`,
+        { method: "DELETE" },
+      ),
+    listMembers: (filters?: { status?: MembershipStatus; departmentId?: string }) => {
+      const params = new URLSearchParams();
+      if (filters?.status) params.set("status", filters.status);
+      if (filters?.departmentId) params.set("departmentId", filters.departmentId);
+      const query = params.toString();
+      return request<OrganizationMember[]>(`/v1/org/members${query ? `?${query}` : ""}`);
+    },
+    approveMember: (userId: string) =>
+      request<OrganizationMember>(`/v1/org/members/${userId}/approve`, { method: "POST" }),
+    updateMember: (
+      userId: string,
+      payload: { departmentId?: string | null; role?: UserRole },
+    ) =>
+      request<OrganizationMember>(`/v1/org/members/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    removeMember: (userId: string) =>
+      request<{ userId: string; membershipStatus: MembershipStatus }>(`/v1/org/members/${userId}`, {
+        method: "DELETE",
+      }),
+    listSpeakers: (meetingId: string) =>
+      request<SpeakerIdentity[]>(`/v1/meetings/${meetingId}/speakers`),
+    assignSpeaker: (
+      meetingId: string,
+      speakerLabel: string,
+      payload: { userId?: string | null; displayName?: string | null },
+    ) =>
+      request<SpeakerIdentity>(
+        `/v1/meetings/${meetingId}/speakers/${encodeURIComponent(speakerLabel)}/assign`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+      ),
   };
 }
 

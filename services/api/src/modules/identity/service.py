@@ -2,22 +2,39 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import inspect
 from typing import Any
 from fastapi import HTTPException, status
 
 from core.security import create_access_token, hash_password, verify_password
+from modules.identity.models import DepartmentRecord, OrganizationRecord, UserRecord, VoiceProfileRecord
 from modules.identity.schemas import (
     AuthTokenResponse,
+    CreateDepartmentRequest,
+    DepartmentAdminResponse,
+    DepartmentResponse,
     LoginRequest,
+    MembershipStatus,
+    OrganizationDetailResponse,
+    OrganizationLookupResponse,
+    OrganizationMemberResponse,
+    RegisterMemberRequest,
+    RegisterOrganizationRequest,
     RegisterRequest,
+    RemoveMemberResponse,
+    UpdateDepartmentRequest,
+    UpdateMemberRequest,
+    UpdateOrganizationRequest,
     UserResponse,
     UserRole,
+    VoiceProfileResponse,
+    WorkspaceType,
 )
 
 
 async def _resolve(val: Any) -> Any:
-    """Tìm bản ghi người dùng theo định danh để xử lý xác thực."""
+    """Chờ coroutine nếu repository dùng async, hoặc trả giá trị trực tiếp với repository đồng bộ."""
     if inspect.isawaitable(val):
         return await val
     return val
@@ -25,19 +42,56 @@ async def _resolve(val: Any) -> Any:
 
 class IdentityApplicationService:
     """Triển khai danh tính application service và quản lý các thao tác liên quan."""
+
     def __init__(self, repository: Any) -> None:
         """Lưu cấu hình và các phụ thuộc được tiêm vào đối tượng."""
         self.repository = repository
 
-    async def register(self, request: RegisterRequest) -> AuthTokenResponse:
-        """Kiểm tra và tạo tài khoản người dùng mới."""
-        existing = await _resolve(self.repository.get_by_email(str(request.email)))
+    @staticmethod
+    def _to_user_response(user: UserRecord) -> UserResponse:
+        is_org_admin = user.role in {UserRole.OWNER.value, UserRole.ADMIN.value}
+        return UserResponse(
+            id=str(user.id),
+            email=user.email,
+            display_name=user.display_name,
+            role=UserRole(user.role),
+            organization_id=str(user.organization_id),
+            organization_name=user.organization_name,
+            workspace_type=WorkspaceType(user.workspace_type),
+            company_code=user.company_code if is_org_admin else None,
+            department_id=user.department_id,
+            department_name=user.department_name,
+            membership_status=MembershipStatus(user.membership_status),
+            voice_enrollment_required=user.voice_enrollment_required,
+            voice_enrollment_completed=user.voice_enrollment_completed,
+        )
+
+    def _build_token_response(self, user: UserRecord) -> AuthTokenResponse:
+        claims = {
+            "sub": str(user.id),
+            "email": user.email,
+            "org_id": str(user.organization_id),
+            "role": user.role,
+        }
+        token = create_access_token(claims)
+        return AuthTokenResponse(
+            access_token=token,
+            token_type="Bearer",
+            expires_in=86400,
+            user=self._to_user_response(user),
+        )
+
+    async def _ensure_email_available(self, email: str) -> None:
+        existing = await _resolve(self.repository.get_by_email(email))
         if existing is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={"code": "EMAIL_ALREADY_EXISTS", "message": "Email này đã được sử dụng."},
             )
 
+    async def register(self, request: RegisterRequest) -> AuthTokenResponse:
+        """Kiểm tra và tạo tài khoản người dùng mới (luồng TEAM tương thích ngược)."""
+        await self._ensure_email_available(str(request.email))
         hashed = hash_password(request.password)
         user = await _resolve(
             self.repository.create(
@@ -47,28 +101,103 @@ class IdentityApplicationService:
                 organization_name=request.organization_name,
             )
         )
+        return self._build_token_response(user)
 
-        claims = {
-            "sub": str(user.id),
-            "email": user.email,
-            "org_id": str(user.organization_id),
-            "role": user.role,
-        }
-        token = create_access_token(claims)
-        user_response = UserResponse(
-            id=str(user.id),
-            email=user.email,
-            display_name=user.display_name,
-            role=UserRole(user.role),
-            organization_id=str(user.organization_id),
-            organization_name=user.organization_name,
+    async def register_organization(self, request: RegisterOrganizationRequest) -> AuthTokenResponse:
+        """Đăng ký Doanh nghiệp hoặc Teamwork tự do mới, cấp mã tổ chức và tài khoản quản trị."""
+        await self._ensure_email_available(str(request.admin_email))
+        is_enterprise = request.workspace_type == WorkspaceType.ENTERPRISE
+        approval = request.require_member_approval if request.require_member_approval is not None else is_enterprise
+        voice_required = request.require_voice_enrollment if request.require_voice_enrollment is not None else is_enterprise
+        admin_role = UserRole.ADMIN.value if is_enterprise else UserRole.OWNER.value
+        hashed = hash_password(request.password)
+
+        user = await _resolve(
+            self.repository.create_organization_account(
+                workspace_type=request.workspace_type.value,
+                organization_name=request.organization_name.strip(),
+                departments=request.departments if is_enterprise else [],
+                email=str(request.admin_email).lower(),
+                password_hash=hashed,
+                display_name=request.display_name.strip(),
+                require_member_approval=approval,
+                require_voice_enrollment=voice_required,
+                role=admin_role,
+            )
         )
-        return AuthTokenResponse(
-            access_token=token,
-            token_type="Bearer",
-            expires_in=86400,
-            user=user_response,
+        return self._build_token_response(user)
+
+    async def lookup_organization(self, company_code: str) -> OrganizationLookupResponse:
+        """Tra cứu thông tin cơ bản của doanh nghiệp/team và phòng ban theo mã mời."""
+        org: OrganizationRecord | None = await _resolve(
+            self.repository.get_organization_by_code(company_code)
         )
+        if org is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "ORGANIZATION_NOT_FOUND", "message": "Mã doanh nghiệp hoặc team không tồn tại."},
+            )
+        return OrganizationLookupResponse(
+            organization_id=org.id,
+            organization_name=org.name,
+            workspace_type=WorkspaceType(org.workspace_type),
+            company_code=org.company_code,
+            require_member_approval=org.require_member_approval,
+            require_voice_enrollment=org.require_voice_enrollment,
+            departments=[
+                DepartmentResponse(id=dept.id, name=dept.name, slug=dept.slug)
+                for dept in org.departments
+            ],
+        )
+
+    async def register_member(self, request: RegisterMemberRequest) -> AuthTokenResponse:
+        """Nhân viên/thành viên tự đăng ký tài khoản bằng mã doanh nghiệp và phòng ban."""
+        org: OrganizationRecord | None = await _resolve(
+            self.repository.get_organization_by_code(request.company_code)
+        )
+        if org is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "ORGANIZATION_NOT_FOUND", "message": "Mã doanh nghiệp hoặc team không tồn tại."},
+            )
+
+        selected_department_id: str | None = request.department_id
+        if org.workspace_type == WorkspaceType.ENTERPRISE.value:
+            if not selected_department_id:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={"code": "DEPARTMENT_REQUIRED", "message": "Vui lòng chọn phòng ban khi tham gia doanh nghiệp."},
+                )
+            if not any(dept.id == selected_department_id for dept in org.departments):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={"code": "DEPARTMENT_NOT_FOUND", "message": "Phòng ban không thuộc doanh nghiệp này."},
+                )
+        elif selected_department_id and not any(dept.id == selected_department_id for dept in org.departments):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "DEPARTMENT_NOT_FOUND", "message": "Phòng ban không thuộc tổ chức này."},
+            )
+
+        await self._ensure_email_available(str(request.email))
+        hashed = hash_password(request.password)
+        membership_status = (
+            MembershipStatus.PENDING.value
+            if org.require_member_approval
+            else MembershipStatus.ACTIVE.value
+        )
+        user = await _resolve(
+            self.repository.create_member_account(
+                organization_id=org.id,
+                department_id=selected_department_id,
+                email=str(request.email).lower(),
+                password_hash=hashed,
+                display_name=request.display_name.strip(),
+                membership_status=membership_status,
+                role=UserRole.PARTICIPANT.value,
+            )
+        )
+        return self._build_token_response(user)
 
     async def login(self, request: LoginRequest) -> AuthTokenResponse:
         """Xác thực tài khoản và trả token cho phiên đăng nhập."""
@@ -78,28 +207,12 @@ class IdentityApplicationService:
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail={"code": "INVALID_CREDENTIALS", "message": "Email hoặc mật khẩu không chính xác."},
             )
-
-        claims = {
-            "sub": str(user.id),
-            "email": user.email,
-            "org_id": str(user.organization_id),
-            "role": user.role,
-        }
-        token = create_access_token(claims)
-        user_response = UserResponse(
-            id=str(user.id),
-            email=user.email,
-            display_name=user.display_name,
-            role=UserRole(user.role),
-            organization_id=str(user.organization_id),
-            organization_name=user.organization_name,
-        )
-        return AuthTokenResponse(
-            access_token=token,
-            token_type="Bearer",
-            expires_in=86400,
-            user=user_response,
-        )
+        if user.membership_status == MembershipStatus.REMOVED.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "ACCOUNT_REMOVED", "message": "Tài khoản đã bị quản trị viên doanh nghiệp vô hiệu hóa."},
+            )
+        return self._build_token_response(user)
 
     async def get_user_profile(self, user_id: str) -> UserResponse:
         """Trả về người dùng hồ sơ từ danh tính application service."""
@@ -109,11 +222,361 @@ class IdentityApplicationService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={"code": "USER_NOT_FOUND", "message": "Không tìm thấy người dùng."},
             )
-        return UserResponse(
-            id=str(user.id),
+        if user.membership_status == MembershipStatus.REMOVED.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "ACCOUNT_REMOVED", "message": "Tài khoản đã bị quản trị viên doanh nghiệp vô hiệu hóa."},
+            )
+        return self._to_user_response(user)
+
+    @staticmethod
+    def _to_org_detail_response(org: OrganizationRecord) -> OrganizationDetailResponse:
+        return OrganizationDetailResponse(
+            organization_id=org.id,
+            organization_name=org.name,
+            workspace_type=WorkspaceType(org.workspace_type),
+            company_code=org.company_code,
+            require_member_approval=org.require_member_approval,
+            require_voice_enrollment=org.require_voice_enrollment,
+            member_count=org.member_count,
+            pending_count=org.pending_count,
+            departments=[
+                DepartmentAdminResponse(
+                    id=dept.id,
+                    name=dept.name,
+                    slug=dept.slug,
+                    member_count=dept.member_count,
+                )
+                for dept in org.departments
+            ],
+        )
+
+    @staticmethod
+    def _to_member_response(user: UserRecord) -> OrganizationMemberResponse:
+        return OrganizationMemberResponse(
+            user_id=user.id,
             email=user.email,
             display_name=user.display_name,
             role=UserRole(user.role),
-            organization_id=str(user.organization_id),
-            organization_name=user.organization_name,
+            department_id=user.department_id,
+            department_name=user.department_name,
+            membership_status=MembershipStatus(user.membership_status),
+            voice_enrollment_completed=user.voice_enrollment_completed,
         )
+
+    async def get_organization_detail(self, organization_id: str) -> OrganizationDetailResponse:
+        """Lấy thông tin chi tiết doanh nghiệp/team cho quản trị viên nội bộ."""
+        org = await _resolve(self.repository.get_organization_details(organization_id))
+        if org is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "ORGANIZATION_NOT_FOUND", "message": "Không tìm thấy tổ chức."},
+            )
+        return self._to_org_detail_response(org)
+
+    async def update_organization(
+        self,
+        organization_id: str,
+        request: UpdateOrganizationRequest,
+    ) -> OrganizationDetailResponse:
+        """Cập nhật tên và chính sách phê duyệt/giọng nói của doanh nghiệp."""
+        name = request.organization_name.strip() if request.organization_name is not None else None
+        org = await _resolve(
+            self.repository.update_organization(
+                organization_id,
+                name=name,
+                require_member_approval=request.require_member_approval,
+                require_voice_enrollment=request.require_voice_enrollment,
+            )
+        )
+        if org is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "ORGANIZATION_NOT_FOUND", "message": "Không tìm thấy tổ chức."},
+            )
+        return self._to_org_detail_response(org)
+
+    async def rotate_company_code(self, organization_id: str) -> OrganizationDetailResponse:
+        """Tạo lại mã doanh nghiệp mới và thu hồi mã cũ."""
+        org = await _resolve(self.repository.rotate_company_code(organization_id))
+        if org is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "ORGANIZATION_NOT_FOUND", "message": "Không tìm thấy tổ chức."},
+            )
+        return self._to_org_detail_response(org)
+
+    async def list_departments(self, organization_id: str) -> list[DepartmentAdminResponse]:
+        """Liệt kê các phòng ban trong doanh nghiệp."""
+        depts: list[DepartmentRecord] = await _resolve(self.repository.list_departments(organization_id))
+        return [
+            DepartmentAdminResponse(
+                id=dept.id,
+                name=dept.name,
+                slug=dept.slug,
+                member_count=dept.member_count,
+            )
+            for dept in depts
+        ]
+
+    async def create_department(
+        self,
+        organization_id: str,
+        request: CreateDepartmentRequest,
+    ) -> DepartmentAdminResponse:
+        """Tạo phòng ban mới trong doanh nghiệp."""
+        try:
+            dept: DepartmentRecord | None = await _resolve(
+                self.repository.create_department(organization_id, request.name.strip())
+            )
+        except ValueError as exc:
+            if str(exc) == "DEPARTMENT_ALREADY_EXISTS":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={"code": "DEPARTMENT_ALREADY_EXISTS", "message": "Tên phòng ban này đã tồn tại."},
+                ) from None
+            raise
+        if dept is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "ORGANIZATION_NOT_FOUND", "message": "Không tìm thấy tổ chức."},
+            )
+        return DepartmentAdminResponse(
+            id=dept.id,
+            name=dept.name,
+            slug=dept.slug,
+            member_count=dept.member_count,
+        )
+
+    async def update_department(
+        self,
+        organization_id: str,
+        department_id: str,
+        request: UpdateDepartmentRequest,
+    ) -> DepartmentAdminResponse:
+        """Đổi tên phòng ban trong doanh nghiệp."""
+        try:
+            dept: DepartmentRecord | None = await _resolve(
+                self.repository.update_department(organization_id, department_id, request.name.strip())
+            )
+        except ValueError as exc:
+            if str(exc) == "DEPARTMENT_ALREADY_EXISTS":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={"code": "DEPARTMENT_ALREADY_EXISTS", "message": "Tên phòng ban này đã tồn tại."},
+                ) from None
+            raise
+        if dept is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "DEPARTMENT_NOT_FOUND", "message": "Không tìm thấy phòng ban trong doanh nghiệp."},
+            )
+        return DepartmentAdminResponse(
+            id=dept.id,
+            name=dept.name,
+            slug=dept.slug,
+            member_count=dept.member_count,
+        )
+
+    async def delete_department(
+        self,
+        organization_id: str,
+        department_id: str,
+        *,
+        unassign_members: bool = False,
+    ) -> None:
+        """Xóa phòng ban trong doanh nghiệp."""
+        try:
+            deleted = await _resolve(
+                self.repository.delete_department(
+                    organization_id, department_id, unassign_members=unassign_members
+                )
+            )
+        except ValueError as exc:
+            if str(exc) == "DEPARTMENT_HAS_MEMBERS":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "DEPARTMENT_HAS_MEMBERS",
+                        "message": "Phòng ban vẫn còn nhân viên; hãy chuyển phòng ban hoặc bật unassignMembers.",
+                    },
+                ) from None
+            raise
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "DEPARTMENT_NOT_FOUND", "message": "Không tìm thấy phòng ban trong doanh nghiệp."},
+            )
+
+    async def list_members(
+        self,
+        organization_id: str,
+        *,
+        member_status: MembershipStatus | None = None,
+        department_id: str | None = None,
+    ) -> list[OrganizationMemberResponse]:
+        """Liệt kê danh sách nhân viên trong doanh nghiệp."""
+        members: list[UserRecord] = await _resolve(
+            self.repository.list_members(
+                organization_id,
+                status=member_status.value if member_status else None,
+                department_id=department_id,
+            )
+        )
+        return [self._to_member_response(member) for member in members]
+
+    async def approve_member(
+        self,
+        organization_id: str,
+        user_id: str,
+        *,
+        actor_user_id: str,
+    ) -> OrganizationMemberResponse:
+        """Duyệt tài khoản nhân viên từ PENDING sang ACTIVE."""
+        try:
+            member = await _resolve(
+                self.repository.approve_member(organization_id, user_id, actor_user_id=actor_user_id)
+            )
+        except ValueError as exc:
+            if str(exc) == "MEMBER_REMOVED":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={"code": "MEMBER_REMOVED", "message": "Nhân viên này đã bị xóa khỏi doanh nghiệp."},
+                ) from None
+            raise
+        if member is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "MEMBER_NOT_FOUND", "message": "Không tìm thấy nhân viên trong doanh nghiệp."},
+            )
+        return self._to_member_response(member)
+
+    async def update_member(
+        self,
+        organization_id: str,
+        user_id: str,
+        request: UpdateMemberRequest,
+    ) -> OrganizationMemberResponse:
+        """Cập nhật phòng ban hoặc vai trò của nhân viên trong doanh nghiệp."""
+        department_id_provided = "department_id" in request.model_fields_set
+        try:
+            member = await _resolve(
+                self.repository.update_member(
+                    organization_id,
+                    user_id,
+                    department_id_provided=department_id_provided,
+                    department_id=request.department_id,
+                    role=request.role.value if request.role is not None else None,
+                )
+            )
+        except ValueError as exc:
+            code = str(exc)
+            if code == "MEMBER_REMOVED":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={"code": "MEMBER_REMOVED", "message": "Không thể sửa nhân viên đã bị xóa."},
+                ) from None
+            if code == "LAST_ADMIN_CANNOT_BE_DEMOTED":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={"code": "LAST_ADMIN_CANNOT_BE_DEMOTED", "message": "Phải giữ ít nhất 1 quản trị viên đang hoạt động."},
+                ) from None
+            if code == "DEPARTMENT_NOT_FOUND":
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail={"code": "DEPARTMENT_NOT_FOUND", "message": "Phòng ban không thuộc doanh nghiệp này."},
+                ) from None
+            raise
+        if member is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "MEMBER_NOT_FOUND", "message": "Không tìm thấy nhân viên trong doanh nghiệp."},
+            )
+        return self._to_member_response(member)
+
+    async def remove_member(
+        self,
+        organization_id: str,
+        user_id: str,
+        *,
+        actor_user_id: str,
+    ) -> RemoveMemberResponse:
+        """Xóa nhân viên khỏi doanh nghiệp (soft-delete membership + xóa dữ liệu giọng nói)."""
+        try:
+            member = await _resolve(
+                self.repository.remove_member(organization_id, user_id, actor_user_id=actor_user_id)
+            )
+        except ValueError as exc:
+            if str(exc) == "LAST_ADMIN_CANNOT_BE_REMOVED":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={"code": "LAST_ADMIN_CANNOT_BE_REMOVED", "message": "Không thể xóa quản trị viên cuối cùng của doanh nghiệp."},
+                ) from None
+            raise
+        if member is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "MEMBER_NOT_FOUND", "message": "Không tìm thấy nhân viên trong doanh nghiệp."},
+            )
+        return RemoveMemberResponse(
+            user_id=member.id,
+            membership_status=MembershipStatus(member.membership_status),
+        )
+
+    async def get_member_in_organization(self, organization_id: str, user_id: str) -> UserRecord | None:
+        """Kiểm tra thành viên có thuộc đúng doanh nghiệp hay không."""
+        return await _resolve(self.repository.get_member(organization_id, user_id))
+
+    async def get_voice_profile(self, user: UserResponse) -> VoiceProfileResponse:
+        """Trả trạng thái hồ sơ giọng nói của nhân viên đang đăng nhập."""
+        profile: VoiceProfileRecord | None = await _resolve(
+            self.repository.get_voice_profile(user.id, user.organization_id)
+        )
+        if profile is None:
+            return VoiceProfileResponse(
+                enrolled=False,
+                voice_enrollment_required=user.voice_enrollment_required,
+            )
+        return VoiceProfileResponse(
+            enrolled=True,
+            voice_enrollment_required=user.voice_enrollment_required,
+            embedding_model=profile.embedding_model,
+            sample_duration_seconds=profile.sample_duration_seconds,
+            sample_rms=profile.sample_rms,
+            updated_at=profile.updated_at,
+        )
+
+    async def save_voice_profile(
+        self,
+        user: UserResponse,
+        *,
+        sample_object_key: str | None,
+        embedding: list[float],
+        embedding_model: str,
+        duration_seconds: float,
+        rms: float,
+    ) -> VoiceProfileResponse:
+        """Lưu hoặc cập nhật vector giọng nói (voiceprint) của nhân viên."""
+        record = VoiceProfileRecord(
+            user_id=user.id,
+            organization_id=user.organization_id,
+            sample_object_key=sample_object_key,
+            embedding=embedding,
+            embedding_model=embedding_model,
+            sample_duration_seconds=duration_seconds,
+            sample_rms=rms,
+            updated_at=datetime.now(UTC),
+        )
+        saved: VoiceProfileRecord = await _resolve(self.repository.upsert_voice_profile(record))
+        return VoiceProfileResponse(
+            enrolled=True,
+            voice_enrollment_required=user.voice_enrollment_required,
+            embedding_model=saved.embedding_model,
+            sample_duration_seconds=saved.sample_duration_seconds,
+            sample_rms=saved.sample_rms,
+            updated_at=saved.updated_at,
+        )
+
+    async def delete_voice_profile(self, user: UserResponse) -> str | None:
+        """Xóa hồ sơ giọng nói của nhân viên và trả về object_key cần dọn trên S3 (nếu có)."""
+        return await _resolve(self.repository.delete_voice_profile(user.id, user.organization_id))

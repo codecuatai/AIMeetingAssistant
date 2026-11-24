@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import List
 
+from modules.identity.models import UserRecord, VoiceProfileRecord
 from modules.meetings.models import MeetingRecord
 
 
@@ -40,9 +41,34 @@ class InMemoryMeetingRepository:
         """Đọc bản ghi theo định danh và trả None nếu không tìm thấy tại bộ nhớ."""
         return self._records.get(meeting_id)
 
-    def list(self, *, limit: int = 50, offset: int = 0) -> List[MeetingRecord]:
-        """Liệt kê bản ghi theo bộ lọc và giới hạn phân trang tại bộ nhớ."""
+    def list(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        organization_id: str | None = None,
+        actor_user_id: str | None = None,
+        actor_role: str | None = None,
+        actor_department_id: str | None = None,
+    ) -> List[MeetingRecord]:
+        """Liệt kê bản ghi theo bộ lọc tổ chức, phòng ban và giới hạn phân trang tại bộ nhớ."""
         records = sorted(self._records.values(), key=lambda row: row.meeting_id, reverse=True)
+        if organization_id is not None:
+            filtered: list[MeetingRecord] = []
+            for row in records:
+                if row.organization_id != organization_id:
+                    continue
+                if actor_role in {"OWNER", "ADMIN"}:
+                    filtered.append(row)
+                elif row.visibility == "ORG_ALL" or row.created_by == actor_user_id:
+                    filtered.append(row)
+                elif (
+                    row.visibility == "DEPARTMENT"
+                    and actor_department_id is not None
+                    and row.department_id == actor_department_id
+                ):
+                    filtered.append(row)
+            records = filtered
         return records[offset : offset + limit]
 
     def save(self, record: MeetingRecord) -> MeetingRecord:
@@ -66,7 +92,69 @@ class InMemoryMeetingRepository:
     def get_utterances(self, meeting_id: str) -> List[dict[str, object]]:
         """Trả về utterances từ in memory cuộc họp repository."""
         record = self._records.get(meeting_id)
-        return list(record.utterances) if record else []
+        if not record:
+            return []
+        enriched: list[dict[str, object]] = []
+        for row in record.utterances:
+            label = str(row.get("speakerLabel") or "SPEAKER_00")
+            speaker = record.speakers.get(label)
+            if speaker:
+                enriched.append(
+                    {
+                        **row,
+                        "speakerDisplayName": speaker.get("displayName"),
+                        "speakerUserId": speaker.get("userId"),
+                        "identitySource": speaker.get("identitySource"),
+                        "matchScore": speaker.get("matchScore"),
+                    }
+                )
+            else:
+                enriched.append(dict(row))
+        return enriched
+
+    def list_speakers(self, meeting_id: str) -> List[dict[str, object]]:
+        """Liệt kê các nhãn speaker trong cuộc họp kèm thông tin ánh xạ nhân viên."""
+        record = self._records.get(meeting_id)
+        if not record:
+            return []
+        labels = sorted(
+            {str(row.get("speakerLabel")) for row in record.utterances if row.get("speakerLabel")}
+            | set(record.speakers.keys())
+        )
+        result: list[dict[str, object]] = []
+        for label in labels:
+            saved = record.speakers.get(label, {})
+            result.append(
+                {
+                    "providerLabel": label,
+                    "displayName": saved.get("displayName"),
+                    "userId": saved.get("userId"),
+                    "identitySource": saved.get("identitySource", "UNASSIGNED"),
+                    "matchScore": saved.get("matchScore"),
+                }
+            )
+        return result
+
+    def assign_speaker(
+        self,
+        meeting_id: str,
+        provider_label: str,
+        *,
+        user_id: str | None,
+        display_name: str | None,
+        identity_source: str = "MANUAL",
+    ) -> dict[str, object]:
+        """Gán nhãn speaker sang nhân viên/tên hiển thị trong bộ nhớ."""
+        record = self._records[meeting_id]
+        entry = {
+            "providerLabel": provider_label,
+            "displayName": display_name,
+            "userId": user_id,
+            "identitySource": identity_source,
+            "matchScore": None,
+        }
+        record.speakers[provider_label] = entry
+        return entry
 
     def merge_speakers(self, meeting_id: str, revision: int, source: str, target: str) -> int:
         record = self._records[meeting_id]
@@ -128,31 +216,292 @@ class InMemoryMeetingRepository:
 
 class InMemoryIdentityRepository:
     """Triển khai in memory danh tính repository và quản lý các thao tác liên quan."""
+
     def __init__(self) -> None:
         """Lưu cấu hình kết nối và chuẩn bị repository cho các thao tác dữ liệu."""
         from core.security import hash_password
-        from modules.identity.models import UserRecord
+        from modules.identity.models import OrganizationRecord, UserRecord
 
         self._users: dict[str, UserRecord] = {}
+        self._orgs: dict[str, OrganizationRecord] = {}
+        self._org_codes: dict[str, str] = {}
+        self._voice_profiles: dict[tuple[str, str], VoiceProfileRecord] = {}
+
+        default_org = OrganizationRecord(
+            id="01918a22-0000-7000-8000-000000000000",
+            name="Local organization",
+            slug="local",
+            workspace_type="TEAM",
+            company_code="TEAM-LOCAL1",
+            require_member_approval=False,
+            require_voice_enrollment=False,
+        )
+        self._orgs[default_org.id] = default_org
+        self._org_codes[default_org.company_code] = default_org.id
+
         # Seed default development user
         seed_user = UserRecord(
             id="01918a22-0000-7000-8000-000000000001",
             email="duy.lead@local.dev",
             password_hash=hash_password("Password123@"),
             display_name="Duy Lead",
-            organization_id="01918a22-0000-7000-8000-000000000000",
-            organization_name="Local organization",
+            organization_id=default_org.id,
+            organization_name=default_org.name,
             role="OWNER",
+            workspace_type=default_org.workspace_type,
+            company_code=default_org.company_code,
+            membership_status="ACTIVE",
+            voice_enrollment_required=False,
+            voice_enrollment_completed=False,
         )
         self._users[seed_user.email.lower()] = seed_user
 
+    def _next_company_code(self, workspace_type: str) -> str:
+        from modules.identity.codes import generate_company_code
+
+        for _ in range(10):
+            code = generate_company_code(workspace_type)
+            if code not in self._org_codes:
+                return code
+        raise RuntimeError("Could not generate unique company code")
+
+    def _enrich_user(self, user: UserRecord) -> UserRecord:
+        org = self._orgs.get(user.organization_id)
+        if org is not None:
+            user.organization_name = org.name
+            user.workspace_type = org.workspace_type
+            user.company_code = org.company_code
+            user.voice_enrollment_required = org.require_voice_enrollment and user.role not in {"OWNER", "ADMIN"}
+            if user.department_id:
+                dept = next((d for d in org.departments if d.id == user.department_id), None)
+                user.department_name = dept.name if dept else None
+            else:
+                user.department_name = None
+        user.voice_enrollment_completed = (user.id, user.organization_id) in self._voice_profiles
+        return user
+
     def get_by_email(self, email: str):
         """Trả về by email từ in memory danh tính repository."""
-        return self._users.get(email.lower())
+        user = self._users.get(email.lower())
+        return self._enrich_user(user) if user is not None else None
 
     def get_by_id(self, user_id: str):
         """Trả về by id từ in memory danh tính repository."""
-        return next((u for u in self._users.values() if u.id == user_id), None)
+        user = next((u for u in self._users.values() if u.id == user_id), None)
+        return self._enrich_user(user) if user is not None else None
+
+    def _org_members(self, org_id: str) -> list[UserRecord]:
+        return [u for u in self._users.values() if u.organization_id == org_id]
+
+    def get_organization_by_code(self, company_code: str):
+        """Tra cứu tổ chức và danh sách phòng ban theo mã doanh nghiệp."""
+        from modules.identity.codes import normalize_company_code
+
+        org_id = self._org_codes.get(normalize_company_code(company_code))
+        return self.get_organization_details(org_id) if org_id else None
+
+    def get_organization_details(self, org_id: str):
+        """Trả về thông tin chi tiết tổ chức kèm danh sách phòng ban và thống kê thành viên."""
+        from dataclasses import replace
+
+        org = self._orgs.get(org_id)
+        if org is None:
+            return None
+        members = self._org_members(org_id)
+        active_members = [m for m in members if m.membership_status == "ACTIVE"]
+        pending_count = sum(1 for m in members if m.membership_status == "PENDING")
+        departments = tuple(
+            replace(
+                dept,
+                member_count=sum(1 for m in active_members if m.department_id == dept.id),
+            )
+            for dept in org.departments
+        )
+        return replace(
+            org,
+            departments=departments,
+            member_count=len(active_members),
+            pending_count=pending_count,
+        )
+
+    def update_organization(
+        self,
+        org_id: str,
+        *,
+        name: str | None = None,
+        require_member_approval: bool | None = None,
+        require_voice_enrollment: bool | None = None,
+    ):
+        """Cập nhật tên và chính sách phê duyệt/giọng nói của tổ chức."""
+        org = self._orgs.get(org_id)
+        if org is None:
+            return None
+        if name is not None:
+            org.name = name
+        if require_member_approval is not None:
+            org.require_member_approval = require_member_approval
+        if require_voice_enrollment is not None:
+            org.require_voice_enrollment = require_voice_enrollment
+        return self.get_organization_details(org_id)
+
+    def rotate_company_code(self, org_id: str):
+        """Tạo mã doanh nghiệp mới và thu hồi mã cũ."""
+        org = self._orgs.get(org_id)
+        if org is None:
+            return None
+        self._org_codes.pop(org.company_code, None)
+        org.company_code = self._next_company_code(org.workspace_type)
+        self._org_codes[org.company_code] = org.id
+        return self.get_organization_details(org_id)
+
+    def list_departments(self, org_id: str):
+        """Liệt kê phòng ban trong tổ chức kèm số lượng nhân viên hoạt động."""
+        org = self.get_organization_details(org_id)
+        return list(org.departments) if org else []
+
+    def create_department(self, org_id: str, name: str):
+        """Thêm phòng ban mới vào tổ chức; raise ValueError nếu trùng tên."""
+        from uuid import uuid4
+        from modules.identity.codes import unique_department_slug
+        from modules.identity.models import DepartmentRecord
+
+        org = self._orgs.get(org_id)
+        if org is None:
+            return None
+        if any(d.name.lower() == name.lower() for d in org.departments):
+            raise ValueError("DEPARTMENT_ALREADY_EXISTS")
+        used_slugs = {d.slug for d in org.departments}
+        dept = DepartmentRecord(
+            id=str(uuid4()),
+            organization_id=org_id,
+            name=name,
+            slug=unique_department_slug(name, used_slugs),
+            member_count=0,
+        )
+        org.departments = (*org.departments, dept)
+        return dept
+
+    def update_department(self, org_id: str, department_id: str, name: str):
+        """Đổi tên phòng ban trong tổ chức."""
+        from dataclasses import replace
+        from modules.identity.codes import unique_department_slug
+
+        org = self._orgs.get(org_id)
+        if org is None:
+            return None
+        target = next((d for d in org.departments if d.id == department_id), None)
+        if target is None:
+            return None
+        if any(d.id != department_id and d.name.lower() == name.lower() for d in org.departments):
+            raise ValueError("DEPARTMENT_ALREADY_EXISTS")
+        used_slugs = {d.slug for d in org.departments if d.id != department_id}
+        updated = replace(target, name=name, slug=unique_department_slug(name, used_slugs))
+        org.departments = tuple(updated if d.id == department_id else d for d in org.departments)
+        return self.get_organization_details(org_id) and next(
+            d for d in self.list_departments(org_id) if d.id == department_id
+        )
+
+    def delete_department(self, org_id: str, department_id: str, *, unassign_members: bool = False) -> bool:
+        """Xóa phòng ban nếu không còn thành viên hoặc gỡ gán phòng ban nếu unassign_members=True."""
+        org = self._orgs.get(org_id)
+        if org is None or not any(d.id == department_id for d in org.departments):
+            return False
+        affected = [
+            m for m in self._org_members(org_id)
+            if m.department_id == department_id and m.membership_status != "REMOVED"
+        ]
+        if affected and not unassign_members:
+            raise ValueError("DEPARTMENT_HAS_MEMBERS")
+        for member in affected:
+            member.department_id = None
+            member.department_name = None
+        org.departments = tuple(d for d in org.departments if d.id != department_id)
+        return True
+
+    def list_members(self, org_id: str, *, status: str | None = None, department_id: str | None = None):
+        """Liệt kê nhân viên trong doanh nghiệp theo trạng thái và phòng ban."""
+        members = [self._enrich_user(m) for m in self._org_members(org_id)]
+        if status:
+            members = [m for m in members if m.membership_status == status]
+        if department_id:
+            members = [m for m in members if m.department_id == department_id]
+        return members
+
+    def get_member(self, org_id: str, user_id: str):
+        """Tìm thành viên thuộc đúng organization_id."""
+        user = next((m for m in self._org_members(org_id) if m.id == user_id), None)
+        return self._enrich_user(user) if user is not None else None
+
+    def approve_member(self, org_id: str, user_id: str, *, actor_user_id: str):
+        """Duyệt nhân viên từ PENDING sang ACTIVE."""
+        member = self.get_member(org_id, user_id)
+        if member is None:
+            return None
+        if member.membership_status == "REMOVED":
+            raise ValueError("MEMBER_REMOVED")
+        member.membership_status = "ACTIVE"
+        return self._enrich_user(member)
+
+    def update_member(
+        self,
+        org_id: str,
+        user_id: str,
+        *,
+        department_id_provided: bool,
+        department_id: str | None,
+        role: str | None,
+    ):
+        """Cập nhật phòng ban hoặc vai trò thành viên trong cùng tổ chức."""
+        org = self._orgs.get(org_id)
+        member = self.get_member(org_id, user_id)
+        if org is None or member is None:
+            return None
+        if member.membership_status == "REMOVED":
+            raise ValueError("MEMBER_REMOVED")
+        if role is not None and member.role in {"OWNER", "ADMIN"} and role not in {"OWNER", "ADMIN"}:
+            active_admins = [
+                m for m in self._org_members(org_id)
+                if m.membership_status == "ACTIVE" and m.role in {"OWNER", "ADMIN"}
+            ]
+            if len(active_admins) <= 1:
+                raise ValueError("LAST_ADMIN_CANNOT_BE_DEMOTED")
+        if department_id_provided:
+            if department_id is not None and not any(d.id == department_id for d in org.departments):
+                raise ValueError("DEPARTMENT_NOT_FOUND")
+            member.department_id = department_id
+        if role is not None:
+            member.role = role
+        return self._enrich_user(member)
+
+    def remove_member(self, org_id: str, user_id: str, *, actor_user_id: str):
+        """Xóa mềm nhân viên khỏi doanh nghiệp và xóa dữ liệu voiceprint của họ."""
+        member = self.get_member(org_id, user_id)
+        if member is None:
+            return None
+        if member.role in {"OWNER", "ADMIN"} and member.membership_status == "ACTIVE":
+            active_admins = [
+                m for m in self._org_members(org_id)
+                if m.membership_status == "ACTIVE" and m.role in {"OWNER", "ADMIN"}
+            ]
+            if len(active_admins) <= 1:
+                raise ValueError("LAST_ADMIN_CANNOT_BE_REMOVED")
+        member.membership_status = "REMOVED"
+        self._voice_profiles.pop((member.id, org_id), None)
+        return self._enrich_user(member)
+
+    def get_voice_profile(self, user_id: str, organization_id: str) -> VoiceProfileRecord | None:
+        """Đọc hồ sơ giọng nói của nhân viên trong tổ chức."""
+        return self._voice_profiles.get((user_id, organization_id))
+
+    def upsert_voice_profile(self, profile: VoiceProfileRecord) -> VoiceProfileRecord:
+        """Lưu hoặc cập nhật vector giọng nói của nhân viên."""
+        self._voice_profiles[(profile.user_id, profile.organization_id)] = profile
+        return profile
+
+    def delete_voice_profile(self, user_id: str, organization_id: str) -> str | None:
+        """Xóa hồ sơ giọng nói và trả về object_key mẫu audio (nếu có)."""
+        removed = self._voice_profiles.pop((user_id, organization_id), None)
+        return removed.sample_object_key if removed else None
 
     def create(
         self,
@@ -161,21 +510,115 @@ class InMemoryIdentityRepository:
         display_name: str,
         organization_name: str | None = None,
     ):
-        """Tạo bản ghi mới sau khi kiểm tra dữ liệu đầu vào."""
-        from uuid import uuid4
-        from modules.identity.models import UserRecord
-
-        user_id = str(uuid4())
-        org_id = str(uuid4())
+        """Tạo bản ghi mới theo flow đăng ký cơ bản (TEAM mặc định)."""
         org_name = organization_name or f"{display_name}'s Team"
+        return self.create_organization_account(
+            workspace_type="TEAM",
+            organization_name=org_name,
+            departments=[],
+            email=email,
+            password_hash=password_hash,
+            display_name=display_name,
+            require_member_approval=False,
+            require_voice_enrollment=False,
+            role="OWNER",
+        )
+
+    def create_organization_account(
+        self,
+        *,
+        workspace_type: str,
+        organization_name: str,
+        departments: list[str],
+        email: str,
+        password_hash: str,
+        display_name: str,
+        require_member_approval: bool,
+        require_voice_enrollment: bool,
+        role: str,
+    ):
+        """Tạo mới doanh nghiệp/team, phòng ban khởi tạo và tài khoản quản trị."""
+        from uuid import uuid4
+        from modules.identity.codes import unique_department_slug
+        from modules.identity.models import DepartmentRecord, OrganizationRecord, UserRecord
+
+        org_id = str(uuid4())
+        user_id = str(uuid4())
+        company_code = self._next_company_code(workspace_type)
+        used_slugs: set[str] = set()
+        dept_records: list[DepartmentRecord] = []
+        for raw_name in departments:
+            dept_records.append(
+                DepartmentRecord(
+                    id=str(uuid4()),
+                    organization_id=org_id,
+                    name=raw_name,
+                    slug=unique_department_slug(raw_name, used_slugs),
+                )
+            )
+
+        org = OrganizationRecord(
+            id=org_id,
+            name=organization_name,
+            slug=f"org-{uuid4().hex[:8]}",
+            workspace_type=workspace_type,
+            company_code=company_code,
+            require_member_approval=require_member_approval,
+            require_voice_enrollment=require_voice_enrollment,
+            departments=tuple(dept_records),
+        )
+        self._orgs[org.id] = org
+        self._org_codes[org.company_code] = org.id
+
         record = UserRecord(
             id=user_id,
             email=email.lower(),
             password_hash=password_hash,
             display_name=display_name,
-            organization_id=org_id,
-            organization_name=org_name,
-            role="OWNER",
+            organization_id=org.id,
+            organization_name=org.name,
+            role=role,
+            workspace_type=org.workspace_type,
+            company_code=org.company_code,
+            membership_status="ACTIVE",
+            voice_enrollment_required=False,
+            voice_enrollment_completed=False,
+        )
+        self._users[email.lower()] = record
+        return record
+
+    def create_member_account(
+        self,
+        *,
+        organization_id: str,
+        department_id: str | None,
+        email: str,
+        password_hash: str,
+        display_name: str,
+        membership_status: str,
+        role: str = "PARTICIPANT",
+    ):
+        """Tạo tài khoản nhân viên/thành viên tham gia tổ chức hiện có."""
+        from uuid import uuid4
+        from modules.identity.models import UserRecord
+
+        org = self._orgs[organization_id]
+        department = next((d for d in org.departments if d.id == department_id), None)
+        record = UserRecord(
+            id=str(uuid4()),
+            email=email.lower(),
+            password_hash=password_hash,
+            display_name=display_name,
+            organization_id=org.id,
+            organization_name=org.name,
+            role=role,
+            workspace_type=org.workspace_type,
+            company_code=org.company_code,
+            department_id=department.id if department else None,
+            department_name=department.name if department else None,
+            membership_status=membership_status,
+            voice_enrollment_required=org.require_voice_enrollment,
+            voice_enrollment_completed=False,
         )
         self._users[email.lower()] = record
         return record

@@ -1,6 +1,7 @@
 """Nghiệp vụ và hợp đồng cuộc họp; định nghĩa dữ liệu yêu cầu và phản hồi."""
 
 from datetime import datetime
+from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,11 +19,21 @@ class ApiModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
 
+class MeetingVisibility(str, Enum):
+    """Phạm vi truy cập cuộc họp trong doanh nghiệp/team."""
+
+    ORG_ALL = "ORG_ALL"
+    DEPARTMENT = "DEPARTMENT"
+    PRIVATE = "PRIVATE"
+
+
 class CreateMeetingRequest(ApiModel):
     """Biểu diễn create cuộc họp yêu cầu và các trường dữ liệu liên quan."""
     title: str = Field(min_length=1, max_length=200)
     anchor_datetime: datetime
     operational_mode: OperationalMode = OperationalMode.HYBRID_AUDIT
+    department_id: str | None = None
+    visibility: MeetingVisibility = MeetingVisibility.ORG_ALL
 
 
 class UtteranceInput(ApiModel):
@@ -32,6 +43,27 @@ class UtteranceInput(ApiModel):
     end_time: float = Field(gt=0)
     speaker_label: str = Field(min_length=1)
     text: str = Field(min_length=1)
+    speaker_display_name: str | None = None
+    speaker_user_id: str | None = None
+    identity_source: str | None = None
+    match_score: float | None = None
+
+
+class SpeakerIdentityResponse(ApiModel):
+    """Thông tin ánh xạ nhãn người nói (SPEAKER_XX) sang nhân viên thật trong cuộc họp."""
+
+    provider_label: str
+    display_name: str | None = None
+    user_id: str | None = None
+    identity_source: str = "UNASSIGNED"
+    match_score: float | None = None
+
+
+class AssignSpeakerRequest(ApiModel):
+    """Gán thủ công nhãn người nói trong cuộc họp sang nhân viên hoặc tên hiển thị."""
+
+    user_id: str | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class CandidateDecision(ApiModel):
@@ -77,6 +109,10 @@ class MeetingResponse(ApiModel):
     operational_mode: OperationalMode
     status: str
     pipeline_revision: int
+    organization_id: str
+    department_id: str | None = None
+    visibility: MeetingVisibility = MeetingVisibility.ORG_ALL
+    created_by: str
 
 
 class PipelineStageResponse(ApiModel):
