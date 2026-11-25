@@ -18,6 +18,7 @@ from core.config import Settings
 from modules.meetings.service import MeetingApplicationService
 from modules.realtime.gemini_live import GeminiLiveConnection, LiveAsrError
 from modules.realtime.speaker_tracker import (
+    EnrolledProfile,
     OnlineSpeakerTracker,
     SpeakerDecision,
     build_http_embedder,
@@ -36,6 +37,8 @@ class RecordingSession:
         session_id: str,
         service: MeetingApplicationService,
         config: Settings,
+        *,
+        enrolled_profiles: list[EnrolledProfile] | None = None,
     ) -> None:
         self.meeting_id, self.revision, self.session_id = meeting_id, revision, session_id
         self.service, self.config = service, config
@@ -74,6 +77,9 @@ class RecordingSession:
                     config.realtime_speaker_embed_url,
                     config.realtime_speaker_embed_timeout_seconds,
                 ),
+                enrolled_profiles=list(enrolled_profiles or []),
+                match_threshold=config.voice_match_threshold,
+                match_margin=config.voice_match_margin,
             )
             if config.realtime_speaker_diarization_enabled
             else None
@@ -197,16 +203,32 @@ class RecordingSession:
             )
             if not (decision.provisional and already_settled):
                 prev_label = row.get("speakerLabel")
+                prev_name = row.get("displayName")
                 prev_prov = bool(row.get("isSpeakerProvisional"))
-                if prev_label != decision.speaker_label or prev_prov != decision.provisional:
+                if (
+                    prev_label != decision.speaker_label
+                    or prev_name != decision.display_name
+                    or prev_prov != decision.provisional
+                ):
                     row["speakerLabel"] = decision.speaker_label
+                    row["displayName"] = decision.display_name
+                    row["voiceProfileId"] = decision.voice_profile_id
+                    row["identitySource"] = decision.identity_source
+                    row["matchConfidence"] = decision.match_confidence
                     row["isSpeakerProvisional"] = decision.provisional
                     row["speakerRevision"] = int(row.get("speakerRevision") or 0) + 1
                     updated_targets.append(dict(row))
         if decision.retroactive_source_id and decision.retroactive_label:
             retro = self._find_segment(decision.retroactive_source_id)
-            if retro is not None and retro.get("speakerLabel") != decision.retroactive_label:
+            if retro is not None and (
+                retro.get("speakerLabel") != decision.retroactive_label
+                or retro.get("displayName") != decision.display_name
+            ):
                 retro["speakerLabel"] = decision.retroactive_label
+                retro["displayName"] = decision.display_name
+                retro["voiceProfileId"] = decision.voice_profile_id
+                retro["identitySource"] = decision.identity_source
+                retro["matchConfidence"] = decision.match_confidence
                 retro["isSpeakerProvisional"] = False
                 retro["speakerRevision"] = int(retro.get("speakerRevision") or 0) + 1
                 updated_targets.append(dict(retro))
@@ -266,15 +288,27 @@ class RecordingSession:
                 # Giữ lại nhãn đã đoán trên partial của cùng sourceId để tránh chớp nháy UI.
                 inherited_speaker = "SPEAKER_UNKNOWN"
                 inherited_provisional = False
+                inherited_display_name = None
+                inherited_voice_profile_id = None
+                inherited_identity_source = None
+                inherited_match_confidence = None
                 if self.partial and self.partial.get("sourceId") == source_id:
                     inherited_speaker = str(self.partial.get("speakerLabel") or "SPEAKER_UNKNOWN")
                     inherited_provisional = bool(self.partial.get("isSpeakerProvisional"))
+                    inherited_display_name = self.partial.get("displayName")
+                    inherited_voice_profile_id = self.partial.get("voiceProfileId")
+                    inherited_identity_source = self.partial.get("identitySource")
+                    inherited_match_confidence = self.partial.get("matchConfidence")
                 row: dict[str, Any] = {
                     "sourceId": source_id,
                     "text": text,
                     "startTime": start,
                     "endTime": end,
                     "speakerLabel": inherited_speaker,
+                    "displayName": inherited_display_name,
+                    "voiceProfileId": inherited_voice_profile_id,
+                    "identitySource": inherited_identity_source,
+                    "matchConfidence": inherited_match_confidence,
                     "isSpeakerProvisional": inherited_provisional,
                     "speakerRevision": int(self.partial.get("speakerRevision") or 0)
                     if self.partial and self.partial.get("sourceId") == source_id
@@ -485,6 +519,8 @@ class RecordingSessions:
         session_id: str,
         service: MeetingApplicationService,
         config: Settings,
+        *,
+        enrolled_profiles: list[EnrolledProfile] | None = None,
     ) -> RecordingSession:
         async with self.lock:
             key = (meeting_id, revision)
@@ -502,7 +538,14 @@ class RecordingSessions:
                 raise LiveAsrError(
                     "Phiên ASR trước đã ngắt. Bản thu cần được hoàn tất bằng xử lý file."
                 )
-            session = RecordingSession(meeting_id, revision, session_id, service, config)
+            session = RecordingSession(
+                meeting_id,
+                revision,
+                session_id,
+                service,
+                config,
+                enrolled_profiles=enrolled_profiles,
+            )
             self.sessions[key] = session
             try:
                 await session.open()

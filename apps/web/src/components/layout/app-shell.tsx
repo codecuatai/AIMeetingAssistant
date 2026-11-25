@@ -10,6 +10,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  Mic,
   Moon,
   Plus,
   Search,
@@ -110,6 +111,7 @@ export function AppShell({
   );
 
   const isOverviewActive = pathname === "/" || pathname === "/meetings";
+  const isVoicesActive = pathname.startsWith("/voices");
 
   const renderRailContent = (isMobileDrawer: boolean) => (
     <>
@@ -155,6 +157,13 @@ export function AppShell({
         >
           <FolderKanban size={16} />
           <span>Tổng quan cuộc họp</span>
+        </Link>
+        <Link
+          className={`${styles.navItem} ${isVoicesActive ? styles.active : ""}`}
+          href={"/voices" as Route}
+        >
+          <Mic size={16} />
+          <span>Danh bạ giọng nói</span>
         </Link>
       </nav>
 

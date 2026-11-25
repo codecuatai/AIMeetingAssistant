@@ -42,7 +42,8 @@ export function applyLiveTranscriptEvent(
     const currentRev = existing.speakerRevision ?? 0;
     if (
       incomingRev <= currentRev &&
-      !(existing.speakerLabel === "SPEAKER_UNKNOWN" && segment.speakerLabel !== "SPEAKER_UNKNOWN")
+      !(existing.speakerLabel === "SPEAKER_UNKNOWN" && segment.speakerLabel !== "SPEAKER_UNKNOWN") &&
+      existing.displayName === segment.displayName
     ) {
       return previous;
     }
@@ -51,6 +52,10 @@ export function applyLiveTranscriptEvent(
         ? {
             ...row,
             speakerLabel: segment.speakerLabel,
+            displayName: segment.displayName,
+            voiceProfileId: segment.voiceProfileId,
+            identitySource: segment.identitySource,
+            matchConfidence: segment.matchConfidence,
             isSpeakerProvisional: segment.isSpeakerProvisional,
             speakerRevision: incomingRev,
           }

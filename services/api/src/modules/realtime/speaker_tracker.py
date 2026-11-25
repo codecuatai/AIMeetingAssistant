@@ -19,6 +19,8 @@ EmbedCallback = Callable[[bytes, int], Awaitable[list[float] | None]]
 SAME_SPEAKER_SIMILARITY = 0.42
 NEW_SPEAKER_SIMILARITY = 0.30
 PROVISIONAL_NEW_SPEAKER_SIMILARITY = 0.28
+DEFAULT_VOICE_MATCH_THRESHOLD = 0.48
+DEFAULT_VOICE_MATCH_MARGIN = 0.08
 MIN_FINAL_EMBED_SECONDS = 1.2
 MIN_SPAWN_SECONDS = 1.4
 MAX_WINDOW_SECONDS = 4.0
@@ -39,12 +41,24 @@ def _cosine(left: list[float], right: list[float]) -> float:
     return sum(a * b for a, b in zip(left, right))
 
 
+@dataclass(frozen=True, slots=True)
+class EnrolledProfile:
+    """Hồ sơ giọng nói đã kích hoạt của nhân viên dùng để đối sánh trực tiếp."""
+
+    profile_id: str
+    display_name: str
+    centroid: list[float]
+
+
 @dataclass(slots=True)
 class _SpeakerProfile:
     label: str
     centroid: list[float]
     weight: float
     turns: int = 1
+    voice_profile_id: str | None = None
+    display_name: str | None = None
+    match_confidence: float | None = None
 
     def update(self, vector: list[float], duration: float) -> None:
         alpha = min(0.35, max(0.1, duration / (self.weight + duration)))
@@ -70,6 +84,10 @@ class SpeakerDecision:
     provisional: bool = False
     retroactive_source_id: str | None = None
     retroactive_label: str | None = None
+    display_name: str | None = None
+    voice_profile_id: str | None = None
+    identity_source: str = "DIARIZER"
+    match_confidence: float | None = None
 
 
 def build_http_embedder(embed_url: str, timeout_seconds: float = 1.5) -> EmbedCallback | None:
@@ -113,6 +131,9 @@ class OnlineSpeakerTracker:
 
     sample_rate: int = 16_000
     embedder: EmbedCallback | None = None
+    enrolled_profiles: list[EnrolledProfile] = field(default_factory=list)
+    match_threshold: float = DEFAULT_VOICE_MATCH_THRESHOLD
+    match_margin: float = DEFAULT_VOICE_MATCH_MARGIN
     profiles: list[_SpeakerProfile] = field(default_factory=list)
     remote_profiles: list[_SpeakerProfile] = field(default_factory=list)
     channel_windows: deque[_ChannelWindow] = field(default_factory=lambda: deque(maxlen=600))
@@ -124,6 +145,70 @@ class OnlineSpeakerTracker:
     short_candidate: tuple[str, float, float, str] | None = None  # (sourceId, start, end, prev_label)
     partial_buckets: dict[str, int] = field(default_factory=dict)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    def _match_enrolled(self, unit: list[float]) -> tuple[EnrolledProfile, float] | None:
+        if not self.enrolled_profiles:
+            return None
+        scored = sorted(
+            ((_cosine(unit, ep.centroid), ep) for ep in self.enrolled_profiles if ep.centroid),
+            key=lambda item: item[0],
+            reverse=True,
+        )
+        if not scored:
+            return None
+        best_sim, best_ep = scored[0]
+        if best_sim < self.match_threshold:
+            return None
+        if len(scored) >= 2 and (best_sim - scored[1][0]) < self.match_margin:
+            return None
+        return best_ep, round(float(best_sim), 4)
+
+    def _is_ambiguous_enrolled(self, unit: list[float]) -> bool:
+        if len(self.enrolled_profiles) < 2:
+            return False
+        scored = sorted(
+            (_cosine(unit, ep.centroid) for ep in self.enrolled_profiles if ep.centroid),
+            reverse=True,
+        )
+        if len(scored) < 2:
+            return False
+        return scored[0] >= self.match_threshold and (scored[0] - scored[1]) < self.match_margin
+
+    def _profile_by_label(self, label: str | None) -> _SpeakerProfile | None:
+        if not label:
+            return None
+        for pool in (self.profiles, self.remote_profiles):
+            for profile in pool:
+                if profile.label == label:
+                    return profile
+        return None
+
+    def _decision_for_label(
+        self,
+        label: str,
+        *,
+        provisional: bool,
+        retroactive_source_id: str | None = None,
+        retroactive_label: str | None = None,
+    ) -> SpeakerDecision:
+        profile = self._profile_by_label(label)
+        if profile is not None and profile.display_name:
+            return SpeakerDecision(
+                speaker_label=label,
+                provisional=provisional,
+                retroactive_source_id=retroactive_source_id,
+                retroactive_label=retroactive_label,
+                display_name=profile.display_name,
+                voice_profile_id=profile.voice_profile_id,
+                identity_source="AUTO_VOICE_MATCH",
+                match_confidence=profile.match_confidence,
+            )
+        return SpeakerDecision(
+            speaker_label=label,
+            provisional=provisional,
+            retroactive_source_id=retroactive_source_id,
+            retroactive_label=retroactive_label,
+        )
 
     def _next_label(self) -> str:
         taken = {p.label for p in self.profiles} | {p.label for p in self.remote_profiles}
@@ -272,7 +357,28 @@ class OnlineSpeakerTracker:
             return None
 
         async with self._lock:
+            enrolled_match = self._match_enrolled(unit)
             pool = self.remote_profiles if channel == "remote" else self.profiles
+            if enrolled_match is not None:
+                matched_ep, score = enrolled_match
+                bound = next((p for p in pool if p.voice_profile_id == matched_ep.profile_id), None)
+                label = bound.label if bound is not None else self._match_or_spawn(
+                    pool,
+                    unit,
+                    win_end - start_sec,
+                    allow_spawn=duration >= 1.5,
+                    allow_update=False,
+                    spawn_threshold=PROVISIONAL_NEW_SPEAKER_SIMILARITY,
+                    commit_spawn=False,
+                )
+                return SpeakerDecision(
+                    speaker_label=label,
+                    provisional=True,
+                    display_name=matched_ep.display_name,
+                    voice_profile_id=matched_ep.profile_id,
+                    identity_source="AUTO_VOICE_MATCH",
+                    match_confidence=score,
+                )
             label = self._match_or_spawn(
                 pool,
                 unit,
@@ -282,7 +388,7 @@ class OnlineSpeakerTracker:
                 spawn_threshold=PROVISIONAL_NEW_SPEAKER_SIMILARITY,
                 commit_spawn=False,
             )
-            return SpeakerDecision(speaker_label=label, provisional=True)
+            return self._decision_for_label(label, provisional=True)
 
     async def classify_final(
         self,
@@ -321,10 +427,17 @@ class OnlineSpeakerTracker:
                 if unit_mic is not None:
                     existing = next((p for p in self.profiles if p.label == mic_label), None)
                     if existing is None:
-                        self.profiles.append(_SpeakerProfile(mic_label, unit_mic, duration))
+                        existing = _SpeakerProfile(mic_label, unit_mic, duration)
+                        self.profiles.append(existing)
                     else:
                         existing.update(unit_mic, duration)
-                return SpeakerDecision(speaker_label=mic_label, provisional=False)
+                    enrolled_match = self._match_enrolled(unit_mic)
+                    if enrolled_match is not None:
+                        matched_ep, score = enrolled_match
+                        existing.voice_profile_id = matched_ep.profile_id
+                        existing.display_name = matched_ep.display_name
+                        existing.match_confidence = score
+                return self._decision_for_label(mic_label, provisional=False)
 
         async with self._lock:
             if channel == "remote" and self.embedder is None:
@@ -345,7 +458,7 @@ class OnlineSpeakerTracker:
                     label = self.last_final_label
                     self.last_final_end = end_sec
                     self.short_candidate = (source_id, start_sec, end_sec, label)
-                    return SpeakerDecision(speaker_label=label, provisional=False)
+                    return self._decision_for_label(label, provisional=False)
                 # Nếu câu ngắn nằm riêng biệt (sau khoảng lặng), vẫn thử nhúng nếu >=0.6s
                 if duration < 0.6:
                     fallback = (
@@ -357,7 +470,7 @@ class OnlineSpeakerTracker:
                         self.last_remote_label = fallback
                     self.last_final_label = fallback
                     self.last_final_end = end_sec
-                    return SpeakerDecision(speaker_label=fallback, provisional=False)
+                    return self._decision_for_label(fallback, provisional=False)
 
             win_start, win_end = _center_window(start_sec, end_sec)
             pcm = slice_fn(win_start, win_end)
@@ -388,13 +501,45 @@ class OnlineSpeakerTracker:
                 return SpeakerDecision(speaker_label=fallback, provisional=False)
 
             pool = self.remote_profiles if channel == "remote" else self.profiles
-            label = self._match_or_spawn(
-                pool,
-                unit,
-                end_sec - start_sec,
-                allow_spawn=duration >= MIN_SPAWN_SECONDS,
-                allow_update=duration >= MIN_FINAL_EMBED_SECONDS,
-            )
+            enrolled_match = self._match_enrolled(unit)
+            if enrolled_match is not None:
+                matched_ep, score = enrolled_match
+                bound = next((p for p in pool if p.voice_profile_id == matched_ep.profile_id), None)
+                if bound is not None:
+                    bound.update(unit, end_sec - start_sec)
+                    bound.match_confidence = score
+                    label = bound.label
+                else:
+                    label = self._match_or_spawn(
+                        pool,
+                        unit,
+                        end_sec - start_sec,
+                        allow_spawn=duration >= MIN_SPAWN_SECONDS,
+                        allow_update=duration >= MIN_FINAL_EMBED_SECONDS,
+                    )
+                    profile = next((p for p in pool if p.label == label), None)
+                    if profile is None:
+                        profile = _SpeakerProfile(label=label, centroid=unit, weight=max(0.5, end_sec - start_sec))
+                        pool.append(profile)
+                    profile.voice_profile_id = matched_ep.profile_id
+                    profile.display_name = matched_ep.display_name
+                    profile.match_confidence = score
+            else:
+                label = self._match_or_spawn(
+                    pool,
+                    unit,
+                    end_sec - start_sec,
+                    allow_spawn=duration >= MIN_SPAWN_SECONDS,
+                    allow_update=duration >= MIN_FINAL_EMBED_SECONDS,
+                )
+                profile = next((p for p in pool if p.label == label), None)
+                if profile is not None and profile.display_name is None and duration >= MIN_FINAL_EMBED_SECONDS:
+                    centroid_match = self._match_enrolled(profile.centroid)
+                    if centroid_match is not None:
+                        matched_ep, score = centroid_match
+                        profile.voice_profile_id = matched_ep.profile_id
+                        profile.display_name = matched_ep.display_name
+                        profile.match_confidence = score
             retro_id: str | None = None
             retro_label: str | None = None
             if (
@@ -412,8 +557,15 @@ class OnlineSpeakerTracker:
                 self.last_remote_label = label
             self.last_final_label = label
             self.last_final_end = end_sec
-            return SpeakerDecision(
-                speaker_label=label,
+            if enrolled_match is None and self._is_ambiguous_enrolled(unit):
+                return SpeakerDecision(
+                    speaker_label=label,
+                    provisional=False,
+                    retroactive_source_id=retro_id,
+                    retroactive_label=retro_label,
+                )
+            return self._decision_for_label(
+                label,
                 provisional=False,
                 retroactive_source_id=retro_id,
                 retroactive_label=retro_label,

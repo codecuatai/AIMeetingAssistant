@@ -134,6 +134,27 @@ class MeetingApplicationService:
             raise RuntimeError("Hãy đợi bản ghi hoàn tất trước khi sửa người nói.")
         await self._call(self.repository.correct_utterance_speaker, meeting_id, record.pipeline_revision, source_id, speaker)
 
+    async def assign_speaker_identity(
+        self,
+        meeting_id: str,
+        speaker_label: str,
+        *,
+        display_name: str,
+        voice_profile_id: str | None = None,
+        identity_source: str = "MANUAL",
+        match_confidence: float | None = None,
+    ) -> int:
+        await self.get(meeting_id)
+        return await self._call(
+            self.repository.assign_speaker_identity,
+            meeting_id,
+            speaker_label,
+            display_name=display_name,
+            voice_profile_id=voice_profile_id,
+            identity_source=identity_source,
+            match_confidence=match_confidence,
+        )
+
     async def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
         """Lưu tài sản trong kho dữ liệu của thành phần."""
         await self.get(meeting_id)

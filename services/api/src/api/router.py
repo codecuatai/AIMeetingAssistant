@@ -7,6 +7,7 @@ from api.routes.health import router as health_router
 from api.routes.meetings import router as meetings_router
 from api.routes.system import router as system_router
 from api.routes.recording_stream import router as recording_stream_router
+from api.routes.voice_profiles import router as voice_profiles_router
 
 api_router = APIRouter()
 api_router.include_router(health_router, prefix="/health", tags=["health"])
@@ -14,3 +15,4 @@ api_router.include_router(auth_router, prefix="/v1/auth", tags=["auth"])
 api_router.include_router(meetings_router, prefix="/v1/meetings", tags=["meetings"])
 api_router.include_router(system_router, prefix="/v1/system", tags=["system"])
 api_router.include_router(recording_stream_router, prefix="/v1/meetings", tags=["meetings"])
+api_router.include_router(voice_profiles_router, prefix="/v1/voice-profiles", tags=["voice-profiles"])

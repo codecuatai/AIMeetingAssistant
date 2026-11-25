@@ -55,6 +55,15 @@ class PostgresMeetingRepository:
             await connection.execute(
                 text("CREATE INDEX IF NOT EXISTS users_email_active_idx ON users (email) WHERE deleted_at IS NULL;")
             )
+            await connection.execute(
+                text("ALTER TABLE speakers ADD COLUMN IF NOT EXISTS voice_profile_id UUID;")
+            )
+            await connection.execute(
+                text("ALTER TABLE speakers ADD COLUMN IF NOT EXISTS identity_source TEXT NOT NULL DEFAULT 'DIARIZER';")
+            )
+            await connection.execute(
+                text("ALTER TABLE speakers ADD COLUMN IF NOT EXISTS match_confidence NUMERIC(5, 4);")
+            )
             organization = (
                 await connection.execute(
                     text("SELECT id FROM organizations WHERE slug = :slug LIMIT 1"),
@@ -314,10 +323,24 @@ class PostgresMeetingRepository:
             for row in utterances:
                 speaker_id = None
                 if row.get("speakerLabel"):
+                    voice_profile_id = row.get("voiceProfileId")
                     speaker_id = (await connection.execute(text(
-                        "INSERT INTO speakers (meeting_id,provider_label) VALUES (:id,:label) "
-                        "ON CONFLICT (meeting_id,provider_label) DO UPDATE SET provider_label=EXCLUDED.provider_label RETURNING id"
-                    ), {"id": UUID(meeting_id), "label": row["speakerLabel"]})).scalar_one()
+                        "INSERT INTO speakers (meeting_id, provider_label, display_name, voice_profile_id, identity_source, match_confidence) "
+                        "VALUES (:id, :label, :display_name, :voice_profile_id, :identity_source, :match_confidence) "
+                        "ON CONFLICT (meeting_id, provider_label) DO UPDATE SET "
+                        "display_name = COALESCE(EXCLUDED.display_name, speakers.display_name), "
+                        "voice_profile_id = COALESCE(EXCLUDED.voice_profile_id, speakers.voice_profile_id), "
+                        "identity_source = COALESCE(EXCLUDED.identity_source, speakers.identity_source), "
+                        "match_confidence = COALESCE(EXCLUDED.match_confidence, speakers.match_confidence) "
+                        "RETURNING id"
+                    ), {
+                        "id": UUID(meeting_id),
+                        "label": row["speakerLabel"],
+                        "display_name": row.get("displayName"),
+                        "voice_profile_id": UUID(str(voice_profile_id)) if voice_profile_id else None,
+                        "identity_source": row.get("identitySource") or "DIARIZER",
+                        "match_confidence": row.get("matchConfidence"),
+                    })).scalar_one()
                 await connection.execute(
                     text(
                         "INSERT INTO utterances (meeting_id, source_id, start_time_seconds, end_time_seconds, text, speaker_id) "
@@ -333,7 +356,8 @@ class PostgresMeetingRepository:
                 await connection.execute(
                     text(
                         "SELECT u.source_id, u.start_time_seconds, u.end_time_seconds, u.text, "
-                        "u.is_retracted, s.provider_label "
+                        "u.is_retracted, s.provider_label, s.display_name, s.voice_profile_id, "
+                        "s.identity_source, s.match_confidence "
                         "FROM utterances u LEFT JOIN speakers s ON s.id = u.speaker_id "
                         "WHERE u.meeting_id = :id ORDER BY u.start_time_seconds"
                     ),
@@ -346,11 +370,57 @@ class PostgresMeetingRepository:
                 "startTime": float(row["start_time_seconds"]),
                 "endTime": float(row["end_time_seconds"]),
                 "speakerLabel": row["provider_label"] or "SPEAKER_00",
+                "displayName": row["display_name"],
+                "voiceProfileId": str(row["voice_profile_id"]) if row["voice_profile_id"] else None,
+                "identitySource": row["identity_source"] or "DIARIZER",
+                "matchConfidence": float(row["match_confidence"]) if row["match_confidence"] is not None else None,
                 "text": row["text"],
                 "isRetracted": row["is_retracted"],
             }
             for row in rows
         ]
+
+    async def assign_speaker_identity(
+        self,
+        meeting_id: str,
+        speaker_label: str,
+        *,
+        display_name: str,
+        voice_profile_id: str | None = None,
+        identity_source: str = "MANUAL",
+        match_confidence: float | None = None,
+    ) -> int:
+        """Gán tên thật và liên kết hồ sơ giọng nói cho một nhãn speaker trong cuộc họp."""
+        async with self.engine.begin() as connection:
+            speaker_id = (
+                await connection.execute(
+                    text(
+                        "UPDATE speakers SET display_name = :display_name, "
+                        "voice_profile_id = :voice_profile_id, "
+                        "identity_source = :identity_source, "
+                        "match_confidence = :match_confidence "
+                        "WHERE meeting_id = :meeting_id AND provider_label = :label "
+                        "RETURNING id"
+                    ),
+                    {
+                        "meeting_id": UUID(meeting_id),
+                        "label": speaker_label,
+                        "display_name": display_name,
+                        "voice_profile_id": UUID(voice_profile_id) if voice_profile_id else None,
+                        "identity_source": identity_source,
+                        "match_confidence": match_confidence,
+                    },
+                )
+            ).scalar_one_or_none()
+            if speaker_id is None:
+                return 0
+            count = (
+                await connection.execute(
+                    text("SELECT COUNT(*) FROM utterances WHERE meeting_id = :meeting_id AND speaker_id = :speaker_id"),
+                    {"meeting_id": UUID(meeting_id), "speaker_id": speaker_id},
+                )
+            ).scalar_one()
+            return int(count or 0)
 
     async def merge_speakers(self, meeting_id: str, revision: int, source: str, target: str) -> int:
         """Gộp atomically và lưu ánh xạ theo revision cho các lần retry diarization."""

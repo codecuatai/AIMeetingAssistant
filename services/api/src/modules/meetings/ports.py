@@ -39,6 +39,17 @@ class MeetingRepository(Protocol):
 
     def correct_utterance_speaker(self, meeting_id: str, revision: int, source_id: str, speaker: str) -> Any: ...
 
+    def assign_speaker_identity(
+        self,
+        meeting_id: str,
+        speaker_label: str,
+        *,
+        display_name: str,
+        voice_profile_id: str | None = None,
+        identity_source: str = "MANUAL",
+        match_confidence: float | None = None,
+    ) -> Any: ...
+
     # Lưu tài sản trong kho dữ liệu của thành phần.
     def add_asset(self, meeting_id: str, asset: dict[str, object]) -> Any: ...
 

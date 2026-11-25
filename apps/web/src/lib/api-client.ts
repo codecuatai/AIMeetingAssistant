@@ -28,6 +28,10 @@ export interface ApiTranscriptPreview {
     endTime: number;
     text: string;
     speakerLabel: string;
+    displayName?: string | null;
+    voiceProfileId?: string | null;
+    identitySource?: string | null;
+    matchConfidence?: number | null;
     isFinal?: boolean;
     isSpeakerProvisional?: boolean;
     speakerRevision?: number;
@@ -65,6 +69,10 @@ export interface ApiUtterance {
   startTime: number;
   endTime: number;
   speakerLabel: string;
+  displayName?: string | null;
+  voiceProfileId?: string | null;
+  identitySource?: string | null;
+  matchConfidence?: number | null;
   text: string;
 }
 

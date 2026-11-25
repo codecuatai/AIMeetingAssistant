@@ -2,7 +2,7 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Loader2, Pencil, Play, RotateCcw, Search } from "lucide-react";
+import { Check, Copy, Loader2, Pencil, Play, RotateCcw, Search, UserPlus } from "lucide-react";
 import type { TranscriptUtterance } from "../../features/meetings/model";
 import type { ApiPipelineStage } from "../../lib/api-client";
 import styles from "./Workspace.module.css";
@@ -19,6 +19,10 @@ interface TranscriptViewProps {
   speakerRetryError?: string | null;
   onMergeSpeakers?: (source: string, target: string) => Promise<void>;
   onCorrectUtteranceSpeaker?: (sourceId: string, speakerLabel: string) => Promise<void>;
+  onEnrollSpeaker?: (
+    speakerLabel: string,
+    payload: { displayName?: string; voiceProfileId?: string },
+  ) => Promise<void>;
   autoMergeSpeakers?: boolean;
   liveRecording?: boolean;
   speechProcessing?: boolean;
@@ -96,6 +100,7 @@ function TranscriptViewComponent({
   speakerRetryError,
   onMergeSpeakers,
   onCorrectUtteranceSpeaker,
+  onEnrollSpeaker,
   autoMergeSpeakers,
   liveRecording,
   speechProcessing,
@@ -124,8 +129,33 @@ function TranscriptViewComponent({
   const [editingSpeaker, setEditingSpeaker] = useState("");
   const [savingSpeaker, setSavingSpeaker] = useState(false);
   const [speakerEditError, setSpeakerEditError] = useState<string | null>(null);
+  const [enrollingTurnId, setEnrollingTurnId] = useState<string | null>(null);
+  const [enrollName, setEnrollName] = useState("");
+  const [enrollingSpeaker, setEnrollingSpeaker] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
 
   const supportsSpeakerBounds = diarizationCapabilities?.supportsSpeakerBounds ?? false;
+  const speakerMeta = useMemo(() => {
+    const map = new Map<
+      string,
+      { displayName: string; identitySource?: string | null; matchConfidence?: number | null }
+    >();
+    for (const row of transcript) {
+      const code = row.speakerLabel.split(" · ")[0];
+      if (row.displayName && !map.has(code)) {
+        map.set(code, {
+          displayName: row.displayName,
+          identitySource: row.identitySource,
+          matchConfidence: row.matchConfidence,
+        });
+      }
+    }
+    return map;
+  }, [transcript]);
+  const formatSpeakerName = (label: string) => {
+    const code = label.split(" · ")[0];
+    return speakerMeta.get(code)?.displayName || label;
+  };
   const speakers = useMemo(
     () => ["Tất cả", ...Array.from(new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])))],
     [transcript],
@@ -143,14 +173,16 @@ function TranscriptViewComponent({
     return turns.filter((turn) => {
       const speakerMatches =
         activeSpeaker === "Tất cả" || turn.speakerLabel.startsWith(activeSpeaker);
+      const code = turn.speakerLabel.split(" · ")[0];
+      const displayLabel = speakerMeta.get(code)?.displayName || turn.speakerLabel;
       const searchMatches =
         !normalized ||
-        `${turn.speakerLabel} ${turn.segments.map((row) => row.text).join(" ")}`
+        `${turn.speakerLabel} ${displayLabel} ${turn.segments.map((row) => row.text).join(" ")}`
           .toLowerCase()
           .includes(normalized);
       return speakerMatches && searchMatches;
     });
-  }, [activeSpeaker, turns, search]);
+  }, [activeSpeaker, turns, search, speakerMeta]);
 
   const transcriptPending =
     transcript.length === 0 && (progress === "pending" || progress === "processing");
@@ -217,6 +249,21 @@ function TranscriptViewComponent({
       setSpeakerEditError(reason instanceof Error ? reason.message : "Không thể sửa người nói.");
     } finally {
       setSavingSpeaker(false);
+    }
+  }
+
+  async function saveQuickEnroll(speakerLabel: string) {
+    if (!onEnrollSpeaker || !enrollName.trim() || enrollingSpeaker) return;
+    setEnrollingSpeaker(true);
+    setEnrollError(null);
+    try {
+      await onEnrollSpeaker(speakerLabel, { displayName: enrollName.trim() });
+      setEnrollingTurnId(null);
+      setEnrollName("");
+    } catch (reason) {
+      setEnrollError(reason instanceof Error ? reason.message : "Không thể lưu giọng mẫu từ cuộc họp.");
+    } finally {
+      setEnrollingSpeaker(false);
     }
   }
 
@@ -372,7 +419,7 @@ function TranscriptViewComponent({
                 <option value="">Chọn nhãn nguồn</option>
                 {mergeOptions.map((speaker) => (
                   <option key={speaker} value={speaker}>
-                    {speaker}
+                    {formatSpeakerName(speaker)}
                   </option>
                 ))}
               </select>
@@ -394,7 +441,7 @@ function TranscriptViewComponent({
                   .filter((speaker) => speaker !== selectedSource)
                   .map((speaker) => (
                     <option key={speaker} value={speaker}>
-                      {speaker}
+                      {formatSpeakerName(speaker)}
                     </option>
                   ))}
               </select>
@@ -458,7 +505,7 @@ function TranscriptViewComponent({
             >
               {speaker === "SPEAKER_UNKNOWN" && (liveRecording || livePreviewVisible)
                 ? "Đang nhận dạng..."
-                : speaker}
+                : formatSpeakerName(speaker)}
             </button>
           ))}
         </div>
@@ -478,7 +525,18 @@ function TranscriptViewComponent({
           const firstSource = turn.segments[0].sourceId;
           const isSelected = turn.segments.some((segment) => segment.sourceId === activeSource);
           const turnText = turn.segments.map((segment) => segment.text.trim()).join(" ");
-          const threadColor = speakerBorderColor(turn.speakerLabel.split(" · ")[0]);
+          const speakerCode = turn.speakerLabel.split(" · ")[0];
+          const threadColor = speakerBorderColor(speakerCode);
+          const identified = speakerMeta.get(speakerCode) ?? (
+            turn.segments[0].displayName
+              ? {
+                  displayName: turn.segments[0].displayName,
+                  identitySource: turn.segments[0].identitySource,
+                  matchConfidence: turn.segments[0].matchConfidence,
+                }
+              : undefined
+          );
+          const isLiveTurn = turn.segments.some((segment) => segment.isLive);
 
           return (
             <article
@@ -498,11 +556,22 @@ function TranscriptViewComponent({
 
               <div>
                 <div className={styles.turnHead}>
-                  <span className={styles.turnSpeaker}>
-                    {turn.speakerLabel === "SPEAKER_UNKNOWN" &&
-                    turn.segments.some((segment) => segment.isLive)
+                  <span className={styles.turnSpeaker} title={identified ? `Nhãn gốc: ${turn.speakerLabel}` : undefined}>
+                    {turn.speakerLabel === "SPEAKER_UNKNOWN" && isLiveTurn
                       ? "Đang nhận dạng..."
-                      : turn.speakerLabel}
+                      : (identified?.displayName || turn.speakerLabel)}
+                    {identified && (
+                      <span
+                        className={`status-badge ${identified.identitySource === "MANUAL" ? "is-ok" : "is-accent"}`}
+                        style={{ marginLeft: 8, fontSize: "11px" }}
+                      >
+                        {identified.identitySource === "MANUAL"
+                          ? "Đã định danh"
+                          : identified.matchConfidence != null
+                            ? `Tự nhận diện ${Math.round(identified.matchConfidence * 100)}%`
+                            : "Tự nhận diện"}
+                      </span>
+                    )}
                     {turn.segments.some((segment) => segment.isSpeakerProvisional) &&
                       turn.speakerLabel !== "SPEAKER_UNKNOWN" && (
                         <small style={{ marginLeft: 6, fontWeight: 400, color: "var(--ink-muted)" }}>
@@ -512,7 +581,25 @@ function TranscriptViewComponent({
                   </span>
 
                   <span className={styles.turnActions}>
-                    {turn.segments.some((segment) => segment.isLive) && (
+                    {onEnrollSpeaker &&
+                      !isLiveTurn &&
+                      !identified &&
+                      speakerCode !== "SPEAKER_UNKNOWN" && (
+                        <button
+                          type="button"
+                          className={styles.copyBtn}
+                          onClick={() => {
+                            setEnrollingTurnId(firstSource);
+                            setEnrollName("");
+                            setEnrollError(null);
+                          }}
+                          title={`Lưu giọng của ${speakerCode} vào danh bạ`}
+                        >
+                          <UserPlus size={11} />
+                          <span>Lưu giọng</span>
+                        </button>
+                      )}
+                    {isLiveTurn && (
                       <span
                         className={`status-badge ${
                           turn.segments.every((segment) => segment.isFinal) ? "is-ok" : "is-accent"
@@ -543,6 +630,41 @@ function TranscriptViewComponent({
                     </button>
                   </span>
                 </div>
+
+                {enrollingTurnId === firstSource && (
+                  <div className={styles.inlineFormRow} style={{ margin: "6px 0 8px" }}>
+                    <input
+                      type="text"
+                      className="input-control"
+                      style={{ minHeight: 32, maxWidth: 220 }}
+                      placeholder={`Tên thật cho ${speakerCode}...`}
+                      value={enrollName}
+                      disabled={enrollingSpeaker}
+                      onChange={(event) => setEnrollName(event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={enrollingSpeaker || !enrollName.trim()}
+                      onClick={() => void saveQuickEnroll(speakerCode)}
+                    >
+                      {enrollingSpeaker ? "Đang lưu..." : "Lưu & Gán tên"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={enrollingSpeaker}
+                      onClick={() => setEnrollingTurnId(null)}
+                    >
+                      Hủy
+                    </button>
+                    {enrollError && (
+                      <span role="alert" style={{ fontSize: "var(--text-xs)", color: "var(--status-err)" }}>
+                        {enrollError}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 <div className={styles.turnBody}>
                   {turn.segments.map((segment, index) => (
@@ -580,7 +702,7 @@ function TranscriptViewComponent({
                           <select aria-label="Chọn người nói đúng" value={editingSpeaker}
                             disabled={savingSpeaker} onChange={(event) => setEditingSpeaker(event.target.value)}>
                             {speakers.filter((speaker) => speaker !== "Tất cả").map((speaker) => (
-                              <option key={speaker} value={speaker}>{speaker}</option>
+                              <option key={speaker} value={speaker}>{formatSpeakerName(speaker)}</option>
                             ))}
                           </select>
                           <button type="button" className="btn btn-secondary btn-sm" disabled={savingSpeaker}
@@ -650,6 +772,7 @@ function transcriptViewPropsAreStable(
     previous.onRetryDiarization === next.onRetryDiarization &&
     previous.onMergeSpeakers === next.onMergeSpeakers &&
     previous.onCorrectUtteranceSpeaker === next.onCorrectUtteranceSpeaker &&
+    previous.onEnrollSpeaker === next.onEnrollSpeaker &&
     previous.autoMergeSpeakers === next.autoMergeSpeakers &&
     previous.liveRecording === next.liveRecording &&
     previous.speechProcessing === next.speechProcessing

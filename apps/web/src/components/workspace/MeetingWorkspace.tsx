@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { ActionItem } from "@ai-meeting/contracts";
 import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 import { api } from "../../features/meetings/api";
+import { voiceApi } from "../../features/voices/api";
 import { AppShell } from "../layout/app-shell";
 import { AudioProcessingPanel } from "./AudioProcessingPanel";
 import { MeetingHeader } from "./MeetingHeader";
@@ -446,6 +447,32 @@ export function MeetingWorkspace({
     await onRefresh?.();
   }
 
+  async function enrollSpeakerFromMeeting(
+    speakerLabel: string,
+    payload: { displayName?: string; voiceProfileId?: string },
+  ) {
+    const result = await voiceApi.enrollSpeakerFromMeeting(currentFixture.id, speakerLabel, {
+      displayName: payload.displayName,
+      voiceProfileId: payload.voiceProfileId,
+      activateImmediately: true,
+    });
+    setCurrentFixture((previous) => ({
+      ...previous,
+      transcript: previous.transcript.map((row) =>
+        row.speakerLabel === speakerLabel
+          ? {
+              ...row,
+              displayName: result.profile.displayName,
+              voiceProfileId: result.profile.profileId,
+              identitySource: "MANUAL",
+              matchConfidence: 1.0,
+            }
+          : row,
+      ),
+    }));
+    await onRefresh?.();
+  }
+
   async function exportMeeting() {
     const response = await api.exportMeeting(currentFixture.id, "markdown");
     const blobUrl = URL.createObjectURL(
@@ -719,6 +746,11 @@ export function MeetingWorkspace({
                   onCorrectUtteranceSpeaker={
                     ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status)
                       ? correctUtteranceSpeaker
+                      : undefined
+                  }
+                  onEnrollSpeaker={
+                    ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status)
+                      ? enrollSpeakerFromMeeting
                       : undefined
                   }
                   autoMergeSpeakers={currentFixture.aiCapabilities?.speakerAutoMerge}

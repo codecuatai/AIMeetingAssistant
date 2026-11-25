@@ -12,9 +12,16 @@ from modules.identity.service import IdentityApplicationService
 from modules.meetings.ports import MeetingRepository
 from modules.meetings.service import MeetingApplicationService
 from modules.rag.service import RagService
+from modules.voice_profiles.repository import (
+    InMemoryVoiceProfileRepository,
+    PostgresVoiceProfileRepository,
+    VoiceProfileRepository,
+)
+from modules.voice_profiles.service import VoiceProfileService
 
 meeting_repository: MeetingRepository
 identity_repository: Any
+voice_profile_repository: VoiceProfileRepository
 if settings.persistence_backend == "postgres":
     from infrastructure.database.postgres import PostgresIdentityRepository, PostgresMeetingRepository
 
@@ -26,14 +33,21 @@ if settings.persistence_backend == "postgres":
         user_name=settings.default_user_name,
     )
     identity_repository = PostgresIdentityRepository(meeting_repository.engine)
+    voice_profile_repository = PostgresVoiceProfileRepository(
+        meeting_repository.engine,
+        organization_slug=settings.default_organization_slug,
+        organization_name=settings.default_organization_name,
+    )
 else:
     meeting_repository = InMemoryMeetingRepository()
     identity_repository = InMemoryIdentityRepository()
+    voice_profile_repository = InMemoryVoiceProfileRepository()
 
 meeting_service = MeetingApplicationService(meeting_repository)
 identity_service = IdentityApplicationService(identity_repository)
 object_storage: ObjectStorage = build_object_storage(settings)
 rag_service = RagService(settings, engine=getattr(meeting_repository, "engine", None))
+voice_profile_service = VoiceProfileService(voice_profile_repository, object_storage, settings)
 
 bearer_scheme = HTTPBearer(auto_error=False)
 

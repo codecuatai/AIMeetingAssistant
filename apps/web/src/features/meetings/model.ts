@@ -8,6 +8,10 @@ export interface TranscriptUtterance {
   startTime: number;
   endTime: number;
   speakerLabel: string;
+  displayName?: string | null;
+  voiceProfileId?: string | null;
+  identitySource?: string | null;
+  matchConfidence?: number | null;
   text: string;
   isRetracted: boolean;
   isLive?: boolean;

@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from modules.realtime.speaker_tracker import OnlineSpeakerTracker
+from modules.realtime.speaker_tracker import EnrolledProfile, OnlineSpeakerTracker
 
 
 def _voice_pcm(samples: int = 24000) -> bytes:
@@ -143,3 +143,35 @@ async def test_partial_spike_does_not_pollute_final_speaker_profiles():
     f2 = await tracker.classify_final("s2", 2.5, 5.0, lambda s, e: b"F" + _voice_pcm(16000))
     assert f2 is not None and f2.speaker_label == "SPEAKER_01"
     assert [prof.label for prof in tracker.profiles] == ["SPEAKER_01"]
+
+
+@pytest.mark.asyncio
+async def test_enrolled_profiles_identify_employees_and_keep_unknown_anonymous():
+    enrolled = [
+        EnrolledProfile(profile_id="vp-an", display_name="Nguyễn Văn An", centroid=_basis(0)),
+        EnrolledProfile(profile_id="vp-binh", display_name="Trần Thị Bình", centroid=_basis(1)),
+    ]
+
+    async def fake_embed(pcm: bytes, sr: int) -> list[float] | None:
+        tag = pcm[0]
+        if tag == 1:
+            return _basis(0)  # Khớp An
+        if tag == 2:
+            return _basis(2)  # Người lạ chưa đăng ký
+        if tag == 3:
+            # Mơ hồ giữa An và Bình (margin < 0.08) -> không được gán nhầm
+            return [0.71, 0.70, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        return _basis(1)  # Khớp Bình
+
+    tracker = OnlineSpeakerTracker(embedder=fake_embed, enrolled_profiles=enrolled)
+    d1 = await tracker.classify_final("s1", 0.0, 2.0, lambda s, e: b"\x01" + _voice_pcm(16000))
+    d2 = await tracker.classify_final("s2", 2.5, 4.5, lambda s, e: b"\x02" + _voice_pcm(16000))
+    d3 = await tracker.classify_final("s3", 5.0, 7.0, lambda s, e: b"\x04" + _voice_pcm(16000))
+    d4 = await tracker.classify_final("s4", 7.5, 9.5, lambda s, e: b"\x03" + _voice_pcm(16000))
+
+    assert d1 is not None and d1.display_name == "Nguyễn Văn An" and d1.voice_profile_id == "vp-an"
+    assert d1.identity_source == "AUTO_VOICE_MATCH"
+    assert d2 is not None and d2.display_name is None and d2.speaker_label == "SPEAKER_02"
+    assert d3 is not None and d3.display_name == "Trần Thị Bình" and d3.voice_profile_id == "vp-binh"
+    assert d4 is not None and d4.display_name is None
+

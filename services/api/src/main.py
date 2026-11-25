@@ -7,8 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.router import api_router
 from core.config import settings
-from dependencies import meeting_repository
-from dependencies import object_storage
+from dependencies import meeting_repository, object_storage, voice_profile_repository
 
 
 @asynccontextmanager
@@ -17,6 +16,9 @@ async def lifespan(_: FastAPI):
     initialize = getattr(meeting_repository, "initialize", None)
     if initialize is not None:
         await initialize()
+    voice_init = getattr(voice_profile_repository, "initialize", None)
+    if voice_init is not None:
+        await voice_init()
     storage_initialize = getattr(object_storage, "initialize", None)
     if storage_initialize is not None:
         storage_initialize()

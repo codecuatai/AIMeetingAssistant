@@ -138,10 +138,18 @@ class MeetingListResponse(ApiModel):
     offset: int
 
 
+class TranscriptUtteranceResponse(UtteranceInput):
+    """Phát ngôn trả về kèm thông tin nhận diện người nói nếu đã đối sánh."""
+    display_name: str | None = None
+    voice_profile_id: str | None = None
+    identity_source: str | None = None
+    match_confidence: float | None = None
+
+
 class TranscriptResponse(ApiModel):
     """Biểu diễn bản chép lời phản hồi và các trường dữ liệu liên quan."""
     meeting_id: str
-    utterances: list[UtteranceInput]
+    utterances: list[TranscriptUtteranceResponse]
 
 
 class AssetResponse(ApiModel):

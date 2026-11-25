@@ -17,7 +17,7 @@ from ai_runtime import diarization_capabilities
 from ai_runtime.meeting_export import render_meeting_markdown
 
 from core.config import settings
-from dependencies import meeting_service, object_storage, rag_service
+from dependencies import meeting_service, object_storage, rag_service, voice_profile_service
 from infrastructure.events.hub import event_hub
 from modules.media.policy import UploadPolicy, InvalidUpload, validate_media_signature, validate_upload_filename, validate_upload_size
 from modules.meetings.lifecycle import InvalidMeetingTransition, MeetingStatus, transition
@@ -44,11 +44,15 @@ from modules.meetings.schemas import (
     PipelineStageResponse,
     ReviewRequest,
     TranscriptResponse,
-    UtteranceInput,
+    TranscriptUtteranceResponse,
     UploadCompleteRequest,
     UploadSessionRequest,
     UploadSessionResponse,
 )
+from api.routes.voice_profiles import to_profile_detail_response
+from modules.voice_profiles.audio import InvalidVoiceSampleError
+from modules.voice_profiles.schemas import EnrollFromMeetingRequest, EnrollFromMeetingResponse
+from modules.voice_profiles.service import VoiceEmbedderUnavailable, VoiceProfileNotFound
 from modules.meetings.service import MeetingNotFound
 from modules.intelligence.chat import ChatLlmError, answer_from_evidence
 from modules.realtime.asr import RealtimeAsrError, realtime_asr
@@ -279,15 +283,84 @@ async def get_transcript(meeting_id: str) -> TranscriptResponse:
     return TranscriptResponse(
         meeting_id=meeting_id,
         utterances=[
-            UtteranceInput(
+            TranscriptUtteranceResponse(
                 source_id=str(row["sourceId"]),
                 start_time=float(row["startTime"]),
                 end_time=float(row["endTime"]),
                 speaker_label=str(row.get("speakerLabel") or "SPEAKER_00"),
+                display_name=str(row["displayName"]) if row.get("displayName") else None,
+                voice_profile_id=str(row["voiceProfileId"]) if row.get("voiceProfileId") else None,
+                identity_source=str(row["identitySource"]) if row.get("identitySource") else None,
+                match_confidence=float(row["matchConfidence"]) if row.get("matchConfidence") is not None else None,
                 text=str(row["text"]),
             )
             for row in rows
         ],
+    )
+
+
+@router.post("/{meeting_id}/speakers/{speaker_label}/enroll", response_model=EnrollFromMeetingResponse)
+async def enroll_speaker_from_meeting(
+    meeting_id: str, speaker_label: str, request: EnrollFromMeetingRequest
+) -> EnrollFromMeetingResponse:
+    """Trích xuất đoạn audio sạch của nhãn speaker trong cuộc họp để tạo hoặc bổ sung hồ sơ giọng nói."""
+    await _record(meeting_id)
+    assets = await meeting_service.assets(meeting_id)
+    preferred_kinds = ("NORMALIZED_AUDIO", "NOISE_REDUCED_AUDIO", "DECODED_AUDIO", "ORIGINAL_MEDIA")
+    audio_asset = None
+    for kind in preferred_kinds:
+        matched = [asset for asset in assets if asset.get("kind") == kind]
+        if matched:
+            audio_asset = matched[-1]
+            break
+    if audio_asset is None:
+        raise HTTPException(status_code=409, detail="Cuộc họp chưa có tệp âm thanh để trích xuất giọng mẫu.")
+    audio_bytes = object_storage.get(str(audio_asset["objectKey"]))
+    utterances = await meeting_service.utterances(meeting_id)
+    try:
+        profile = await voice_profile_service.enroll_from_meeting_audio(
+            meeting_id,
+            speaker_label,
+            audio_bytes,
+            utterances,
+            voice_profile_id=request.voice_profile_id,
+            display_name=request.display_name,
+            department=request.department,
+            activate_immediately=request.activate_immediately,
+            source_ids=request.source_ids,
+        )
+    except VoiceProfileNotFound:
+        raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ giọng nói đích.") from None
+    except InvalidVoiceSampleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except VoiceEmbedderUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+
+    updated_utterances = 0
+    if profile.display_name:
+        updated_utterances = await meeting_service.assign_speaker_identity(
+            meeting_id,
+            speaker_label,
+            display_name=profile.display_name,
+            voice_profile_id=profile.profile_id,
+            identity_source="MANUAL",
+            match_confidence=1.0,
+        )
+        await event_hub.publish(
+            meeting_id,
+            "transcript.speaker.identified",
+            {
+                "speakerLabel": speaker_label,
+                "displayName": profile.display_name,
+                "voiceProfileId": profile.profile_id,
+                "identitySource": "MANUAL",
+            },
+        )
+    return EnrollFromMeetingResponse(
+        profile=to_profile_detail_response(profile),
+        meeting_id=meeting_id,
+        speaker_label=speaker_label,
+        updated_utterances=updated_utterances,
     )
 
 

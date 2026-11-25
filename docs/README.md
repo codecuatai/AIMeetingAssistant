@@ -24,7 +24,7 @@ AI Meeting Assistant nhận audio cuộc họp, tạo transcript và gợi ý n�
 - [Quy trình xử lý âm thanh](features/audio-processing-flow.md): các bước từ ghi âm đến transcript.
 - [Kế hoạch sửa ASR thiếu lời và dừng sớm](features/asr-completeness-and-missing-speech-plan.md): bằng chứng Video 11, điều tra điểm mất chữ, sửa filter/timestamp, chia file và nghiệm thu.
 - [Kế hoạch ghi âm trực tiếp và ASR streaming](features/live-recording-streaming-plan.md): hiện chữ theo từ/nhóm từ với mục tiêu khoảng 1 giây qua API streaming; partial/final, khôi phục phiên, benchmark và rollout.
-- [Định hướng Audio → Text](features/audio-to-text-roadmap.md), [phân biệt người nói](features/diarization.md) và [gán tên người nói](features/speaker-identification.md): hướng phát triển và giới hạn.
+- [Định hướng Audio → Text](features/audio-to-text-roadmap.md), [phân biệt người nói](features/diarization.md) và [thu âm mẫu & nhận diện người nói](features/speaker-identification.md) ([kế hoạch triển khai](features/voice-enrollment-implementation-plan.md)): hướng phát triển, quy trình chi tiết và kế hoạch thực hiện.
 - [Tóm tắt cuộc họp Agile](features/agile-meeting-summaries.md): khái niệm nghiệp vụ và cách áp dụng.
 
 ### Thiết kế kỹ thuật
@@ -36,6 +36,7 @@ AI Meeting Assistant nhận audio cuộc họp, tạo transcript và gợi ý n�
 
 ### Vận hành, nghiên cứu và báo cáo
 
+- [Báo cáo đánh giá tính năng thu âm giọng mẫu & nhận diện người nói ngày 25/11/2026](report/voice-enrollment-evaluation-2026-11-25.md): đo thực nghiệm độ dài thu mẫu tối thiểu/tối ưu (1s–20s), khả năng mở rộng số người (2–13 người thật, ngoại suy tới 500 người) và kiểm thử Realtime/Batch trên WeSpeaker.
 - [Sửa ASR thiếu lời và dừng sớm ngày 30/10/2026](report/asr-completeness-fix-2026-10-30.md): chia file có ngữ cảnh, giữ lời bị filter loại, kiểm tra timestamp và kết quả chạy lại Video 11.
 - [Cấu hình API/local/auto và đối chiếu người nói](07-operations/ai-mode-configuration.md), [biến môi trường](07-operations/environment-reference.md), [tự host](07-operations/self-hosted-deployment.md) và [chất lượng, phát hành](07-operations/quality-and-release.md).
 - [Báo cáo cập nhật ngày 29/10/2026](report/ai-auto-and-speaker-corrections-2026-10-29.md): quota fallback, sửa câu ngắn, tự động/thủ công gộp nhãn và kết quả E2E với model local thật.

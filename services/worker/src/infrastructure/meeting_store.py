@@ -74,11 +74,24 @@ class MeetingStore:
                 if row.get("speakerLabel"):
                     cursor.execute(
                         """
-                        INSERT INTO speakers (meeting_id, provider_label) VALUES (%s, %s)
-                        ON CONFLICT (meeting_id, provider_label) DO UPDATE SET provider_label=EXCLUDED.provider_label
+                        INSERT INTO speakers (
+                            meeting_id, provider_label, display_name, voice_profile_id, identity_source, match_confidence
+                        ) VALUES (%s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (meeting_id, provider_label) DO UPDATE SET
+                            display_name=EXCLUDED.display_name,
+                            voice_profile_id=EXCLUDED.voice_profile_id,
+                            identity_source=EXCLUDED.identity_source,
+                            match_confidence=EXCLUDED.match_confidence
                         RETURNING id
                         """,
-                        (meeting_id, row["speakerLabel"]),
+                        (
+                            meeting_id,
+                            row["speakerLabel"],
+                            row.get("displayName"),
+                            row.get("voiceProfileId"),
+                            row.get("identitySource") or "DIARIZER",
+                            row.get("matchConfidence"),
+                        ),
                     )
                     speaker_id = cursor.fetchone()[0]
                 cursor.execute(
@@ -104,7 +117,11 @@ class MeetingStore:
         """Đọc các phát ngôn của cuộc họp theo thứ tự thời gian."""
         with self._connect().cursor() as cursor:
             cursor.execute(
-                "SELECT u.source_id, u.start_time_seconds, u.end_time_seconds, u.text, u.translated_text, u.confidence, u.is_retracted, s.provider_label FROM utterances u LEFT JOIN speakers s ON s.id=u.speaker_id WHERE u.meeting_id=%s ORDER BY u.start_time_seconds",
+                "SELECT u.source_id, u.start_time_seconds, u.end_time_seconds, u.text, u.translated_text, "
+                "u.confidence, u.is_retracted, s.provider_label, s.display_name, s.voice_profile_id, "
+                "s.identity_source, s.match_confidence "
+                "FROM utterances u LEFT JOIN speakers s ON s.id=u.speaker_id "
+                "WHERE u.meeting_id=%s ORDER BY u.start_time_seconds",
                 (meeting_id,),
             )
             rows = cursor.fetchall()
@@ -118,9 +135,43 @@ class MeetingStore:
                 "confidence": float(row[5]) if row[5] is not None else None,
                 "isRetracted": row[6],
                 "speakerLabel": row[7],
+                "displayName": row[8],
+                "voiceProfileId": str(row[9]) if row[9] else None,
+                "identitySource": row[10] or "DIARIZER",
+                "matchConfidence": float(row[11]) if row[11] is not None else None,
             }
             for row in rows
         ]
+
+    def active_voice_profiles(self, meeting_id: str) -> list[dict[str, Any]]:
+        """Đọc danh sách hồ sơ giọng nói đang kích hoạt thuộc cùng tổ chức với cuộc họp."""
+        try:
+            with self._connect().cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT vp.id, vp.display_name, vp.centroid_embedding
+                    FROM voice_profiles vp
+                    JOIN meetings m ON m.organization_id = vp.organization_id
+                    WHERE m.id = %s AND vp.status = 'ACTIVE' AND vp.display_name IS NOT NULL
+                    """,
+                    (meeting_id,),
+                )
+                rows = cursor.fetchall()
+        except Exception:
+            return []
+        profiles: list[dict[str, Any]] = []
+        for row in rows:
+            raw = row[2]
+            centroid = json.loads(raw) if isinstance(raw, str) else list(raw or [])
+            if row[1] and centroid:
+                profiles.append(
+                    {
+                        "profileId": str(row[0]),
+                        "displayName": str(row[1]),
+                        "centroid": [float(x) for x in centroid],
+                    }
+                )
+        return profiles
 
     def update_status(self, meeting_id: str, status: str, revision: int) -> None:
         """Lưu trạng thái trong kho dữ liệu của thành phần."""

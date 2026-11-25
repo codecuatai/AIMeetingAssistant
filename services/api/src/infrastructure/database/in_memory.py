@@ -95,6 +95,27 @@ class InMemoryMeetingRepository:
                 return
         raise ValueError("Không tìm thấy câu thoại trong bản ghi hiện tại.")
 
+    def assign_speaker_identity(
+        self,
+        meeting_id: str,
+        speaker_label: str,
+        *,
+        display_name: str,
+        voice_profile_id: str | None = None,
+        identity_source: str = "MANUAL",
+        match_confidence: float | None = None,
+    ) -> int:
+        record = self._records[meeting_id]
+        updated = 0
+        for row in record.utterances:
+            if row.get("speakerLabel") == speaker_label:
+                row["displayName"] = display_name
+                row["voiceProfileId"] = voice_profile_id
+                row["identitySource"] = identity_source
+                row["matchConfidence"] = match_confidence
+                updated += 1
+        return updated
+
     def add_asset(self, meeting_id: str, asset: dict[str, object]) -> dict[str, object]:
         """Lưu tài sản trong kho dữ liệu của thành phần."""
         record = self._records.get(meeting_id)

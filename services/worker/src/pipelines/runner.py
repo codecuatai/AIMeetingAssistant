@@ -26,7 +26,7 @@ from pipelines.media_ingestion.validator import detect_media_format
 from pipelines.rag.indexing.service import RagIndexer
 from pipelines.speaker_diarization.alignment import split_transcript_at_speaker_turns
 from pipelines.speaker_diarization.auto_merge import build_verification_audio, has_short_speaker_fragment, verified_short_speaker_merges
-from pipelines.speaker_diarization.acoustic import verify_audio_speakers
+from pipelines.speaker_diarization.acoustic import identify_audio_speakers, verify_audio_speakers
 from pipelines.speaker_diarization.models import SpeakerTurn
 from pipelines.speaker_diarization.numbering import normalize_one_based_speakers
 from pipelines.speech_to_text.filters.filters import apply_filters
@@ -482,6 +482,10 @@ class PipelineRunner:
                         ),
                         "text": str(segment.get("text", "")).strip(),
                         "speakerLabel": str(segment.get("speakerLabel") or "SPEAKER_UNKNOWN"),
+                        "displayName": segment.get("displayName"),
+                        "voiceProfileId": segment.get("voiceProfileId"),
+                        "identitySource": segment.get("identitySource"),
+                        "matchConfidence": segment.get("matchConfidence"),
                         "confidence": segment.get("confidence"),
                         "isRetracted": bool(segment.get("isRetracted", False)),
                         "words": list(segment.get("words", [])),
@@ -642,6 +646,38 @@ class PipelineRunner:
             logging.getLogger(__name__).warning("Acoustic speaker verification unavailable; retaining primary labels", exc_info=True)
             return rows, {"status": "unavailable"}
 
+    def _identify_enrolled_speakers(
+        self, meeting_id: str, key: str, rows: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Đối sánh các cụm giọng trong cuộc họp với danh bạ nhân viên đã kích hoạt."""
+        settings = getattr(self, "settings", None)
+        if settings is not None and not getattr(settings, "voice_identification_enabled", True):
+            return rows, {"status": "skipped", "reason": "disabled"}
+        reader = getattr(self.meetings, "active_voice_profiles", None)
+        if not callable(reader):
+            return rows, {"status": "skipped", "reason": "store_unsupported"}
+        enrolled = reader(meeting_id)
+        if not enrolled:
+            return rows, {"status": "skipped", "reason": "no_enrolled_profiles"}
+        try:
+            model_dir = getattr(settings, "acoustic_model_dir", "models/diarization") if settings else "models/diarization"
+            threshold = float(getattr(settings, "voice_match_threshold", 0.48)) if settings else 0.48
+            margin = float(getattr(settings, "voice_match_margin", 0.08)) if settings else 0.08
+            return identify_audio_speakers(
+                rows,
+                self.objects.get(key),
+                enrolled,
+                model_dir=model_dir,
+                threshold=threshold,
+                margin=margin,
+            )
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "Enrolled speaker identification unavailable; retaining diarizer labels",
+                exc_info=True,
+            )
+            return rows, {"status": "unavailable"}
+
     def _uses_gemini_batch_diarizer(self) -> bool:
         """Trả về True khi diarizer chính thực chất là Gemini batch ASR+diarization."""
         if not hasattr(self, "settings"):
@@ -734,6 +770,10 @@ class PipelineRunner:
                     **{k: v for k, v in row.items() if k != "words"},
                     "asrSourceId": row["sourceId"],
                     "speakerLabel": str(row.get("speakerLabel") or "SPEAKER_UNKNOWN"),
+                    "displayName": row.get("displayName"),
+                    "voiceProfileId": row.get("voiceProfileId"),
+                    "identitySource": row.get("identitySource"),
+                    "matchConfidence": row.get("matchConfidence"),
                 }
                 for row in transcript["segments"]
             ]
@@ -755,11 +795,13 @@ class PipelineRunner:
         aligned, speaker_verification = self._verify_acoustic(normalized["objectKey"], aligned)
         aligned = normalize_one_based_speakers(aligned)
         rows = self._correct_speakers(meeting_id, revision, aligned, automatic)
+        rows, voice_identification = self._identify_enrolled_speakers(meeting_id, normalized["objectKey"], rows)
         self.meetings.replace_utterances(meeting_id, rows)
         output: dict[str, Any] = {
             "segments": rows,
             "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
             "speakerVerification": speaker_verification,
+            "voiceIdentification": voice_identification,
         }
         if ai_meta is not None:
             output["_ai"] = ai_meta
@@ -768,7 +810,10 @@ class PipelineRunner:
     def _extract_and_verify(self, meeting: dict[str, Any], aligned: dict[str, Any]) -> dict[str, Any]:
         """Trích xuất nội dung và kiểm tra nguồn dẫn trước khi lưu biên bản."""
         rows = aligned["segments"]
-        transcript = [(row["sourceId"], row["text"], row["startTime"], row["endTime"], row.get("speakerLabel")) for row in rows]
+        transcript = [
+            (row["sourceId"], row["text"], row["startTime"], row["endTime"], row.get("displayName") or row.get("speakerLabel"))
+            for row in rows
+        ]
         try:
             proposal = dict(self.extractor.extract(transcript, schema_version="1.0.0"))
         except ValueError as exc:
@@ -807,7 +852,11 @@ class PipelineRunner:
         rows = [(row["sourceId"], row["text"]) for row in segments]
         chunks, embeddings = RagIndexer(self.embedder).build(meeting_id, rows)
         seg_times = {
-            s["sourceId"]: (float(s.get("startTime", 0.0)), float(s.get("endTime", 0.0)), s.get("speakerLabel"))
+            s["sourceId"]: (
+                float(s.get("startTime", 0.0)),
+                float(s.get("endTime", 0.0)),
+                s.get("displayName") or s.get("speakerLabel"),
+            )
             for s in segments
         }
         serialized = []

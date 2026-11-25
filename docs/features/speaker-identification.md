@@ -1,138 +1,154 @@
-# Báo cáo tính năng: gán tên và nhận diện người nói qua nhiều cuộc họp
+# Tính năng: Thu âm giọng mẫu, Quản lý gán tên và Tự động nhận diện người nói trong cuộc họp
 
-## 1. Tính năng này giải quyết việc gì?
+> **Lịch sử tài liệu:** Phiên bản cũ (ngày 29/10/2026) chỉ đề xuất ý tưởng gán nhãn *sau* cuộc họp khi hệ thống chưa tích hợp model trích xuất vector giọng nói. Từ nhánh `feat/speaker-voice-enrollment`, dự án mở rộng sang quy trình đầy đủ **Thu âm mẫu trước (Pre-meeting Voice Enrollment) → Quản lý duyệt & gán tên (Manager Review) → Tự động nhận diện trong cả cuộc họp Realtime và Batch**.
 
-Sau khi xử lý một cuộc họp, hệ thống hiện có thể chia lời nói thành các nhãn như `SPEAKER_00` và `SPEAKER_01`. Các nhãn này chỉ có nghĩa **trong cuộc họp đó**. `SPEAKER_00` của cuộc họp hôm nay không nhất thiết là `SPEAKER_00` của cuộc họp ngày mai.
+---
 
-Tính năng đề xuất hoạt động như sau: lúc đầu hệ thống **chưa biết người nói là ai**; nó chỉ chia âm thanh thành `SPEAKER_00`, `SPEAKER_01`... Người quản lý cuộc họp (manager hoặc host) nghe và gán tên thật cho từng nhãn. Hệ thống lưu đặc điểm giọng nói gắn với tên đó vào cơ sở dữ liệu. Từ cuộc họp sau, khi giọng mới khớp đủ chắc chắn với hồ sơ đã lưu, hệ thống **tự gán tên người đó vào bản ghi**. Chỉ khi không nhận diện đủ chắc chắn, hệ thống mới để **Chưa xác định** cho manager xử lý.
+## 1. Tính năng này giải quyết bài toán gì?
 
-**Trạng thái ngày 29/10/2026:** đã có ASR, diarization, gộp nhãn thủ công và tự đối chiếu bằng Nemotron local để gộp nhãn giọng ngắn bị tách lẻ **trong cùng bản ghi**. Chức năng manager gán tên thật, lưu hồ sơ giọng và tự nhận diện tên giữa các cuộc họp **chưa được triển khai**. Các phần đăng ký/nhận diện giọng bên dưới vẫn là đề xuất; xem [báo cáo cập nhật](../report/ai-auto-and-speaker-corrections-2026-10-29.md) cho phạm vi đã làm.
+Hiện tại, pipeline diarization của hệ thống chỉ có thể tách giọng nói thành các nhãn tạm theo từng cuộc họp như `SPEAKER_01`, `SPEAKER_02`. Nhãn này **chỉ có nghĩa cục bộ trong 1 cuộc họp** — `SPEAKER_01` hôm nay có thể là anh An, nhưng sang ngày mai `SPEAKER_01` có thể là chị Bình.
 
-## 2. Ví dụ dễ hình dung
+Tính năng **Voice Enrollment & Automatic Speaker Identification** giải quyết triệt để vấn đề này theo vòng đời 4 bước:
 
-| Thời điểm | Manager thấy gì? | Hệ thống làm gì? |
-| --- | --- | --- |
-| Cuộc họp đầu tiên | `SPEAKER_00` và `SPEAKER_01` trong bản ghi | Chia audio theo giọng, chưa biết tên thật. |
-| Manager xem lại | Nghe vài đoạn và gán `SPEAKER_00 → Nguyễn An`, `SPEAKER_01 → Trần Bình` | Lưu tên và tạo hồ sơ giọng từ những đoạn audio đã xác nhận. |
-| Cuộc họp tiếp theo | Bản ghi có thể lại có `SPEAKER_00`, `SPEAKER_01`, nhưng thứ tự khác | So sánh giọng trong cuộc họp mới với hồ sơ đã lưu, rồi tự hiển thị tên Nguyễn An hoặc Trần Bình nếu khớp đủ chắc chắn. |
-| Giọng mới hoặc audio khó nghe | **Chưa xác định** | Đề nghị manager xác nhận, không tự gán một tên thiếu căn cứ. |
+1. **Nhân viên tự thu âm mẫu giọng nói (Voice Enrollment):** Trước khi tham gia các cuộc họp, nhân viên vào ứng dụng để thu âm một đoạn thoại ngắn (hoặc tải tệp âm thanh có sẵn). Hệ thống trích xuất đặc trưng giọng nói (*voiceprint / speaker embedding*) từ âm thanh đó và lưu thành hồ sơ chờ duyệt (`PENDING_REVIEW`).
+2. **Quản lý nghe kiểm tra & gán tên (Manager Labeling):** Quản lý mở danh sách mẫu giọng chờ duyệt, bấm nghe lại âm thanh mẫu, gán tên thật của nhân viên (`display_name`), phòng ban hoặc tài khoản `user_id`, rồi kích hoạt hồ sơ (`ACTIVE`).
+3. **Tự động gán tên trong cuộc họp (Realtime & Batch Identification):**
+   - **Khi họp trực tiếp (Realtime Streaming):** Ngay khi nhân viên cất tiếng nói trong lúc ghi âm live, hệ thống đối sánh vector giọng với danh bạ giọng đã kích hoạt và **hiển thị ngay tên thật của nhân viên** lên dòng transcript trực tiếp.
+   - **Khi xử lý tệp ghi âm (Batch Pipeline):** Sau khi tách lượt nói (`SPEAKER_01`, `SPEAKER_02`...), worker đối sánh từng cụm giọng với danh bạ `voice_profiles` đang `ACTIVE` và tự động thay thế nhãn ẩn danh bằng tên thật trước khi đưa qua bước tóm tắt AI (`INTELLIGENCE`) và lập chỉ mục hỏi đáp (`RAG_INDEXING`).
+4. **Hiệu chỉnh & Học bổ sung (In-meeting Correction):** Nếu có người mới chưa từng thu âm mẫu hoặc có đoạn nói ngắn bị nhận diện nhầm, quản lý có thể sửa tên ngay trong transcript cuộc họp hoặc lưu đoạn nói sạch đó làm mẫu giọng bổ sung cho các cuộc họp sau.
 
-Khi manager gán tên, hệ thống thực hiện **hai việc**: cập nhật tên cho speaker trong cuộc họp hiện tại và lưu hồ sơ giọng từ audio đã xác nhận vào cơ sở dữ liệu để dùng ở các cuộc họp sau. Nếu audio quá ngắn hoặc quá nhiễu để tạo hồ sơ đáng tin cậy, hệ thống báo cần thêm mẫu giọng; tên trong cuộc họp hiện tại vẫn được lưu.
+---
 
-## 3. Các khái niệm cần biết
-
-| Thuật ngữ | Giải thích bằng ngôn ngữ thông thường |
-| --- | --- |
-| ASR | Nghe audio và chép thành chữ, kèm thời gian. |
-| Diarization | Xác định *ai nói lúc nào* trong một bản ghi; kết quả là các nhãn tạm như `SPEAKER_00`. |
-| Speaker embedding / vector giọng | Một dãy số ngắn mô tả đặc điểm giọng nói. Nó không phải bản chép lời và không phải tên người. |
-| Đăng ký giọng (enrollment) | Lưu một hoặc nhiều vector giọng đã được manager xác nhận là của một người cụ thể. |
-| Nhận diện người nói (identification) | So sánh giọng mới với các hồ sơ đã đăng ký để tự gán tên khi đủ chắc chắn. |
-
-**Không cần huấn luyện lại model mỗi khi manager gán tên.** Model trích xuất vector giọng đã được huấn luyện sẵn; sản phẩm chỉ lưu vector tham chiếu và so sánh. Chỉ cân nhắc huấn luyện hoặc tinh chỉnh model khi có dữ liệu đánh giá đủ lớn cho thấy model hiện tại không đạt yêu cầu.
-
-## 4. Cách tính năng hoạt động
-
-### 4.1. Cuộc họp dùng để đăng ký giọng
+## 2. Sơ đồ luồng nghiệp vụ tổng thể
 
 ```text
-Audio cuộc họp
-  ├─ ASR → nội dung lời nói và mốc thời gian
-  └─ Diarization → đoạn nào thuộc SPEAKER_00, SPEAKER_01...
-                    ↓
-             Manager nghe và gán tên
-                    ↓
-       Chọn các đoạn chỉ có một người nói, đủ rõ
-                    ↓
-       Model chuyển giọng thành vector đặc trưng
-                    ↓
-       Lưu hồ sơ: người + vector + thông tin model
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ GIAI ĐOẠN 1: THU ÂM MẪU & ĐỊNH DANH (TRƯỚC CUỘC HỌP)                       │
+│                                                                             │
+│  [Nhân viên thu âm 8–15s / Upload WAV]                                      │
+│        │                                                                    │
+│        ▼                                                                    │
+│  Chuẩn hóa PCM16 Mono 16kHz + Lọc khoảng lặng (rms >= 0.004)                │
+│        │                                                                    │
+│        ▼                                                                    │
+│  Trích xuất vector 256 chiều qua WeSpeaker (:8770/v1/speaker-embedding)     │
+│        │                                                                    │
+│        ▼                                                                    │
+│  Lưu S3 (VOICE_SAMPLE) + DB voice_profiles (status = PENDING_REVIEW)        │
+│        │                                                                    │
+│        ▼                                                                    │
+│  [Quản lý nghe thử] ──► Điền display_name / user_id ──► Kích hoạt (ACTIVE) │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                      │
+                                      ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ GIAI ĐOẠN 2: TỰ ĐỘNG NHẬN DIỆN TRONG CUỘC HỌP (REALTIME & BATCH)            │
+│                                                                             │
+│  A. Luồng Realtime (OnlineSpeakerTracker)                                   │
+│     • Nạp sẵn centroid của các voice_profiles ACTIVE thuộc tổ chức          │
+│     • Segment mới ──► WeSpeaker 256-dim ──► Cosine vs Danh bạ               │
+│     • Khớp (sim >= 0.48, margin >= 0.08) ──► Gán tên thật ngay trên Live UI │
+│     • Không khớp ──► Fallback về SPEAKER_01, SPEAKER_02...                  │
+│                                                                             │
+│  B. Luồng Batch (Worker PipelineRunner._diarize)                            │
+│     • Diarizer tách cụm giọng cục bộ (SPEAKER_01, SPEAKER_02...)            │
+│     • Chọn 2–4 đoạn sạch (>= 2.5s) mỗi cụm ──► Tính centroid cụm           │
+│     • Đối sánh 1-1 (Greedy Margin / Hungarian) với danh bạ ACTIVE           │
+│     • Gán display_name + voice_profile_id + match_confidence vào DB         │
+│     • Chuyển sang INTELLIGENCE (AI tóm tắt/Action Items gọi đúng tên thật) │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Nên chọn nhiều đoạn nói rõ của cùng người rồi tổng hợp thành hồ sơ giọng. Bỏ qua đoạn quá ngắn, nhiều nhiễu, tiếng cười hoặc hai người nói chồng nhau. Văn bản ASR giúp manager tìm đoạn để nghe, nhưng **vector phải lấy từ âm thanh**.
+---
 
-### 4.2. Các cuộc họp sau
+## 3. Phân tích chi tiết từng bước kỹ thuật
 
-1. Diarization lại chia audio thành các nhãn tạm của **cuộc họp mới**.
-2. Với mỗi nhãn, hệ thống chọn các đoạn giọng rõ và tạo vector bằng **cùng model và cùng phiên bản** đã dùng cho hồ sơ tham chiếu.
-3. Hệ thống tính mức giống nhau giữa vector mới và các hồ sơ, thường bằng *cosine similarity*.
-4. Nếu kết quả tốt nhất vượt ngưỡng đã hiệu chỉnh và hơn kết quả thứ hai đủ rõ, hệ thống **tự gán tên** cho nhãn speaker đó trong cuộc họp mới. Nếu không, giữ **Chưa xác định**.
-5. Manager có thể sửa tên bị gán nhầm hoặc gán tên cho người mới. Chỉ dùng các đoạn được manager xác nhận để bổ sung hồ sơ giọng; không tự học từ một kết quả nhận diện chưa được kiểm tra.
+### 3.1. Công nghệ trích xuất đặc trưng giọng nói (Đã có sẵn trong repo)
 
-Ví dụ: giọng của `SPEAKER_01` trong cuộc họp mới khớp rõ với hồ sơ Nguyễn An. Transcript tự hiển thị **“Nguyễn An”** cho các đoạn thuộc `SPEAKER_01`. Hệ thống vẫn lưu nhãn gốc `SPEAKER_01` và đánh dấu tên này là **“tự nhận diện”** để manager có thể sửa nếu cần.
+Hệ thống sử dụng chung **một không gian vector** duy nhất ở cả lúc thu mẫu, lúc họp realtime và lúc xử lý batch:
+- **Model:** `pyannote/wespeaker-voxceleb-resnet34-LM` (vector embedding **256 chiều**, chuẩn hóa đơn vị L2).
+- **Định dạng âm thanh chuẩn:** WAV **PCM16 mono 16kHz**.
+- **Dịch vụ chạy sẵn:**
+  - Realtime embedding service tại `services/worker/src/realtime_embed_server.py` (`_WarmEmbedder`, giữ ấm model trên RAM, lắng nghe cổng `8770`, endpoint `POST /v1/speaker-embedding`).
+  - Batch acoustic verification tại `services/worker/src/pipelines/speaker_diarization/acoustic.py` (`_inference`, `_unit`, `_cosine`).
 
-Không có một ngưỡng cosine dùng đúng cho mọi model, microphone và môi trường. Ngưỡng phải được chọn từ dữ liệu họp thật, với mục tiêu ưu tiên giảm gán nhầm người hơn là cố đặt tên cho mọi đoạn.
+> **Quan trọng:** Không dùng vector của văn bản RAG (`pgvector` 1536 chiều trong `transcript_chunks`) cho nhận diện giọng nói. Hai loại vector này hoàn toàn tách biệt về bản chất và số chiều.
 
-## 5. Công nghệ và cách ghép vào dự án
+### 3.2. Bước 1 — Thu âm giọng mẫu & Kiểm tra chất lượng đầu vào
 
-| Thành phần | Dự án đang có | Cần phát triển cho tính năng này |
-| --- | --- | --- |
-| Audio và ASR | Audio được chuẩn hóa; ASR tạo transcript có timestamp. | Dùng lại audio và mốc thời gian đã có. |
-| Diarization | Worker hỗ trợ `energy`, `pyannote` và `nemotron`; kết quả gồm nhãn speaker theo cuộc họp. | Giữ kết quả diarization làm đầu vào chọn mẫu giọng. Model `energy` chỉ tìm vùng có tiếng, nên cần provider thật sự phân biệt nhiều người trước khi đăng ký giọng. |
-| Model vector giọng | Chưa có luồng lưu vector giọng lâu dài. Provider Nemotron hiện chỉ đọc các đoạn `start`, `end`, `speaker` từ API. | Thêm một bộ trích xuất *speaker embedding* chạy trên các đoạn audio đã chọn. Có thể thử model của [pyannote.audio](https://github.com/pyannote/pyannote-audio) hoặc một model speaker embedding khác; chọn một model sau khi đánh giá trên dữ liệu thực tế. |
-| So khớp | Chưa có. | Chuẩn hóa vector, so sánh cosine, áp ngưỡng nhận diện và ngưỡng chênh lệch giữa hai ứng viên. Lưu model/version để không so sánh lẫn vector từ hai model khác nhau. |
-| Giao diện | Transcript đang hiển thị `SPEAKER_00`... và có nút chạy lại diarization. | Thêm thao tác nghe mẫu, chọn/tạo người, hiển thị tên tự nhận diện và sửa gán nhầm. |
-| Dữ liệu | Bảng `speakers` trong migration có `display_name` và `voice_sample_asset_id`, nhưng phạm vi của bảng là **một meeting**. | Tạo hồ sơ người/giọng ở phạm vi tổ chức và bảng ánh xạ từ `meeting + revision + speaker label` tới hồ sơ đó. Không dùng `SPEAKER_00` làm ID người lâu dài. |
+Khi nhân viên bấm **Thu âm mẫu giọng** trên giao diện Web (gợi ý đọc một đoạn văn bản mẫu 8–15 giây) hoặc tải lên file âm thanh (`.wav`, `.mp3`, `.m4a`, `.webm`):
 
-Lựa chọn thực tế cho bản đầu là dùng **một model embedding độc lập** cho cả đăng ký và nhận diện, dù cuộc họp được diarize bằng pyannote hay Nemotron. Cách này không phụ thuộc việc provider diarization có xuất vector nội bộ hay không. [Tài liệu model embedding của pyannote](https://huggingface.co/pyannote/embedding) minh họa việc trích xuất vector từ một đoạn audio và so sánh bằng cosine; cần kiểm tra tương thích phiên bản, điều kiện truy cập và giấy phép trước khi chọn checkpoint cụ thể.
+1. **Chuẩn hóa âm thanh:** Backend API (`services/api`) chuyển đổi file tải lên về chuẩn **PCM16 mono 16kHz** (bằng `ffmpeg` / pipeline chuẩn hóa).
+2. **Kiểm tra cổng chất lượng (Quality Gates):**
+   - Loại bỏ khoảng lặng / tiếng nền nhỏ.
+   - Yêu cầu tổng thời lượng có tiếng nói thực **$\ge 3.0$ giây** và độ lớn tín hiệu **`rms >= 0.004`** (khớp ngưỡng của `_WarmEmbedder.embed_pcm16` trong `realtime_embed_server.py`).
+   - Chia đoạn thoại sạch thành các cửa sổ trượt **3.0 – 4.0 giây** (tối thiểu 2 cửa sổ nếu audio $\ge 6\text{s}$), gọi WeSpeaker lấy từng vector 256 chiều.
+   - Kiểm tra độ nhất quán nội bộ: nếu có từ 2 cửa sổ trở lên, cosine giữa các cửa sổ với trung bình không được quá phân tán (tránh file chứa 2 người nói lẫn nhau hoặc nhiễu nặng).
+3. **Tính Vector Trung tâm (Centroid) & Lưu trữ:**
+   - Tổng hợp các vector cửa sổ thành **centroid chuẩn hóa L2**.
+   - Lưu file audio mẫu gốc (định dạng WAV chuẩn) vào Object Storage (`VOICE_SAMPLE`) để quản lý nghe lại.
+   - Lưu hồ sơ vào PostgreSQL với `status = 'PENDING_REVIEW'` (hoặc `ACTIVE` nếu người tạo là Quản lý/Admin đã nhập sẵn tên).
 
-### Dữ liệu tối thiểu cần lưu
+### 3.3. Bước 2 — Quản lý duyệt, gán tên & Bổ sung mẫu giọng
 
-- **Hồ sơ người:** ID ổn định, tên hiển thị, phạm vi tổ chức, trạng thái hoạt động.
-- **Mẫu giọng:** ID người, vector hoặc mẫu audio được phép lưu, model và phiên bản, thời điểm tạo, nguồn cuộc họp/đoạn audio, trạng thái được manager xác nhận.
-- **Ánh xạ theo cuộc họp:** ID cuộc họp, pipeline revision, nhãn speaker tạm, ID người được gán, nguồn gán (`manager` hoặc `auto`), điểm tương đồng và trạng thái xác nhận.
-- **Lịch sử sửa/xóa:** ai đổi tên, ai xác nhận, lúc nào; xóa hồ sơ giọng phải ngừng nhận diện người đó trong các cuộc họp tiếp theo.
+Trong giao diện **Danh bạ giọng nói (`/voices`)**:
 
-Vector giọng ở đây **khác** vector của transcript dùng cho tìm kiếm nội dung (`pgvector` trong thiết kế dữ liệu). Không dùng vector của câu chữ để nhận diện người nói và không trộn vector tạo từ các model giọng khác nhau.
+- **Hàng chờ duyệt (`PENDING_REVIEW`):** Quản lý nhìn thấy các bản thu âm mới kèm thời lượng, ngày gửi, nút **▶ Nghe lại giọng mẫu**, ô nhập **Tên hiển thị (`display_name`)**, phòng ban/chức danh và liên kết tùy chọn tới tài khoản `users`. Khi bấm **Lưu & Kích hoạt**, hồ sơ chuyển sang `ACTIVE`.
+- **Gộp mẫu / Thu thêm mẫu (`ACTIVE`):** Nếu một nhân viên có nhiều điều kiện mic khác nhau (ví dụ: một mẫu thu bằng mic laptop, một mẫu thu bằng tai nghe), quản lý có thể gắn thêm mẫu mới vào hồ sơ sẵn có. Centroid được cập nhật theo công thức trung bình có trọng số theo thời lượng giọng nói:
+  $$\vec{c}_{\text{new}} = \text{normalize}\left(\frac{w_{\text{old}} \cdot \vec{c}_{\text{old}} + d_{\text{new}} \cdot \vec{v}_{\text{new}}}{w_{\text{old}} + d_{\text{new}}}\right)$$
+- **Lưu trữ & Xóa an toàn:** Xóa hoặc lưu trữ (`ARCHIVED`) một `voice_profile` sẽ ngay lập tức loại bỏ hồ sơ đó khỏi các lần nhận diện cuộc họp tiếp theo, đồng thời giữ nguyên lịch sử tên hiển thị đã chốt ở các cuộc họp cũ trong quá khứ (hoặc cho phép ẩn danh nếu cần).
 
-### Điểm nối kỹ thuật đề xuất
+### 3.4. Bước 3 — Đối sánh tự động trong Cuộc họp
 
-1. **Worker:** sau diarization, chọn các đoạn audio theo từng nhãn speaker và gọi một `SpeakerEmbeddingProvider` mới. Việc này dùng audio đã chuẩn hóa, không lấy vector từ văn bản ASR. Kết quả nên chứa `meetingId`, `revision`, `speakerLabel`, vector, model version và lý do loại các đoạn không đạt chất lượng.
-2. **Database:** migration mới tạo hồ sơ người dùng lại qua nhiều cuộc họp, các mẫu/vector đã xác nhận và ánh xạ theo meeting/revision. Bảng `speakers` hiện tại có thể tiếp tục đại diện cho speaker trong một meeting, nhưng cần liên kết tới hồ sơ người lâu dài. Với số người nhỏ trong một tổ chức, so sánh trực tiếp với từng hồ sơ là đủ cho bản đầu; chỉ thêm chỉ mục tìm vector khi đo thấy thực sự cần.
-3. **API:** thêm thao tác lấy danh sách speaker của meeting, gán/sửa/xóa tên và quản lý hồ sơ giọng. API transcript trả thêm `displayName`, `identityStatus` (`auto` hoặc `manager`) và `matchScore` (khi có), nhưng vẫn giữ `speakerLabel` để truy vết nhãn gốc.
-4. **Web:** tab transcript hiển thị tên tự nhận diện hoặc tên manager đã gán. Manager được nghe mẫu và sửa tên tại một chỗ; sau khi lưu, bộ lọc speaker và mọi đoạn liên quan cùng cập nhật.
-5. **Xử lý lại:** mỗi lần chạy diarization mới tạo revision mới cho ánh xạ. Tên đã xác nhận ở revision cũ chỉ là dữ liệu tham khảo để manager xem lại, không tự gán theo số thứ tự nhãn.
+#### A. Chế độ Realtime Streaming (`OnlineSpeakerTracker`)
 
-## 6. Giao diện và hành vi mong muốn
+Hiện tại `services/api/src/modules/realtime/speaker_tracker.py` duy trì `profiles: list[_SpeakerProfile]` để gom cụm động các nhãn `SPEAKER_01`, `SPEAKER_02` với ngưỡng `SAME_SPEAKER_SIMILARITY = 0.42`.
 
-Trong tab bản ghi, mỗi speaker có thể có ba trạng thái: **Chưa xác định**, **tên do hệ thống tự nhận diện**, **tên do manager gán hoặc sửa**. Ở lần đầu, manager bấm vào nhãn, nghe các đoạn mẫu, tìm hoặc tạo tên người, rồi lưu. Một thao tác gán tên phải cập nhật mọi đoạn của cùng nhãn trong **cuộc họp hiện tại** và tạo hồ sơ giọng để nhận diện ở các cuộc họp sau.
+Khi nâng cấp tính năng nhận diện:
+1. Lúc khởi tạo phiên ghi âm cho cuộc họp (`session.py`), API truy vấn toàn bộ `voice_profiles` đang `ACTIVE` của `organization_id` tương ứng và truyền vào `OnlineSpeakerTracker(enrolled_profiles=...)`.
+2. Khi có segment **partial** ($\ge 0.9\text{s}$) hoặc **final** ($\ge 1.2\text{s}$) có vector embedding `unit` từ WeSpeaker:
+   - **Bước ưu tiên 1 (Đối sánh danh bạ đã biết):** Tính điểm cosine $s_i = \langle \text{unit}, \vec{c}_i \rangle$ với tất cả hồ sơ đã đăng ký.
+   - Tìm ứng viên cao nhất ($s_1$) và cao nhì ($s_2$). Chỉ gán tên thật nếu thỏa **cả 2 điều kiện bảo thủ**:
+     - $s_1 \ge 0.48$ (`ENROLLED_MATCH_THRESHOLD`)
+     - Nếu có $\ge 2$ hồ sơ trong danh bạ: $s_1 - s_2 \ge 0.08$ (`ENROLLED_MARGIN_THRESHOLD`) để tránh gán nhầm giữa 2 giọng giống nhau.
+   - **Bước ưu tiên 2 (Fallback ẩn danh):** Nếu chưa đủ chắc chắn, tiếp tục chạy `_match_or_spawn` trên pool ẩn danh `SPEAKER_01`, `SPEAKER_02` như hiện tại.
+3. Khi gặp đoạn thoại dài hơn của người nói `SPEAKER_01` chưa nhận diện được ở câu đầu, ở các lượt nói tiếp theo khi centroid cụm `SPEAKER_01` tích lũy đủ thời lượng và vượt ngưỡng khớp với một nhân viên trong danh bạ, tracker có thể hồi tố gán tên thật cho cả cụm đó trong phiên.
 
-Nếu người dùng chạy lại diarization, số nhãn hoặc thứ tự nhãn có thể thay đổi. Ánh xạ cũ phải gắn với revision cũ; hệ thống yêu cầu kiểm tra lại kết quả mới, không tự mang `SPEAKER_00 → tên` sang revision mới.
+#### B. Chế độ Batch Worker (`PipelineRunner._diarize`)
 
-Khi kết quả nhận diện mơ hồ, giao diện hiển thị **Chưa xác định**, kèm nút nghe và gán tên. Tên tự gán phải có dấu hiệu “tự nhận diện” để phân biệt với tên do manager đã xác nhận.
+Trong `services/worker/src/pipelines/runner.py`, sau bước diarization chính (Gemini, Pyannote hoặc Nemotron) và căn chỉnh timestamp:
+1. Hệ thống có tập các nhãn cục bộ (`SPEAKER_01`, `SPEAKER_02`, ...) gắn trên các utterance.
+2. **Bước mới `_identify_enrolled_speakers`:**
+   - Với mỗi nhãn cục bộ (trừ `SPEAKER_UNKNOWN`), lọc ra tối đa 3–4 utterance sạch nhất có thời lượng $\ge 2.5\text{s}$ (lấy cửa sổ 3–4s ở giữa mỗi lượt nói).
+   - Trích xuất WeSpeaker embedding và tính centroid riêng cho từng nhãn cục bộ trong cuộc họp (kiểm tra tính nhất quán nội bộ của cụm đó).
+   - Tạo ma trận điểm cosine giữa `{cụm giọng cuộc họp}` $\times$ `{danh bạ voice_profiles ACTIVE}`.
+   - Áp dụng **gán 1-1 (Greedy Margin / Hungarian Matching)**:
+     - Sắp xếp các cặp `(cụm, hồ sơ)` theo điểm giảm dần.
+     - Một cặp được chấp nhận khi điểm $\ge 0.48$, chênh lệch với ứng viên hồ sơ thứ 2 của cụm đó $\ge 0.08$, và hồ sơ nhân viên đó chưa được gán cho một cụm giọng khác rõ hơn trong cùng cuộc họp.
+3. **Lưu kết quả & Bảo toàn truy vết:**
+   - Cập nhật bảng `speakers` của cuộc họp: giữ nguyên `provider_label = 'SPEAKER_01'`, điền `display_name = 'Nguyễn Văn A'`, `voice_profile_id = <uuid>`, `identity_source = 'AUTO'`, `match_confidence = 0.7420`.
+   - Do bước này chạy **trước** `INTELLIGENCE` (tóm tắt LLM) và `RAG_INDEXING`, toàn bộ **Tóm tắt cuộc họp, Quyết định, Việc cần làm (Action Items)** và **Tìm kiếm/Hỏi đáp RAG** sẽ tự động nhắc đúng tên *"Nguyễn Văn A"* thay vì *"SPEAKER_01"*.
 
-## 7. Kế hoạch phát triển theo giai đoạn
+### 3.5. Bước 4 — Sửa tay & Học bổ sung từ cuộc họp
 
-| Giai đoạn | Việc cần làm | Kết quả có thể kiểm tra |
-| --- | --- | --- |
-| 1. Gán tên thủ công | API lưu ánh xạ theo meeting/revision; UI nghe và gán tên cho nhãn speaker. | Manager gán `SPEAKER_00 → Nguyễn An`; toàn bộ transcript của meeting hiển thị tên đúng, kể cả sau khi tải lại trang. |
-| 2. Đăng ký giọng | Chọn đoạn audio sạch, chạy model embedding, lưu hồ sơ giọng đã xác nhận và phiên bản model. | Hồ sơ Nguyễn An có thể được dùng ở meeting khác; xóa hồ sơ thì hệ thống không dùng lại. |
-| 3. Tự gán tên | Tạo vector cho speaker mới, so khớp với hồ sơ cùng phạm vi tổ chức, áp ngưỡng và trả tên tự động hoặc **Chưa xác định**. | Cùng một người được tự gán đúng tên ở meeting mới dù nhãn `SPEAKER_00/01` đổi thứ tự. |
-| 4. Sửa lỗi và đo chất lượng | Cho manager sửa, ghi lịch sử, hiệu chỉnh ngưỡng trên tập họp thật. | Báo được tỷ lệ tự gán đúng, gán nhầm, bỏ trống và số lần manager phải sửa. |
+- **Ưu tiên chỉnh sửa của con người:** Tương tự `SPEAKER_CORRECTIONS` hiện có trong `runner.py`, mọi thao tác gán lại tên hoặc sửa nhãn thủ công của quản lý (`identity_source = 'MANUAL'`) luôn có độ ưu tiên cao nhất và không bị ghi đè khi đối sánh tự động chạy lại trong cùng revision.
+- **Nâng cấp chất lượng theo thời gian:** Tại trang chi tiết cuộc họp, với một nhãn còn `Chưa xác định` (hoặc `SPEAKER_02`) có nhiều câu nói rõ, quản lý có thể bấm **"Lưu thành giọng mẫu mới"** hoặc **"Bổ sung vào hồ sơ của nhân viên X"** chỉ bằng 1 cú click mà không cần nhân viên thu âm lại từ đầu.
 
-Mục tiêu sản phẩm là **tự gán tên**, không yêu cầu manager xác nhận lại mỗi cuộc họp. Trước khi bật chế độ này, cần hiệu chỉnh ngưỡng trên audio thật; trường hợp thiếu bằng chứng phải để **Chưa xác định** thay vì đoán tên.
+---
 
-## 8. Cách đánh giá trước khi dùng rộng
+## 4. Kiến trúc dữ liệu & Bảo toàn tương thích
 
-Tạo một tập cuộc họp đã được người nghe xác nhận danh tính, tách người hoặc ít nhất tách cuộc họp dùng để hiệu chỉnh ngưỡng khỏi cuộc họp dùng để đánh giá cuối. Đo riêng:
+| Khía cạnh | Giải pháp thiết kế |
+| --- | --- |
+| **Tách biệt phạm vi** | Bảng `voice_profiles` và `voice_profile_samples` quản lý giọng nói ở cấp **Organization**. Bảng `speakers` hiện tại tiếp tục quản lý speaker trong phạm vi **1 Meeting** và liên kết sang `voice_profiles` qua `voice_profile_id`. |
+| **Đồng bộ phiên bản Model** | Lưu cột `embedding_model` (`pyannote/wespeaker-voxceleb-resnet34-LM`) và `embedding_dim` (`256`) trên từng hồ sơ để không bao giờ so sánh chéo vector sinh ra từ 2 model khác nhau. |
+| **Không làm mất nhãn gốc** | Luôn lưu `provider_label` (`SPEAKER_01`) và `match_confidence` song song với `display_name`. Giao diện hiển thị badge phân biệt rõ **Tự nhận diện** vs **Quản lý đã xác nhận**. |
+| **Quyền riêng tư** | Chỉ thu thập mẫu giọng phục vụ ghi chú cuộc họp nội bộ tổ chức; hỗ trợ xem lại âm thanh mẫu, chỉnh sửa, lưu trữ (`ARCHIVED`) hoặc xóa vĩnh viễn cả file trên Object Storage lẫn vector trong DB. |
 
-- **Diarization:** hệ thống chia đúng các lượt người nói đến đâu. Sai ở bước này có thể làm bẩn mẫu giọng.
-- **Nhận diện:** trong các tên hệ thống đã tự gán, bao nhiêu tên đúng và bao nhiêu tên bị gán nhầm.
-- **Độ phủ:** bao nhiêu speaker được tự gán tên, bao nhiêu bị để **Chưa xác định**.
-- **Công sức của manager:** thời gian nghe, số lần sửa, mức giảm thao tác so với gán tên thủ công hoàn toàn.
-- **Điều kiện khó:** giọng ngắn, microphone khác nhau, tiếng ồn, nhiều người nói đồng thời, người mới và hai giọng tương tự.
+---
 
-Không công bố tỷ lệ chính xác hoặc chọn ngưỡng cố định trước khi đo trên dữ liệu họp thật của dự án. Cần kiểm tra cả trường hợp **người chưa từng đăng ký**; nếu hệ thống luôn chọn tên gần nhất thì sẽ gán nhầm người mới.
+## 5. Tài liệu liên quan
 
-## 9. Quyền riêng tư và giới hạn
-
-Hồ sơ giọng là dữ liệu nhạy cảm. Chỉ tạo hồ sơ khi có cơ sở cho phép phù hợp, giới hạn người được xem/sửa, bảo vệ khi lưu và truyền, quy định thời gian lưu, và cho phép xóa. Bản cài hiện tại còn thiếu một số kiểm soát phân quyền và vòng đời mẫu giọng; xem [tài liệu bảo mật](../06-security/security-privacy.md). Không đưa audio, vector giọng hoặc tên người vào log kỹ thuật.
-
-Nhận diện giọng ở đây dùng để **tự điền tên trong bản ghi**, không phải xác thực bảo mật. Một người có thể thay microphone, bị ốm, nói quá ít hoặc bị lẫn tiếng người khác; hệ thống có thể sai. Manager có thể sửa tên tự gán khi phát hiện lỗi.
-
-## 10. Tài liệu liên quan
-
-- [Diarization trong dự án](diarization.md) và [báo cáo triển khai hiện tại](../report/diarization-implementation.md).
-- [Nemotron 3 diarization đang thử trên máy phát triển](../report/nemotron-3-diarization.md).
-- [Mô hình dữ liệu](../05-data/data-model.md), [hợp đồng API](../04-api/api-contract.md) và [bảo mật](../06-security/security-privacy.md).
-- [pyannote.audio](https://github.com/pyannote/pyannote-audio) và [model speaker embedding của pyannote](https://huggingface.co/pyannote/embedding) để tham khảo kỹ thuật; đây chưa phải quyết định model cuối cùng cho tính năng.
+- **Kế hoạch triển khai chi tiết (Implementation Plan):** [voice-enrollment-implementation-plan.md](voice-enrollment-implementation-plan.md)
+- **Kiến trúc Diarization hiện tại:** [diarization.md](diarization.md) và [speaker-diarization-redesign.md](speaker-diarization-redesign.md)
+- **Mô hình dữ liệu & API:** [data-model.md](../05-data/data-model.md) và [api-contract.md](../04-api/api-contract.md)
