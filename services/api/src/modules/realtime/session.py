@@ -18,6 +18,7 @@ from core.config import Settings
 from modules.meetings.service import MeetingApplicationService
 from modules.realtime.gemini_live import GeminiLiveConnection, LiveAsrError
 from modules.realtime.speaker_tracker import (
+    EnrolledVoiceProfile,
     OnlineSpeakerTracker,
     SpeakerDecision,
     build_http_embedder,
@@ -36,6 +37,7 @@ class RecordingSession:
         session_id: str,
         service: MeetingApplicationService,
         config: Settings,
+        enrolled_profiles: list[EnrolledVoiceProfile] | None = None,
     ) -> None:
         self.meeting_id, self.revision, self.session_id = meeting_id, revision, session_id
         self.service, self.config = service, config
@@ -74,6 +76,9 @@ class RecordingSession:
                     config.realtime_speaker_embed_url,
                     config.realtime_speaker_embed_timeout_seconds,
                 ),
+                enrolled_profiles=list(enrolled_profiles or ()),
+                match_threshold=getattr(config, "voiceprint_match_threshold", 0.50),
+                match_margin=getattr(config, "voiceprint_match_margin", 0.08),
             )
             if config.realtime_speaker_diarization_enabled
             else None
@@ -96,6 +101,9 @@ class RecordingSession:
             "isFinal": self.finalized,
             "liveSpeakerDiarized": any(
                 row.get("speakerLabel") not in (None, "", "SPEAKER_UNKNOWN") for row in self.segments
+            ),
+            "speakerChangeDetected": bool(
+                self.speaker_tracker.speaker_change_detected if self.speaker_tracker else False
             ),
             "coverageComplete": self.finalized and not self.failed,
             "processingStatus": (
@@ -198,17 +206,41 @@ class RecordingSession:
             if not (decision.provisional and already_settled):
                 prev_label = row.get("speakerLabel")
                 prev_prov = bool(row.get("isSpeakerProvisional"))
-                if prev_label != decision.speaker_label or prev_prov != decision.provisional:
+                prev_name = row.get("speakerDisplayName")
+                prev_user = row.get("speakerUserId")
+                if (
+                    prev_label != decision.speaker_label
+                    or prev_prov != decision.provisional
+                    or prev_name != decision.display_name
+                    or prev_user != decision.user_id
+                ):
                     row["speakerLabel"] = decision.speaker_label
                     row["isSpeakerProvisional"] = decision.provisional
                     row["speakerRevision"] = int(row.get("speakerRevision") or 0) + 1
+                    if decision.display_name is not None:
+                        row["speakerDisplayName"] = decision.display_name
+                        row["speakerUserId"] = decision.user_id
+                        row["identitySource"] = decision.identity_source
+                        row["matchScore"] = decision.match_score
+                    elif prev_label != decision.speaker_label:
+                        row["speakerDisplayName"] = None
+                        row["speakerUserId"] = None
+                        row["identitySource"] = None
+                        row["matchScore"] = None
                     updated_targets.append(dict(row))
         if decision.retroactive_source_id and decision.retroactive_label:
             retro = self._find_segment(decision.retroactive_source_id)
-            if retro is not None and retro.get("speakerLabel") != decision.retroactive_label:
+            if retro is not None and (
+                retro.get("speakerLabel") != decision.retroactive_label
+                or retro.get("speakerDisplayName") != decision.display_name
+            ):
                 retro["speakerLabel"] = decision.retroactive_label
                 retro["isSpeakerProvisional"] = False
                 retro["speakerRevision"] = int(retro.get("speakerRevision") or 0) + 1
+                retro["speakerDisplayName"] = decision.display_name
+                retro["speakerUserId"] = decision.user_id
+                retro["identitySource"] = decision.identity_source
+                retro["matchScore"] = decision.match_score
                 updated_targets.append(dict(retro))
         if not updated_targets:
             return
@@ -266,15 +298,27 @@ class RecordingSession:
                 # Giữ lại nhãn đã đoán trên partial của cùng sourceId để tránh chớp nháy UI.
                 inherited_speaker = "SPEAKER_UNKNOWN"
                 inherited_provisional = False
+                inherited_display_name: str | None = None
+                inherited_user_id: str | None = None
+                inherited_identity_source: str | None = None
+                inherited_match_score: float | None = None
                 if self.partial and self.partial.get("sourceId") == source_id:
                     inherited_speaker = str(self.partial.get("speakerLabel") or "SPEAKER_UNKNOWN")
                     inherited_provisional = bool(self.partial.get("isSpeakerProvisional"))
+                    inherited_display_name = self.partial.get("speakerDisplayName")
+                    inherited_user_id = self.partial.get("speakerUserId")
+                    inherited_identity_source = self.partial.get("identitySource")
+                    inherited_match_score = self.partial.get("matchScore")
                 row: dict[str, Any] = {
                     "sourceId": source_id,
                     "text": text,
                     "startTime": start,
                     "endTime": end,
                     "speakerLabel": inherited_speaker,
+                    "speakerDisplayName": inherited_display_name,
+                    "speakerUserId": inherited_user_id,
+                    "identitySource": inherited_identity_source,
+                    "matchScore": inherited_match_score,
                     "isSpeakerProvisional": inherited_provisional,
                     "speakerRevision": int(self.partial.get("speakerRevision") or 0)
                     if self.partial and self.partial.get("sourceId") == source_id
@@ -485,6 +529,8 @@ class RecordingSessions:
         session_id: str,
         service: MeetingApplicationService,
         config: Settings,
+        *,
+        enrolled_profiles: list[EnrolledVoiceProfile] | None = None,
     ) -> RecordingSession:
         async with self.lock:
             key = (meeting_id, revision)
@@ -502,7 +548,14 @@ class RecordingSessions:
                 raise LiveAsrError(
                     "Phiên ASR trước đã ngắt. Bản thu cần được hoàn tất bằng xử lý file."
                 )
-            session = RecordingSession(meeting_id, revision, session_id, service, config)
+            session = RecordingSession(
+                meeting_id,
+                revision,
+                session_id,
+                service,
+                config,
+                enrolled_profiles=enrolled_profiles,
+            )
             self.sessions[key] = session
             try:
                 await session.open()

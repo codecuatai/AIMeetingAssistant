@@ -40,8 +40,10 @@ export function applyLiveTranscriptEvent(
     if (!existing) return previous;
     const incomingRev = segment.speakerRevision ?? 0;
     const currentRev = existing.speakerRevision ?? 0;
+    const identityAdded = !existing.speakerDisplayName && Boolean(segment.speakerDisplayName);
     if (
       incomingRev <= currentRev &&
+      !identityAdded &&
       !(existing.speakerLabel === "SPEAKER_UNKNOWN" && segment.speakerLabel !== "SPEAKER_UNKNOWN")
     ) {
       return previous;
@@ -51,6 +53,10 @@ export function applyLiveTranscriptEvent(
         ? {
             ...row,
             speakerLabel: segment.speakerLabel,
+            speakerDisplayName: segment.speakerDisplayName ?? null,
+            speakerUserId: segment.speakerUserId ?? null,
+            identitySource: segment.identitySource ?? null,
+            matchScore: segment.matchScore ?? null,
             isSpeakerProvisional: segment.isSpeakerProvisional,
             speakerRevision: incomingRev,
           }
@@ -83,7 +89,25 @@ export function applyLiveTranscriptEvent(
   )
     return previous;
   const segments = rows.filter((row) => row.sourceId !== segment.sourceId);
-  if (segment.text) segments.push(segment);
+  const keepExistingSpeaker =
+    existing &&
+    ((existing.speakerRevision ?? 0) > (segment.speakerRevision ?? 0) ||
+      (Boolean(existing.speakerDisplayName) &&
+        !segment.speakerDisplayName &&
+        existing.speakerLabel === segment.speakerLabel));
+  const mergedSegment = keepExistingSpeaker
+    ? {
+        ...segment,
+        speakerLabel: existing.speakerLabel,
+        speakerDisplayName: existing.speakerDisplayName,
+        speakerUserId: existing.speakerUserId,
+        identitySource: existing.identitySource,
+        matchScore: existing.matchScore,
+        isSpeakerProvisional: existing.isSpeakerProvisional,
+        speakerRevision: existing.speakerRevision,
+      }
+    : segment;
+  if (mergedSegment.text) segments.push(mergedSegment);
   segments.sort((left, right) => left.startTime - right.startTime);
   return {
     ...previous,

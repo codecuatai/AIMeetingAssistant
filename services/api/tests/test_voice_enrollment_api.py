@@ -9,7 +9,7 @@ import wave
 
 from fastapi.testclient import TestClient
 
-from dependencies import object_storage
+from dependencies import identity_service, object_storage
 from main import app
 from modules.voice import enrollment as voice_enrollment
 
@@ -241,3 +241,78 @@ def test_meeting_speakers_list_and_manual_assign() -> None:
         transcript = client.get(f"/api/v1/meetings/{meeting_id}/transcript", headers=admin_headers).json()
         assert transcript["utterances"][0]["speakerDisplayName"] == "Nguyễn Văn A"
         assert transcript["utterances"][0]["identitySource"] == "MANUAL"
+
+
+def test_list_organization_voice_profiles_is_org_scoped_and_independent_of_admin(monkeypatch) -> None:
+    """Admin không có voiceprint mở họp vẫn truy vấn được toàn bộ voiceprint ACTIVE của đúng doanh nghiệp."""
+    import asyncio
+
+    vectors: dict[str, list[float]] = {
+        "tai": [1.0] + [0.0] * 255,
+        "linh": [0.0, 1.0] + [0.0] * 254,
+        "pending": [0.0, 0.0, 1.0] + [0.0] * 253,
+        "other": [0.0, 0.0, 0.0, 1.0] + [0.0] * 252,
+    }
+    current_key = {"name": "tai"}
+
+    async def fake_embed(_pcm: bytes, _rate: int) -> list[float]:
+        return list(vectors[current_key["name"]])
+
+    monkeypatch.setattr(voice_enrollment, "build_http_embedder", lambda *_a, **_kw: fake_embed)
+
+    with TestClient(app) as client:
+        org_abc, member_tai, dept_id = _setup_enterprise_member(client, suffix="orgscope-abc")
+        org_other, member_other, _ = _setup_enterprise_member(client, suffix="orgscope-other")
+        admin_abc = {"Authorization": f"Bearer {org_abc['accessToken']}"}
+        admin_other = {"Authorization": f"Bearer {org_other['accessToken']}"}
+
+        # Thêm nhân viên 2 (gia linh) và nhân viên 3 (pending) vào cùng công ty ABC
+        member_linh = client.post(
+            "/api/v1/auth/register-member",
+            json={
+                "companyCode": org_abc["user"]["companyCode"],
+                "departmentId": dept_id,
+                "email": "gialinh.orgscope@corp.local",
+                "password": "MemberPassword123!",
+                "displayName": "Gia Linh",
+            },
+        ).json()
+        member_pending = client.post(
+            "/api/v1/auth/register-member",
+            json={
+                "companyCode": org_abc["user"]["companyCode"],
+                "departmentId": dept_id,
+                "email": "pending.orgscope@corp.local",
+                "password": "MemberPassword123!",
+                "displayName": "Chưa Duyệt",
+            },
+        ).json()
+
+        # Duyệt tài khoản ACTIVE cho Văn Tài, Gia Linh và thành viên công ty khác; giữ member_pending ở PENDING
+        assert client.post(f"/api/v1/org/members/{member_tai['user']['id']}/approve", headers=admin_abc).status_code == 200
+        assert client.post(f"/api/v1/org/members/{member_linh['user']['id']}/approve", headers=admin_abc).status_code == 200
+        assert client.post(f"/api/v1/org/members/{member_other['user']['id']}/approve", headers=admin_other).status_code == 200
+
+        # Enroll giọng cho cả 4 nhân viên (Admin không enroll!)
+        for key, member_payload in [
+            ("tai", member_tai),
+            ("linh", member_linh),
+            ("pending", member_pending),
+            ("other", member_other),
+        ]:
+            current_key["name"] = key
+            resp = client.post(
+                "/api/v1/users/me/voice-profile",
+                content=_make_wav(6.0),
+                headers={"Authorization": f"Bearer {member_payload['accessToken']}", "Content-Type": "audio/wav"},
+            )
+            assert resp.status_code == 201, resp.text
+
+        # Truy vấn danh sách voiceprint của công ty ABC -> chỉ gồm Văn Tài + Gia Linh (ACTIVE), không có Pending hay công ty khác!
+        profiles = asyncio.run(
+            identity_service.list_organization_voice_profiles(org_abc["user"]["organizationId"])
+        )
+        returned_ids = {item["userId"] for item in profiles}
+        assert returned_ids == {member_tai["user"]["id"], member_linh["user"]["id"]}
+        assert member_pending["user"]["id"] not in returned_ids
+        assert member_other["user"]["id"] not in returned_ids

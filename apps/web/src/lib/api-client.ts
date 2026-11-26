@@ -28,6 +28,10 @@ export interface ApiTranscriptPreview {
     endTime: number;
     text: string;
     speakerLabel: string;
+    speakerDisplayName?: string | null;
+    speakerUserId?: string | null;
+    identitySource?: string | null;
+    matchScore?: number | null;
     isFinal?: boolean;
     isSpeakerProvisional?: boolean;
     speakerRevision?: number;

@@ -1480,3 +1480,44 @@ class PostgresIdentityRepository:
             ).scalar_one_or_none()
         return str(object_key) if object_key else None
 
+    async def list_organization_voice_profiles(
+        self,
+        organization_id: str,
+        *,
+        embedding_model: str = "pyannote/wespeaker-voxceleb-resnet34-LM",
+    ) -> list[dict[str, object]]:
+        """Lấy toàn bộ voiceprint của nhân viên ACTIVE thuộc đúng doanh nghiệp (chống rò rỉ cross-org)."""
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT vp.user_id, u.display_name, m.department_id, vp.embedding::text AS embedding_text "
+                        "FROM user_voice_profiles vp "
+                        "JOIN organization_memberships m "
+                        "  ON m.user_id = vp.user_id AND m.organization_id = vp.organization_id "
+                        "JOIN users u ON u.id = vp.user_id "
+                        "WHERE vp.organization_id = :org_id "
+                        "  AND vp.embedding_model = :model "
+                        "  AND m.status = 'ACTIVE' "
+                        "  AND u.deleted_at IS NULL "
+                        "ORDER BY u.display_name ASC"
+                    ),
+                    {"org_id": UUID(organization_id), "model": embedding_model},
+                )
+            ).mappings().all()
+        results: list[dict[str, object]] = []
+        for row in rows:
+            raw_vec = str(row["embedding_text"] or "").strip("[]")
+            embedding = [float(x) for x in raw_vec.split(",") if x.strip()] if raw_vec else []
+            if not embedding:
+                continue
+            results.append(
+                {
+                    "userId": str(row["user_id"]),
+                    "displayName": str(row["display_name"]),
+                    "departmentId": str(row["department_id"]) if row["department_id"] else None,
+                    "embedding": embedding,
+                }
+            )
+        return results
+

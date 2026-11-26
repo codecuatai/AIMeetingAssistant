@@ -9,10 +9,11 @@ from uuid import UUID
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from core.config import settings
-from dependencies import meeting_service
+from dependencies import identity_service, meeting_service
 from modules.meetings.service import MeetingNotFound
 from modules.realtime.gemini_live import LiveAsrError
 from modules.realtime.session import recording_sessions
+from modules.realtime.speaker_tracker import build_enrolled_profiles
 
 router = APIRouter()
 
@@ -42,8 +43,20 @@ async def recording_stream(websocket: WebSocket, meeting_id: str) -> None:
             "pcm_s16le",
         ):
             raise LiveAsrError("Audio phải là PCM16 mono 16 kHz.")
+        enrolled_profiles = []
+        if record.organization_id:
+            with suppress(Exception):
+                raw_profiles = await identity_service.list_organization_voice_profiles(
+                    record.organization_id
+                )
+                enrolled_profiles = build_enrolled_profiles(raw_profiles)
         session = await recording_sessions.acquire(
-            meeting_id, record.pipeline_revision, session_id, meeting_service, settings
+            meeting_id,
+            record.pipeline_revision,
+            session_id,
+            meeting_service,
+            settings,
+            enrolled_profiles=enrolled_profiles,
         )
         owner, queue = recording_sessions.attach(session)
         await websocket.send_json(

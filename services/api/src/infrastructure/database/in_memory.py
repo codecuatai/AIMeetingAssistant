@@ -503,6 +503,30 @@ class InMemoryIdentityRepository:
         removed = self._voice_profiles.pop((user_id, organization_id), None)
         return removed.sample_object_key if removed else None
 
+    def list_organization_voice_profiles(
+        self,
+        organization_id: str,
+        *,
+        embedding_model: str = "pyannote/wespeaker-voxceleb-resnet34-LM",
+    ) -> list[dict[str, object]]:
+        """Lấy toàn bộ voiceprint của nhân viên ACTIVE trong đúng tổ chức."""
+        results: list[dict[str, object]] = []
+        for member in sorted(self._org_members(organization_id), key=lambda m: m.display_name):
+            if member.membership_status != "ACTIVE":
+                continue
+            profile = self._voice_profiles.get((member.id, organization_id))
+            if profile is None or profile.embedding_model != embedding_model or not profile.embedding:
+                continue
+            results.append(
+                {
+                    "userId": member.id,
+                    "displayName": member.display_name,
+                    "departmentId": member.department_id,
+                    "embedding": list(profile.embedding),
+                }
+            )
+        return results
+
     def create(
         self,
         email: str,

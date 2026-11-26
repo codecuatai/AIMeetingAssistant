@@ -6,7 +6,10 @@ import math
 
 import pytest
 
-from modules.realtime.speaker_tracker import OnlineSpeakerTracker
+from modules.realtime.speaker_tracker import (
+    EnrolledVoiceProfile,
+    OnlineSpeakerTracker,
+)
 
 
 def _voice_pcm(samples: int = 24000) -> bytes:
@@ -143,3 +146,84 @@ async def test_partial_spike_does_not_pollute_final_speaker_profiles():
     f2 = await tracker.classify_final("s2", 2.5, 5.0, lambda s, e: b"F" + _voice_pcm(16000))
     assert f2 is not None and f2.speaker_label == "SPEAKER_01"
     assert [prof.label for prof in tracker.profiles] == ["SPEAKER_01"]
+
+
+@pytest.mark.asyncio
+async def test_realtime_voiceprint_identifies_two_enrolled_employees_on_single_mic():
+    """Hai nhân viên cùng nói vào 1 mic laptop phải được tách và gán tên ngay realtime."""
+    enrolled = [
+        EnrolledVoiceProfile(user_id="u-tai", display_name="văn tài", embedding=_basis(0)),
+        EnrolledVoiceProfile(user_id="u-linh", display_name="gia linh", embedding=_basis(1)),
+    ]
+
+    async def fake_embed(pcm: bytes, sr: int) -> list[float] | None:
+        if pcm[:1] == b"T":
+            return _basis(0)
+        if pcm[:1] == b"L":
+            return _basis(1)
+        return _basis(4)  # Khách ngoài
+
+    tracker = OnlineSpeakerTracker(embedder=fake_embed, enrolled_profiles=enrolled)
+    # Mô phỏng chỉ thu từ mic laptop (remote_rms = 0.0 -> channel == "mic")
+    tracker.record_channel_activity(0, 160_000, mic_rms=0.08, remote_rms=0.0)
+
+    # Partial 1.2s của văn tài -> nhận diện tạm tính ngay
+    p1 = await tracker.classify_partial("s1", 0.0, 1.2, lambda s, e: b"T" + _voice_pcm(16000))
+    assert p1 is not None
+    assert p1.provisional is True
+    assert p1.display_name == "văn tài"
+    assert p1.user_id == "u-tai"
+    assert p1.identity_source == "AUTO_VOICEPRINT"
+
+    # Final s1 của văn tài -> SPEAKER_01 + văn tài
+    f1 = await tracker.classify_final("s1", 0.0, 2.5, lambda s, e: b"T" + _voice_pcm(16000))
+    assert f1 is not None
+    assert f1.speaker_label == "SPEAKER_01"
+    assert f1.display_name == "văn tài"
+    assert f1.user_id == "u-tai"
+
+    # Final s2 của gia linh trên CÙNG mic -> tách SPEAKER_02 + gia linh (không bị ép thành SPEAKER_01!)
+    f2 = await tracker.classify_final("s2", 3.0, 5.5, lambda s, e: b"L" + _voice_pcm(16000))
+    assert f2 is not None
+    assert f2.speaker_label == "SPEAKER_02"
+    assert f2.display_name == "gia linh"
+    assert f2.user_id == "u-linh"
+
+    # Final s3 của khách ngoài -> không gán nhầm tên văn tài / gia linh
+    f3 = await tracker.classify_final("s3", 6.0, 8.5, lambda s, e: b"G" + _voice_pcm(16000))
+    assert f3 is not None
+    assert f3.speaker_label == "SPEAKER_03"
+    assert f3.display_name is None
+    assert f3.user_id is None
+
+
+@pytest.mark.asyncio
+async def test_partial_sliding_window_detects_intra_segment_speaker_change():
+    """Khi 2 người nói liền nhau trong cùng 1 segment partial dài, tracker phải bật cờ speaker_change_detected."""
+    enrolled = [
+        EnrolledVoiceProfile(user_id="u-tai", display_name="văn tài", embedding=_basis(0)),
+        EnrolledVoiceProfile(user_id="u-linh", display_name="gia linh", embedding=_basis(1)),
+    ]
+
+    async def fake_embed(pcm: bytes, sr: int) -> list[float] | None:
+        return _basis(0) if pcm[:1] == b"T" else _basis(1)
+
+    def slice_fn(start: float, end: float) -> bytes | None:
+        return (b"T" if start < 2.5 else b"L") + _voice_pcm(16000)
+
+    tracker = OnlineSpeakerTracker(embedder=fake_embed, enrolled_profiles=enrolled)
+    p0 = await tracker.classify_partial("s1", 0.0, 1.2, slice_fn)
+    assert p0 is not None and p0.display_name == "văn tài"
+    assert tracker.speaker_change_detected is False
+
+    # Bucket 1 (2.8s): vẫn đầu đoạn -> văn tài
+    p1 = await tracker.classify_partial("s1", 0.0, 2.8, slice_fn)
+    assert p1 is not None and p1.display_name == "văn tài"
+    assert tracker.speaker_change_detected is False
+
+    # Bucket 2 (5.8s): cửa sổ trượt cuối (2.8..5.8s) là giọng gia linh -> bật speaker_change_detected!
+    assert tracker.should_classify_partial("s1", 0.0, 5.8)
+    p2 = await tracker.classify_partial("s1", 0.0, 5.8, slice_fn)
+    assert p2 is not None and p2.display_name == "gia linh"
+    assert p2.speaker_change_detected is True
+    assert tracker.speaker_change_detected is True
