@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     realtime_speaker_diarization_enabled: bool = True
     realtime_speaker_embed_url: str = ""
     realtime_speaker_embed_timeout_seconds: float = Field(default=1.5, gt=0, le=10)
+    voiceprint_match_threshold: float = Field(default=0.50, ge=0.0, le=1.0)
+    voiceprint_match_margin: float = Field(default=0.08, ge=0.0, le=1.0)
     embedding_dimension: int = 1536
     default_organization_slug: str = "local"
     default_organization_name: str = "Local organization"

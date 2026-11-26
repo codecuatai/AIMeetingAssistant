@@ -19,6 +19,8 @@ x-ai-environment: &ai-environment
   REALTIME_ASR_RECONNECT_SECONDS: ${REALTIME_ASR_RECONNECT_SECONDS:-10}
   REALTIME_SPEAKER_DIARIZATION_ENABLED: ${REALTIME_SPEAKER_DIARIZATION_ENABLED:-true}
   REALTIME_SPEAKER_EMBED_URL: ${REALTIME_SPEAKER_EMBED_URL:-http://speaker-embed:8770}
+  VOICEPRINT_MATCH_THRESHOLD: ${VOICEPRINT_MATCH_THRESHOLD:-0.50}
+  VOICEPRINT_MATCH_MARGIN: ${VOICEPRINT_MATCH_MARGIN:-0.08}
   LLM_REQUEST_TIMEOUT_SECONDS: ${LLM_REQUEST_TIMEOUT_SECONDS:-300}
   MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-450000000}
   MAX_MEDIA_BYTES: ${MAX_MEDIA_BYTES:-450000000}
@@ -141,7 +143,7 @@ services:
       SPEAKER_EMBED_PORT: "8770"
       LOG_LEVEL: INFO
     volumes:
-      - ./models/diarization:/app/models/diarization:ro
+      - ./models/diarization:/app/models/diarization
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8770/health')\""]
       interval: 10s

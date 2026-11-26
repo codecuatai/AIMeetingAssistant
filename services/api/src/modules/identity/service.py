@@ -580,3 +580,17 @@ class IdentityApplicationService:
     async def delete_voice_profile(self, user: UserResponse) -> str | None:
         """Xóa hồ sơ giọng nói của nhân viên và trả về object_key cần dọn trên S3 (nếu có)."""
         return await _resolve(self.repository.delete_voice_profile(user.id, user.organization_id))
+
+    async def list_organization_voice_profiles(
+        self,
+        organization_id: str,
+        *,
+        embedding_model: str = "pyannote/wespeaker-voxceleb-resnet34-LM",
+    ) -> list[dict[str, object]]:
+        """Lấy danh sách voiceprint nhân viên ACTIVE thuộc doanh nghiệp (không phụ thuộc người tạo họp)."""
+        return await _resolve(
+            self.repository.list_organization_voice_profiles(
+                organization_id,
+                embedding_model=embedding_model,
+            )
+        )

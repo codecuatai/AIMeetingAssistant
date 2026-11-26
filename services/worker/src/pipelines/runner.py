@@ -29,8 +29,11 @@ from pipelines.speaker_diarization.auto_merge import build_verification_audio, h
 from pipelines.speaker_diarization.acoustic import verify_audio_speakers
 from pipelines.speaker_diarization.identification import (
     DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_MATCH_MARGIN,
+    DEFAULT_MATCH_THRESHOLD,
     VoiceprintCandidate,
     identify_audio_speakers,
+    split_long_turns_by_voiceprints,
 )
 from pipelines.speaker_diarization.models import SpeakerTurn
 from pipelines.speaker_diarization.numbering import normalize_one_based_speakers
@@ -178,17 +181,22 @@ class PipelineRunner:
             turns = self.diarizer.diarize(normalized["objectKey"], min_speakers=min_speakers, max_speakers=max_speakers)
             automatic = self._auto_merge_speakers(meeting_id, revision, normalized["objectKey"], turns)
             aligned = split_transcript_at_speaker_turns(transcript.output["segments"], turns)
+            candidates, _ = self._load_org_voiceprints(meeting_id)
+            aligned, voiceprint_split = self._split_by_org_voiceprints(
+                normalized["objectKey"], aligned, candidates
+            )
             aligned, speaker_verification = self._verify_acoustic(normalized["objectKey"], aligned)
             aligned = normalize_one_based_speakers(aligned)
             rows = self._correct_speakers(meeting_id, revision, aligned, automatic)
             speaker_identities, speaker_identification = self._identify_speakers(
-                meeting_id, normalized["objectKey"], rows
+                meeting_id, normalized["objectKey"], rows, candidates=candidates
             )
             output = {
                 "segments": rows,
                 "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
                 "speakerRange": {"min": min_speakers, "max": max_speakers},
                 "speakerVerification": speaker_verification,
+                "voiceprintSplit": voiceprint_split,
                 "speakerIdentification": speaker_identification,
                 "_ai": self._ai_metadata("SPEAKER_DIARIZATION"),
             }
@@ -516,6 +524,7 @@ class PipelineRunner:
                     "count": len(rows),
                     "source": "realtime_preview",
                     "liveDiarized": bool(realtime_preview.output.get("liveSpeakerDiarized")),
+                    "speakerChangeDetected": bool(realtime_preview.output.get("speakerChangeDetected")),
                     "_ai": {
                         "provider": str(realtime_preview.output.get("asrProvider", "gemini_live")),
                         "model": str(realtime_preview.output.get("asrModel", "gemini-3.5-transcribe-live")),
@@ -651,21 +660,16 @@ class PipelineRunner:
             logging.getLogger(__name__).warning("Acoustic speaker verification unavailable; retaining primary labels", exc_info=True)
             return rows, {"status": "unavailable"}
 
-    def _identify_speakers(
-        self,
-        meeting_id: str,
-        normalized_key: str,
-        rows: list[dict[str, Any]],
-    ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-        """Đối chiếu nhãn speaker với danh sách voiceprint nhân viên cùng doanh nghiệp."""
+    def _load_org_voiceprints(self, meeting_id: str) -> tuple[list[VoiceprintCandidate], str | None]:
+        """Tải danh sách voiceprint nhân viên ACTIVE trong đúng doanh nghiệp của cuộc họp."""
         voice_profiles_loader = getattr(self.meetings, "voice_profiles", None)
         if voice_profiles_loader is None:
-            return {}, {"status": "skipped", "reason": "store_unsupported"}
+            return [], "store_unsupported"
         try:
             meeting = self.meetings.meeting(meeting_id)
             org_id = meeting.get("organizationId")
             if not org_id:
-                return {}, {"status": "skipped", "reason": "missing_organization"}
+                return [], "missing_organization"
             raw_profiles = voice_profiles_loader(org_id, embedding_model=DEFAULT_EMBEDDING_MODEL)
             candidates = [
                 VoiceprintCandidate(
@@ -677,7 +681,69 @@ class PipelineRunner:
                 for item in raw_profiles
             ]
             if not candidates:
-                return {}, {"status": "skipped", "reason": "no_enrolled_profiles"}
+                return [], "no_enrolled_profiles"
+            return candidates, None
+        except Exception:
+            logging.getLogger(__name__).warning("Unable to load org voiceprints", exc_info=True)
+            return [], "unavailable"
+
+    def _split_by_org_voiceprints(
+        self,
+        normalized_key: str,
+        rows: list[dict[str, Any]],
+        candidates: list[VoiceprintCandidate],
+        *,
+        force: bool = False,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Tách các đoạn thoại dài khi diarization chỉ thấy <= 1 speaker dù có >= 2 voiceprint trong doanh nghiệp."""
+        if len(candidates) < 2:
+            return rows, {"status": "skipped", "reason": "fewer_than_two_enrolled_profiles"}
+        distinct_speakers = {
+            str(row.get("speakerLabel"))
+            for row in rows
+            if str(row.get("speakerLabel") or "SPEAKER_UNKNOWN") != "SPEAKER_UNKNOWN"
+        }
+        has_splittable = any(
+            float(row.get("endTime", 0.0)) - float(row.get("startTime", 0.0)) >= 6.0
+            for row in rows
+        )
+        if not force and (len(distinct_speakers) >= 2 or not has_splittable):
+            return rows, {"status": "skipped", "reason": "already_multi_speaker_or_short"}
+        try:
+            settings = getattr(self, "settings", None)
+            return split_long_turns_by_voiceprints(
+                rows,
+                self.objects.get(normalized_key),
+                candidates,
+                embed_url=getattr(settings, "speaker_embed_url", "") if settings else "",
+                model_dir=getattr(settings, "acoustic_model_dir", "") if settings else "",
+                threshold=getattr(settings, "voiceprint_match_threshold", DEFAULT_MATCH_THRESHOLD)
+                if settings
+                else DEFAULT_MATCH_THRESHOLD,
+                margin=getattr(settings, "voiceprint_match_margin", DEFAULT_MATCH_MARGIN)
+                if settings
+                else DEFAULT_MATCH_MARGIN,
+            )
+        except Exception:
+            logging.getLogger(__name__).warning("Voiceprint turn splitting unavailable", exc_info=True)
+            return rows, {"status": "unavailable"}
+
+    def _identify_speakers(
+        self,
+        meeting_id: str,
+        normalized_key: str,
+        rows: list[dict[str, Any]],
+        *,
+        candidates: list[VoiceprintCandidate] | None = None,
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+        """Đối chiếu nhãn speaker với danh sách voiceprint nhân viên cùng doanh nghiệp."""
+        if candidates is None:
+            candidates, skip_reason = self._load_org_voiceprints(meeting_id)
+            if skip_reason is not None:
+                return {}, {"status": "skipped" if skip_reason != "unavailable" else "unavailable", "reason": skip_reason}
+        elif not candidates:
+            return {}, {"status": "skipped", "reason": "no_enrolled_profiles"}
+        try:
             settings = getattr(self, "settings", None)
             matches, audit = identify_audio_speakers(
                 rows,
@@ -685,6 +751,12 @@ class PipelineRunner:
                 candidates,
                 embed_url=getattr(settings, "speaker_embed_url", "") if settings else "",
                 model_dir=getattr(settings, "acoustic_model_dir", "") if settings else "",
+                threshold=getattr(settings, "voiceprint_match_threshold", DEFAULT_MATCH_THRESHOLD)
+                if settings
+                else DEFAULT_MATCH_THRESHOLD,
+                margin=getattr(settings, "voiceprint_match_margin", DEFAULT_MATCH_MARGIN)
+                if settings
+                else DEFAULT_MATCH_MARGIN,
             )
             serialized = {
                 label: {
@@ -788,6 +860,8 @@ class PipelineRunner:
     def _has_usable_live_speakers(self, transcript: dict[str, Any]) -> bool:
         if transcript.get("source") != "realtime_preview":
             return False
+        if transcript.get("speakerChangeDetected"):
+            return False
         segments = [row for row in transcript.get("segments", ()) if not row.get("isRetracted")]
         if not segments:
             return False
@@ -797,7 +871,16 @@ class PipelineRunner:
         ]
         if not known:
             return False
-        return len(known) / len(segments) >= 0.75
+        if len(known) / len(segments) < 0.75:
+            return False
+        distinct_speakers = {str(row.get("speakerLabel")) for row in known}
+        has_long_segment = any(
+            float(row.get("endTime", 0.0)) - float(row.get("startTime", 0.0)) > 12.0
+            for row in segments
+        )
+        if len(distinct_speakers) < 2 and has_long_segment:
+            return False
+        return True
 
     def _diarize(self, meeting_id: str, normalized: dict[str, Any], transcript: dict[str, Any], revision: int = 1) -> dict[str, Any]:
         """Gắn nhãn người nói cho đoạn ASR bằng thời gian chồng lấp hoặc dùng nhãn live đã chốt."""
@@ -826,17 +909,25 @@ class PipelineRunner:
                 turns = self.diarizer.diarize(normalized["objectKey"])
             automatic = self._auto_merge_speakers(meeting_id, revision, normalized["objectKey"], turns)
             aligned = split_transcript_at_speaker_turns(transcript["segments"], turns)
+        candidates, _ = self._load_org_voiceprints(meeting_id)
+        aligned, voiceprint_split = self._split_by_org_voiceprints(
+            normalized["objectKey"],
+            aligned,
+            candidates,
+            force=bool(transcript.get("speakerChangeDetected")),
+        )
         aligned, speaker_verification = self._verify_acoustic(normalized["objectKey"], aligned)
         aligned = normalize_one_based_speakers(aligned)
         rows = self._correct_speakers(meeting_id, revision, aligned, automatic)
         speaker_identities, speaker_identification = self._identify_speakers(
-            meeting_id, normalized["objectKey"], rows
+            meeting_id, normalized["objectKey"], rows, candidates=candidates
         )
         self._persist_utterances(meeting_id, rows, speaker_identities)
         output: dict[str, Any] = {
             "segments": rows,
             "speakerCount": len({row["speakerLabel"] for row in rows if row["speakerLabel"] != "SPEAKER_UNKNOWN"}),
             "speakerVerification": speaker_verification,
+            "voiceprintSplit": voiceprint_split,
             "speakerIdentification": speaker_identification,
         }
         if ai_meta is not None:

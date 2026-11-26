@@ -568,10 +568,16 @@ export function LiveRecordingPanel({
           <div className={styles.liveFeedBody}>
             {livePreview?.segments?.length ? (
               livePreview.segments.slice(-4).map((segment, index) => {
+                const hasDisplayName = Boolean(segment.speakerDisplayName);
                 const knownSpeaker =
-                  segment.speakerLabel && segment.speakerLabel !== "SPEAKER_UNKNOWN"
+                  segment.speakerDisplayName ||
+                  (segment.speakerLabel && segment.speakerLabel !== "SPEAKER_UNKNOWN"
                     ? segment.speakerLabel
-                    : null;
+                    : null);
+                const scoreText =
+                  hasDisplayName && typeof segment.matchScore === "number"
+                    ? ` · ${Math.round(segment.matchScore * 100)}%`
+                    : "";
                 return (
                   <p
                     key={segment.sourceId ?? `live-${index}`}
@@ -579,11 +585,16 @@ export function LiveRecordingPanel({
                   >
                     <span className="mono-num">{formatRecordingTime(segment.startTime ?? 0)}</span>
                     <span
-                      className={`${styles.liveSpeakerTag} mono-num ${
+                      className={`${styles.liveSpeakerTag} ${hasDisplayName ? "" : "mono-num"} ${
                         knownSpeaker ? styles.isKnown : ""
                       }`}
+                      title={
+                        hasDisplayName && segment.speakerLabel
+                          ? `${segment.speakerDisplayName} (${segment.speakerLabel})`
+                          : undefined
+                      }
                     >
-                      {knownSpeaker ?? "Đang nhận dạng..."}
+                      {knownSpeaker ? `${knownSpeaker}${scoreText}` : "Đang nhận dạng..."}
                     </span>
                     <span>
                       {segment.text}

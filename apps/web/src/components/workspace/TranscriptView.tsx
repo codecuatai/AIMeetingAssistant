@@ -130,6 +130,16 @@ function TranscriptViewComponent({
     () => ["Tất cả", ...Array.from(new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])))],
     [transcript],
   );
+  const speakerNameByLabel = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of transcript) {
+      const base = row.speakerLabel.split(" · ")[0];
+      if (row.speakerDisplayName && !map.has(base)) {
+        map.set(base, row.speakerDisplayName);
+      }
+    }
+    return map;
+  }, [transcript]);
   const turns = useMemo(() => groupSpeakerTurns(transcript), [transcript]);
   const livePreviewVisible = transcript.some((segment) => segment.isLive);
   const mergeOptions = speakers.filter(
@@ -449,18 +459,23 @@ function TranscriptViewComponent({
         </div>
 
         <div className={styles.speakerChips} role="group" aria-label="Lọc theo người nói">
-          {speakers.map((speaker) => (
-            <button
-              key={speaker}
-              type="button"
-              className={`${styles.speakerChip} ${activeSpeaker === speaker ? styles.active : ""}`}
-              onClick={() => setActiveSpeaker(speaker)}
-            >
-              {speaker === "SPEAKER_UNKNOWN" && (liveRecording || livePreviewVisible)
-                ? "Đang nhận dạng..."
-                : speaker}
-            </button>
-          ))}
+          {speakers.map((speaker) => {
+            const displayName = speakerNameByLabel.get(speaker);
+            return (
+              <button
+                key={speaker}
+                type="button"
+                className={`${styles.speakerChip} ${activeSpeaker === speaker ? styles.active : ""}`}
+                onClick={() => setActiveSpeaker(speaker)}
+              >
+                {speaker === "SPEAKER_UNKNOWN" && (liveRecording || livePreviewVisible)
+                  ? "Đang nhận dạng..."
+                  : displayName
+                    ? `${displayName} (${speaker})`
+                    : speaker}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -479,6 +494,8 @@ function TranscriptViewComponent({
           const isSelected = turn.segments.some((segment) => segment.sourceId === activeSource);
           const turnText = turn.segments.map((segment) => segment.text.trim()).join(" ");
           const threadColor = speakerBorderColor(turn.speakerLabel.split(" · ")[0]);
+          const turnIdentity =
+            turn.segments.find((segment) => Boolean(segment.speakerDisplayName)) ?? turn.segments[0];
 
           return (
             <article
@@ -502,24 +519,24 @@ function TranscriptViewComponent({
                     {turn.speakerLabel === "SPEAKER_UNKNOWN" &&
                     turn.segments.some((segment) => segment.isLive)
                       ? "Đang nhận dạng..."
-                      : (turn.segments[0]?.speakerDisplayName || turn.speakerLabel)}
-                    {turn.segments[0]?.speakerDisplayName && (
+                      : (turnIdentity?.speakerDisplayName || turn.speakerLabel)}
+                    {turnIdentity?.speakerDisplayName && (
                       <small style={{ marginLeft: 6, fontWeight: 400, color: "var(--ink-muted)" }}>
                         ({turn.speakerLabel})
                       </small>
                     )}
-                    {turn.segments[0]?.identitySource === "AUTO_VOICEPRINT" && (
+                    {turnIdentity?.identitySource === "AUTO_VOICEPRINT" && (
                       <span
                         className="status-badge is-accent"
                         style={{ marginLeft: 8, fontSize: 11, verticalAlign: "middle" }}
                       >
                         Tự nhận diện
-                        {typeof turn.segments[0].matchScore === "number"
-                          ? ` · ${Math.round(turn.segments[0].matchScore * 100)}%`
+                        {typeof turnIdentity.matchScore === "number"
+                          ? ` · ${Math.round(turnIdentity.matchScore * 100)}%`
                           : ""}
                       </span>
                     )}
-                    {turn.segments[0]?.identitySource === "MANUAL" && (
+                    {turnIdentity?.identitySource === "MANUAL" && (
                       <span
                         className="status-badge is-ok"
                         style={{ marginLeft: 8, fontSize: 11, verticalAlign: "middle" }}
