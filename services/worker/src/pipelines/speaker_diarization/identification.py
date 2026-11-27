@@ -18,11 +18,12 @@ from .acoustic import _cosine, _inference, _unit, _window
 logger = logging.getLogger(__name__)
 
 DEFAULT_EMBEDDING_MODEL = "pyannote/wespeaker-voxceleb-resnet34-LM"
-DEFAULT_MATCH_THRESHOLD = 0.50
+DEFAULT_MATCH_THRESHOLD = 0.48
 DEFAULT_MATCH_MARGIN = 0.08
 MIN_SEGMENT_SECONDS = 2.0
+FALLBACK_MIN_SEGMENT_SECONDS = 1.2
 MULTI_WINDOW_MIN_SECONDS = 8.0
-MAX_SEGMENTS_PER_SPEAKER = 3
+MAX_SEGMENTS_PER_SPEAKER = 4
 SPLIT_MIN_SEGMENT_SECONDS = 6.0
 SPLIT_WINDOW_SECONDS = 2.5
 SPLIT_STEP_SECONDS = 1.5
@@ -53,11 +54,22 @@ def _speaker_centroid(
     segments: list[dict[str, Any]],
     embedding_fn: Callable[[float, float], Any],
 ) -> np.ndarray | None:
-    """Tính vector trung bình chuẩn hóa L2 từ tối đa 3 đoạn nói dài nhất (>= 2 giây), lấy đa cửa sổ với đoạn dài."""
-    eligible = sorted(
-        (row for row in segments if float(row["endTime"]) - float(row["startTime"]) >= MIN_SEGMENT_SECONDS),
+    """Tính vector trung bình chuẩn hóa L2 từ tối đa 4 đoạn dài >= 2.0s (fallback >= 1.2s), đa cửa sổ với đoạn dài."""
+    ordered = sorted(
+        segments,
         key=lambda row: float(row["endTime"]) - float(row["startTime"]),
         reverse=True,
+    )
+    long_enough = [
+        row for row in ordered if float(row["endTime"]) - float(row["startTime"]) >= MIN_SEGMENT_SECONDS
+    ]
+    eligible = (
+        long_enough
+        or [
+            row
+            for row in ordered
+            if float(row["endTime"]) - float(row["startTime"]) >= FALLBACK_MIN_SEGMENT_SECONDS
+        ]
     )[:MAX_SEGMENTS_PER_SPEAKER]
     if not eligible:
         return None
@@ -253,7 +265,7 @@ def _build_audio_embedding_fn(
     def embedding(start: float, end: float) -> np.ndarray:
         nonlocal local_infer, torch_mod
         first, last = max(0, round(start * rate)), min(len(samples), round(end * rate))
-        if last - first < rate:
+        if last - first < int(0.8 * rate):
             return np.array([], dtype=np.float32)
         key = (first, last)
         if key in cache:

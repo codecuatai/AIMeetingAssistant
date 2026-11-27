@@ -150,7 +150,7 @@ export function AppShell({
           <BrandMark size={30} />
           <span className={styles.brandText}>
             <strong>Trợ lý họp</strong>
-            <small>Biên bản & đối chiếu âm thanh</small>
+            <small>Ghi chú & biên bản họp</small>
           </span>
         </Link>
         {isMobileDrawer ? (

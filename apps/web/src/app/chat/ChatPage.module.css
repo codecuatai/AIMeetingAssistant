@@ -449,9 +449,9 @@
 
 .composerInput {
   flex: 1;
-  min-height: 42px;
+  min-height: 46px;
   max-height: 130px;
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--hairline-strong);
   background-color: var(--bg-canvas);
@@ -459,7 +459,7 @@
   font-family: inherit;
   font-size: var(--text-sm);
   resize: none;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .composerInput:focus {

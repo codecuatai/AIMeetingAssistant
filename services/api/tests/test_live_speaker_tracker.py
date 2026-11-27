@@ -227,3 +227,39 @@ async def test_partial_sliding_window_detects_intra_segment_speaker_change():
     assert p2 is not None and p2.display_name == "gia linh"
     assert p2.speaker_change_detected is True
     assert tracker.speaker_change_detected is True
+
+
+@pytest.mark.asyncio
+async def test_realtime_centroid_fallback_and_ambiguity_guard():
+    """Hai lượt nói hơi nhiễu (dưới ngưỡng đơn lẻ) khi gộp centroid vẫn nhận ra đúng nhân viên; câu mập mờ giữ chưa gán."""
+    enrolled = [
+        EnrolledVoiceProfile(user_id="u-tai", display_name="văn tài", embedding=_basis(0)),
+        EnrolledVoiceProfile(user_id="u-linh", display_name="gia linh", embedding=_basis(1)),
+    ]
+    # Lượt 1 & 2 đều có cos với u-tai ~ 0.46 (< 0.48) nhưng cùng cụm (cos(v1, v2) ~ 0.46 >= 0.42)
+    # Khi gộp centroid, thành phần nhiễu trục 3 triệt tiêu -> cos(centroid, u-tai) ~ 0.53 >= 0.48!
+    v1 = [0.46, 0.0, 0.72, 0.52, 0.0, 0.0, 0.0, 0.0]
+    v2 = [0.46, 0.0, 0.72, -0.52, 0.0, 0.0, 0.0, 0.0]
+    ambiguous = [0.71, 0.70, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+    async def fake_embed(pcm: bytes, sr: int) -> list[float] | None:
+        tag = pcm[:1]
+        if tag == b"1":
+            return v1
+        if tag == b"2":
+            return v2
+        return ambiguous
+
+    tracker = OnlineSpeakerTracker(embedder=fake_embed, enrolled_profiles=enrolled)
+    d1 = await tracker.classify_final("s1", 0.0, 2.0, lambda s, e: b"1" + _voice_pcm(16000))
+    assert d1 is not None and d1.display_name is None
+
+    # Lượt 2 cùng cụm -> centroid tích lũy vượt ngưỡng -> gán đúng văn tài
+    d2 = await tracker.classify_final("s2", 2.5, 4.5, lambda s, e: b"2" + _voice_pcm(16000))
+    assert d2 is not None and d2.display_name == "văn tài"
+    assert d2.user_id == "u-tai"
+
+    # Lượt 3 mập mờ giữa văn tài và gia linh -> không được gán nhầm tên
+    d3 = await tracker.classify_final("s3", 5.0, 7.0, lambda s, e: b"A" + _voice_pcm(16000))
+    assert d3 is not None and d3.display_name is None
+    assert d3.user_id is None

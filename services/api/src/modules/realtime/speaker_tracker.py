@@ -22,7 +22,7 @@ PROVISIONAL_NEW_SPEAKER_SIMILARITY = 0.28
 MIN_FINAL_EMBED_SECONDS = 1.2
 MIN_SPAWN_SECONDS = 1.4
 MAX_WINDOW_SECONDS = 4.0
-DEFAULT_VOICEPRINT_MATCH_THRESHOLD = 0.50
+DEFAULT_VOICEPRINT_MATCH_THRESHOLD = 0.48
 DEFAULT_VOICEPRINT_MATCH_MARGIN = 0.08
 LONG_SEGMENT_TAIL_CHECK_SECONDS = 8.0
 
@@ -219,6 +219,42 @@ class OnlineSpeakerTracker:
         if top_score >= self.match_threshold and margin >= self.match_margin:
             return top_profile, round(float(top_score), 4)
         return None
+
+    def _is_ambiguous_enrolled(self, unit: list[float]) -> bool:
+        """Trả về True khi vector giọng gần >= 2 nhân viên với chênh lệch nhỏ hơn margin."""
+        if len(self.enrolled_profiles) < 2:
+            return False
+        scored: list[float] = []
+        for profile in self.enrolled_profiles:
+            vec = _unit_vector(profile.embedding)
+            if vec is None or len(vec) != len(unit):
+                continue
+            scored.append(_cosine(unit, vec))
+        if len(scored) < 2:
+            return False
+        scored.sort(reverse=True)
+        return scored[0] >= self.match_threshold and (scored[0] - scored[1]) < self.match_margin
+
+    def _try_match_cluster_centroid(
+        self,
+        pool: list[_SpeakerProfile],
+        label: str,
+    ) -> tuple[EnrolledVoiceProfile, float] | None:
+        """Thử đối sánh centroid tích lũy của cụm speaker chưa có tên với danh sách voiceprint."""
+        if label in self.label_identity_map or not self.enrolled_profiles:
+            return None
+        profile = next((p for p in pool if p.label == label), None)
+        if profile is None:
+            return None
+        centroid_match = self._match_enrolled(profile.centroid)
+        if centroid_match is None:
+            return None
+        matched_prof, score = centroid_match
+        if matched_prof.user_id in self.user_label_map:
+            return None
+        self.user_label_map[matched_prof.user_id] = label
+        self.label_identity_map[label] = matched_prof
+        return matched_prof, score
 
     def _bind_enrolled_label(
         self,
@@ -574,13 +610,28 @@ class OnlineSpeakerTracker:
                         allow_update=True,
                         exclude_labels=set(self.label_identity_map.keys()) if self.enrolled_profiles else None,
                     )
+                    ambiguous = self._is_ambiguous_enrolled(unit_mic)
+                    centroid_matched = (
+                        None
+                        if ambiguous
+                        else self._try_match_cluster_centroid(self.profiles, label)
+                    )
                     retro_id, retro_label = self._maybe_retroactive(label, start_sec, duration)
                     self.short_candidate = None
                     self.last_final_label = label
                     self.last_final_end = end_sec
+                    if ambiguous:
+                        return SpeakerDecision(
+                            speaker_label=label,
+                            provisional=False,
+                            retroactive_source_id=retro_id,
+                            retroactive_label=retro_label,
+                            speaker_change_detected=tail_change,
+                        )
                     return self._decision_for_label(
                         label,
                         provisional=False,
+                        matched=centroid_matched,
                         retro_id=retro_id,
                         retro_label=retro_label,
                         speaker_change=tail_change,
@@ -673,12 +724,14 @@ class OnlineSpeakerTracker:
                 return self._decision_for_label(fallback, provisional=False)
 
             pool = self.remote_profiles if channel == "remote" else self.profiles
+            ambiguous = False
             if matched is not None:
                 prof, _score = matched
                 label = self._bind_enrolled_label(
                     prof, unit, end_sec - start_sec, pool=pool, commit=True
                 )
             else:
+                ambiguous = self._is_ambiguous_enrolled(unit)
                 label = self._match_or_spawn(
                     pool,
                     unit,
@@ -687,6 +740,8 @@ class OnlineSpeakerTracker:
                     allow_update=duration >= MIN_FINAL_EMBED_SECONDS,
                     exclude_labels=set(self.label_identity_map.keys()) if self.enrolled_profiles else None,
                 )
+                if not ambiguous and duration >= MIN_FINAL_EMBED_SECONDS:
+                    matched = self._try_match_cluster_centroid(pool, label)
             retro_id, retro_label = self._maybe_retroactive(label, start_sec, duration)
 
             self.short_candidate = None
@@ -694,6 +749,14 @@ class OnlineSpeakerTracker:
                 self.last_remote_label = label
             self.last_final_label = label
             self.last_final_end = end_sec
+            if matched is None and ambiguous:
+                return SpeakerDecision(
+                    speaker_label=label,
+                    provisional=False,
+                    retroactive_source_id=retro_id,
+                    retroactive_label=retro_label,
+                    speaker_change_detected=tail_change,
+                )
             return self._decision_for_label(
                 label,
                 provisional=False,

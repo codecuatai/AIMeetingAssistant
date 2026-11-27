@@ -336,7 +336,7 @@ export default function OrgAdminPage() {
                         <div className={styles.cellActions}>
                           <button
                             type="button"
-                            className="btn btn-ghost btn-sm"
+                            className="btn btn-secondary btn-sm"
                             onClick={handleCopyCode}
                           >
                             {copiedCode ? (
@@ -348,7 +348,7 @@ export default function OrgAdminPage() {
                           </button>
                           <button
                             type="button"
-                            className="btn btn-ghost btn-sm"
+                            className="btn btn-secondary btn-sm"
                             onClick={handleRotateCode}
                             disabled={busyAction}
                           >
@@ -374,12 +374,12 @@ export default function OrgAdminPage() {
                       <h2 className={styles.cardTitle}>Chính sách tham gia</h2>
                       <div className={styles.toggleRow}>
                         <div>
-                          <strong>Yêu cầu Admin duyệt nhân viên mới</strong>
-                          <small>Nhân viên nhập mã sẽ ở trạng thái PENDING cho tới khi được duyệt.</small>
+                          <strong>Yêu cầu Quản lý duyệt nhân viên mới</strong>
+                          <small>Nhân viên nhập mã mời sẽ chờ duyệt trước khi vào không gian họp.</small>
                         </div>
                         <button
                           type="button"
-                          className={`btn btn-sm ${org.requireMemberApproval ? "btn-primary" : "btn-ghost"}`}
+                          className={`btn btn-sm ${org.requireMemberApproval ? "btn-primary" : "btn-secondary"}`}
                           onClick={() => handleTogglePolicy("requireMemberApproval")}
                           disabled={busyAction}
                         >
@@ -389,11 +389,11 @@ export default function OrgAdminPage() {
                       <div className={styles.toggleRow}>
                         <div>
                           <strong>Bắt buộc thu mẫu giọng nói</strong>
-                          <small>Nhân viên cần đăng ký voiceprint trước khi vào trang cuộc họp.</small>
+                          <small>Nhân viên cần hoàn tất mẫu giọng nói trước khi vào trang cuộc họp.</small>
                         </div>
                         <button
                           type="button"
-                          className={`btn btn-sm ${org.requireVoiceEnrollment ? "btn-primary" : "btn-ghost"}`}
+                          className={`btn btn-sm ${org.requireVoiceEnrollment ? "btn-primary" : "btn-secondary"}`}
                           onClick={() => handleTogglePolicy("requireVoiceEnrollment")}
                           disabled={busyAction}
                         >
@@ -436,9 +436,9 @@ export default function OrgAdminPage() {
                           aria-label="Lọc theo trạng thái thành viên"
                         >
                           <option value="">Tất cả trạng thái</option>
-                          <option value="PENDING">Chờ duyệt (PENDING)</option>
-                          <option value="ACTIVE">Đang hoạt động (ACTIVE)</option>
-                          <option value="REMOVED">Đã xóa (REMOVED)</option>
+                          <option value="PENDING">Chờ duyệt</option>
+                          <option value="ACTIVE">Đang hoạt động</option>
+                          <option value="REMOVED">Đã xóa</option>
                         </select>
                         <select
                           className="input-control"
@@ -539,11 +539,11 @@ export default function OrgAdminPage() {
                                       disabled={busyAction}
                                       aria-label={`Vai trò của ${member.displayName}`}
                                     >
-                                      <option value="ADMIN">ADMIN</option>
-                                      <option value="OWNER">OWNER</option>
-                                      <option value="HOST">HOST</option>
-                                      <option value="PARTICIPANT">PARTICIPANT</option>
-                                      <option value="REVIEWER">REVIEWER</option>
+                                      <option value="OWNER">Chủ doanh nghiệp</option>
+                                      <option value="ADMIN">Quản lý</option>
+                                      <option value="HOST">Điều phối họp</option>
+                                      <option value="PARTICIPANT">Nhân viên</option>
+                                      <option value="REVIEWER">Người xem</option>
                                     </select>
                                   )}
                                 </td>
@@ -633,7 +633,11 @@ export default function OrgAdminPage() {
                                           : ""
                                     }`}
                                   >
-                                    {member.membershipStatus}
+                                    {member.membershipStatus === "ACTIVE"
+                                      ? "Đang hoạt động"
+                                      : member.membershipStatus === "PENDING"
+                                        ? "Chờ duyệt"
+                                        : "Đã xóa"}
                                   </span>
                                 </td>
                                 <td>

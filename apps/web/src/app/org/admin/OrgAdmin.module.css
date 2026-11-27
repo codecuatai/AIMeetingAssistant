@@ -127,12 +127,12 @@
 .inlineForm {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .inlineForm input,
 .inlineForm select {
-  flex: 1;
+  flex: 0 1 240px;
   min-width: 180px;
 }
 

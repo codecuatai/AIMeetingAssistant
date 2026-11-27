@@ -210,3 +210,23 @@ def test_splits_single_merged_live_segment_into_two_enrolled_employees() -> None
     assert id_audit["status"] == "completed"
     assert matches["SPEAKER_01"].display_name == "văn tài"
     assert matches["SPEAKER_02"].display_name == "gia linh"
+
+
+def test_identifies_speaker_with_only_short_segments_via_fallback() -> None:
+    """Speaker chỉ có các lượt nói ngắn (1.2s..1.9s) vẫn được nhận diện qua nhánh fallback."""
+    candidates = [
+        VoiceprintCandidate(user_id="u-an", display_name="Nguyễn An", embedding=[1.0, 0.0, 0.0, 0.0]),
+        VoiceprintCandidate(user_id="u-binh", display_name="Trần Bình", embedding=[0.0, 1.0, 0.0, 0.0]),
+    ]
+    rows = [
+        _row("s1", 0.0, 1.5, "SPEAKER_01"),
+        _row("s2", 2.0, 3.4, "SPEAKER_01"),
+    ]
+
+    def fake_embedding(_start: float, _end: float) -> list[float]:
+        return [0.95, 0.05, 0.0, 0.0]
+
+    matches, audit = identify_speakers_from_embeddings(rows, fake_embedding, candidates)
+    assert audit["status"] == "completed"
+    assert matches["SPEAKER_01"].user_id == "u-an"
+    assert matches["SPEAKER_01"].display_name == "Nguyễn An"

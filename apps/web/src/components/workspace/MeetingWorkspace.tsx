@@ -44,7 +44,7 @@ const tabItems: Array<{ key: MeetingTab; label: string; description: string; ico
   },
   {
     key: "audio",
-    label: "Xử lý âm thanh",
+    label: "Xử lý",
     description: "Tách tiếng, giảm vọng, khử nhiễu và chuẩn hóa âm lượng.",
     icon: <AudioLines size={15} />,
   },
@@ -56,7 +56,7 @@ const tabItems: Array<{ key: MeetingTab; label: string; description: string; ico
   },
   {
     key: "summary",
-    label: "Biên bản tóm tắt",
+    label: "Tóm tắt",
     description: "Mỗi chủ đề đã bàn gì, chốt gì và đoạn ghi âm để nghe lại.",
     icon: <Sparkles size={15} />,
   },
@@ -255,6 +255,16 @@ function keepStableAssetUrls(previous: MeetingFixture, next: MeetingFixture): Me
   };
 }
 
+function defaultTabForFixture(fixture: MeetingFixture): MeetingTab {
+  if (["VERIFIED_READY", "EXPORTED"].includes(fixture.status)) {
+    return "summary";
+  }
+  if (fixture.status === "TRANSCRIPT_READY") {
+    return "transcript";
+  }
+  return "recording";
+}
+
 /** Workspace chính cho một cuộc họp: biên bản, bản ghi, bằng chứng âm thanh và điều khiển thu âm. */
 export function MeetingWorkspace({
   fixture,
@@ -266,7 +276,9 @@ export function MeetingWorkspace({
   onDelete: () => Promise<void>;
 }) {
   const [currentFixture, setCurrentFixture] = useState(fixture);
-  const [activeTab, setActiveTab] = useState<MeetingTab>(() => tabFromHash("recording"));
+  const [activeTab, setActiveTab] = useState<MeetingTab>(() =>
+    tabFromHash(defaultTabForFixture(fixture)),
+  );
   const [activeSource, setActiveSource] = useState("");
   const [mediaDuration, setMediaDuration] = useState(
     () => fixture.transcript.at(-1)?.endTime ?? 0,
@@ -294,7 +306,7 @@ export function MeetingWorkspace({
       setActiveSource("");
       setLocalAudioUrl(undefined);
       setMediaDuration(fixture.transcript.at(-1)?.endTime ?? 0);
-      setActiveTab(tabFromHash("recording"));
+      setActiveTab(tabFromHash(defaultTabForFixture(fixture)));
     }
     meetingIdRef.current = fixture.id;
   }, [fixture]);
@@ -788,24 +800,26 @@ export function MeetingWorkspace({
           </div>
         </div>
 
-        <AudioPlayerBar
-          playerId="original-meeting-audio"
-          label="Âm thanh gốc"
-          audioUrl={originalAudioUrl}
-          initialDuration={duration}
-          onRetryAudio={async () => {
-            if (!uploadedMedia?.objectKey) return undefined;
-            const refreshed = await api.listAssets(currentFixture.id);
-            return (
-              refreshed.find((item) => item.objectKey === uploadedMedia.objectKey)?.downloadUrl ??
-              undefined
-            );
-          }}
-          disabled={!originalAudioUrl || recordingActive}
-          onDurationChange={(seconds) => {
-            if (Number.isFinite(seconds) && seconds > 0) setMediaDuration(seconds);
-          }}
-        />
+        {originalAudioUrl && !recordingActive && (
+          <AudioPlayerBar
+            playerId="original-meeting-audio"
+            label="Âm thanh gốc"
+            audioUrl={originalAudioUrl}
+            initialDuration={duration}
+            onRetryAudio={async () => {
+              if (!uploadedMedia?.objectKey) return undefined;
+              const refreshed = await api.listAssets(currentFixture.id);
+              return (
+                refreshed.find((item) => item.objectKey === uploadedMedia.objectKey)?.downloadUrl ??
+                undefined
+              );
+            }}
+            disabled={!originalAudioUrl || recordingActive}
+            onDurationChange={(seconds) => {
+              if (Number.isFinite(seconds) && seconds > 0) setMediaDuration(seconds);
+            }}
+          />
+        )}
       </div>
     </AppShell>
   );

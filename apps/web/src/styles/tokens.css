@@ -3,50 +3,50 @@
    ========================================================================== */
 
 :root {
-  /* ── Surface & Canvas (Warm Archival Stone) ── */
-  --bg-canvas: #f7f6f2;
+  /* ── Surface & Canvas (Fresh Airy Neutral) ── */
+  --bg-canvas: #f6faf7;
   --bg-surface: #ffffff;
-  --bg-subtle: #efece5;
-  --bg-hover: #e7e3da;
-  --bg-overlay: rgba(22, 27, 34, 0.45);
+  --bg-subtle: #edf5ef;
+  --bg-hover: #e2efe5;
+  --bg-overlay: rgba(20, 32, 24, 0.42);
 
   /* ── Ink & Typography ── */
-  --ink-primary: #161b22;
-  --ink-secondary: #434c59;
-  --ink-muted: #687280;
-  --ink-faint: #8f96a3;
+  --ink-primary: #142019;
+  --ink-secondary: #3f4f45;
+  --ink-muted: #64756a;
+  --ink-faint: #8b9b91;
   --ink-inverse: #ffffff;
 
-  /* ── Brand Accent: Archival Pine Jade ── */
-  --accent-primary: #0f5c4d;
-  --accent-primary-hover: #0a463a;
-  --accent-soft: #e6f2ee;
-  --accent-border: #b6d8cd;
+  /* ── Brand Accent: Fresh Leaf Green (Xanh lá cây tươi) ── */
+  --accent-primary: #16a34a;
+  --accent-primary-hover: #15803d;
+  --accent-soft: #ecfdf3;
+  --accent-border: #bbf7d0;
 
   /* ── Signal Accent: Studio Vermilion (Recording / Live / Alerts) ── */
-  --accent-signal: #c84b31;
-  --accent-signal-hover: #a83b24;
-  --accent-signal-soft: #fcedea;
-  --accent-signal-border: #f2bfb5;
+  --accent-signal: #dc4c36;
+  --accent-signal-hover: #b83b27;
+  --accent-signal-soft: #fef0ed;
+  --accent-signal-border: #f5bfb5;
 
   /* ── Semantic Status ── */
-  --status-ok: #16794f;
-  --status-ok-soft: #e7f5ee;
-  --status-warn: #9a5b13;
-  --status-warn-soft: #fdf3e2;
-  --status-err: #b83232;
-  --status-err-soft: #fbeaea;
+  --status-ok: #16a34a;
+  --status-ok-soft: #e7f8ed;
+  --status-warn: #b45309;
+  --status-warn-soft: #fef3c7;
+  --status-err: #dc2626;
+  --status-err-soft: #fee2e2;
 
   /* ── Speaker Thread Palette (Distinguishable, Restrained) ── */
-  --speaker-1: #0f5c4d;
-  --speaker-2: #2457a6;
-  --speaker-3: #9a5b13;
-  --speaker-4: #7a3e78;
-  --speaker-5: #b83232;
+  --speaker-1: #16a34a;
+  --speaker-2: #2563eb;
+  --speaker-3: #b45309;
+  --speaker-4: #7c3aed;
+  --speaker-5: #dc2626;
 
   /* ── Hairlines & Borders ── */
-  --hairline: #e2dfd7;
-  --hairline-strong: #cbc6ba;
+  --hairline: #e4ede6;
+  --hairline-strong: #cddfd2;
 
   /* ── Typography Families (Injected by next/font in layout.tsx) ── */
   --font-sans: var(--font-be-vietnam), "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
@@ -70,6 +70,7 @@
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
+  --space-7: 28px;
   --space-8: 32px;
   --space-10: 40px;
   --space-12: 48px;
@@ -77,9 +78,9 @@
 
   /* ── Architectural Radii ── */
   --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-full: 9999px;
 
   /* ── Elevation (Subtle, Hairline-first) ── */
@@ -99,43 +100,43 @@
 }
 
 [data-theme="dark"] {
-  --bg-canvas: #101316;
-  --bg-surface: #171b20;
-  --bg-subtle: #1f252c;
-  --bg-hover: #28303a;
-  --bg-overlay: rgba(4, 6, 9, 0.72);
+  --bg-canvas: #131916;
+  --bg-surface: #1a221e;
+  --bg-subtle: #222c27;
+  --bg-hover: #2b3831;
+  --bg-overlay: rgba(6, 10, 8, 0.7);
 
-  --ink-primary: #f1f3f5;
-  --ink-secondary: #bcc4d0;
-  --ink-muted: #848d9a;
-  --ink-faint: #596270;
-  --ink-inverse: #0e1312;
+  --ink-primary: #f1f6f3;
+  --ink-secondary: #c1cfc6;
+  --ink-muted: #8b9d91;
+  --ink-faint: #5e7065;
+  --ink-inverse: #071b0e;
 
-  --accent-primary: #36b394;
-  --accent-primary-hover: #49c9a9;
-  --accent-soft: #132e27;
-  --accent-border: #23594b;
+  --accent-primary: #22c55e;
+  --accent-primary-hover: #4ade80;
+  --accent-soft: #133320;
+  --accent-border: #1f6b3b;
 
-  --accent-signal: #e56348;
-  --accent-signal-hover: #f0765d;
+  --accent-signal: #ef644d;
+  --accent-signal-hover: #f67b66;
   --accent-signal-soft: #351a15;
   --accent-signal-border: #6b2e23;
 
-  --status-ok: #3fc485;
-  --status-ok-soft: #122e22;
-  --status-warn: #e3a23b;
-  --status-warn-soft: #332410;
-  --status-err: #e56868;
+  --status-ok: #22c55e;
+  --status-ok-soft: #133320;
+  --status-warn: #eab308;
+  --status-warn-soft: #332810;
+  --status-err: #f87171;
   --status-err-soft: #361919;
 
-  --speaker-1: #36b394;
-  --speaker-2: #6ca0f5;
-  --speaker-3: #e3a23b;
-  --speaker-4: #cc85c9;
-  --speaker-5: #e56868;
+  --speaker-1: #22c55e;
+  --speaker-2: #60a5fa;
+  --speaker-3: #eab308;
+  --speaker-4: #c084fc;
+  --speaker-5: #f87171;
 
-  --hairline: #272e37;
-  --hairline-strong: #37414e;
+  --hairline: #2a3630;
+  --hairline-strong: #3a4a42;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);

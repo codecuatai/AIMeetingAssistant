@@ -37,7 +37,7 @@ class WorkerSettings(AiProfile):
     acoustic_verify_speakers: bool = field(default_factory=lambda: _env("SPEAKER_ACOUSTIC_VERIFY", "true").lower() in {"1", "true", "yes"})
     acoustic_model_dir: str = field(default_factory=lambda: _env("DIARIZATION_LOCAL_MODEL_DIR", "models/diarization"))
     speaker_embed_url: str = field(default_factory=lambda: _env("REALTIME_SPEAKER_EMBED_URL", ""))
-    voiceprint_match_threshold: float = field(default_factory=lambda: float(_env("VOICEPRINT_MATCH_THRESHOLD", "0.50")))
+    voiceprint_match_threshold: float = field(default_factory=lambda: float(_env("VOICEPRINT_MATCH_THRESHOLD", "0.48")))
     voiceprint_match_margin: float = field(default_factory=lambda: float(_env("VOICEPRINT_MATCH_MARGIN", "0.08")))
     gemini_asr_chunk_seconds: int = field(default_factory=lambda: int(_env("GEMINI_ASR_CHUNK_SECONDS", "120")))
     gemini_asr_rpm: int = field(default_factory=lambda: int(_env("GEMINI_ASR_RPM", "3")))

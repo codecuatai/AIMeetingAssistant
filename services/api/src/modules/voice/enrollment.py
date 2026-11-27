@@ -18,10 +18,15 @@ from modules.realtime.speaker_tracker import build_http_embedder
 DEFAULT_VOICE_EMBEDDING_MODEL = "pyannote/wespeaker-voxceleb-resnet34-LM"
 VOICE_SAMPLE_RATE = 16_000
 MIN_ENROLLMENT_SECONDS = 5.0
+MIN_VOICED_SECONDS = 3.0
 MAX_ENROLLMENT_SECONDS = 60.0
 MAX_ENROLLMENT_BYTES = 20_000_000
+MIN_FRAME_RMS = 0.003
 MIN_ENROLLMENT_RMS = 0.004
-MIN_INTRA_WINDOW_COSINE = 0.35
+WINDOW_SECONDS = 3.5
+WINDOW_HOP_SECONDS = 2.0
+MAX_WINDOWS = 6
+MIN_INTRA_WINDOW_COSINE = 0.38
 
 VoiceEmbedCallback = Callable[[bytes, int], Awaitable[list[float] | None]]
 
@@ -183,21 +188,73 @@ def _cosine(left: list[float], right: list[float]) -> float:
     return sum(a * b for a, b in zip(left, right, strict=True))
 
 
+def extract_voiced_pcm16(
+    pcm_bytes: bytes,
+    sample_rate: int = VOICE_SAMPLE_RATE,
+    frame_ms: int = 30,
+) -> tuple[bytes, float, float]:
+    """Lọc khoảng lặng dài ở đầu/cuối/giữa theo frame 30ms để giữ lại vùng tiếng nói sạch."""
+    if len(pcm_bytes) < 2 or len(pcm_bytes) % 2 != 0:
+        raise VoiceEnrollmentError("VOICE_SAMPLE_INVALID", "File âm thanh không chứa dữ liệu tiếng nói hợp lệ.")
+    samples = np.frombuffer(pcm_bytes, dtype="<i2")
+    frame_len = max(1, int(sample_rate * frame_ms / 1000))
+    total_frames = len(samples) // frame_len
+    if total_frames == 0:
+        floats = samples.astype(np.float32) / 32768.0
+        rms = float(np.sqrt(np.mean(floats * floats))) if floats.size else 0.0
+        return pcm_bytes, len(samples) / float(sample_rate), rms
+
+    trimmed = samples[: total_frames * frame_len].reshape(total_frames, frame_len)
+    floats = trimmed.astype(np.float32) / 32768.0
+    frame_rms = np.sqrt(np.mean(floats * floats, axis=1))
+    active = frame_rms >= MIN_FRAME_RMS
+    if not np.any(active):
+        raise VoiceEnrollmentError(
+            "VOICE_SAMPLE_TOO_QUIET",
+            "Âm lượng mẫu giọng nói quá nhỏ hoặc chỉ có khoảng lặng. Vui lòng đọc rõ hơn gần micro.",
+        )
+
+    # Giữ thêm 1 frame đệm hai bên để không cắt cụt đầu/cuối từ
+    padded = active.copy()
+    padded[:-1] |= active[1:]
+    padded[1:] |= active[:-1]
+    voiced_samples = trimmed[padded].reshape(-1)
+    voiced_floats = voiced_samples.astype(np.float32) / 32768.0
+    voiced_rms = float(np.sqrt(np.mean(voiced_floats * voiced_floats)))
+    voiced_duration = len(voiced_samples) / float(sample_rate)
+    if voiced_duration < MIN_VOICED_SECONDS:
+        raise VoiceEnrollmentError(
+            "VOICE_SAMPLE_TOO_SHORT",
+            f"Phần tiếng nói rõ quá ngắn ({voiced_duration:.1f} giây). Vui lòng nói liên tục ít nhất {MIN_VOICED_SECONDS:.0f} giây.",
+        )
+    if not math.isfinite(voiced_rms) or voiced_rms < MIN_ENROLLMENT_RMS:
+        raise VoiceEnrollmentError(
+            "VOICE_SAMPLE_TOO_QUIET",
+            "Âm lượng mẫu giọng nói quá nhỏ hoặc chủ yếu là tiếng ồn nền. Vui lòng đọc rõ hơn gần micro.",
+        )
+    return voiced_samples.astype("<i2").tobytes(), round(voiced_duration, 2), round(voiced_rms, 6)
+
+
 def _slice_windows(pcm_bytes: bytes) -> list[bytes]:
-    """Chia PCM16 16kHz thành 2-3 cửa sổ đại diện (mỗi cửa sổ tối đa 4 giây) để kiểm tra nhất quán."""
-    total_samples = len(pcm_bytes) // 2
-    duration = total_samples / float(VOICE_SAMPLE_RATE)
-    window_count = 3 if duration >= 8.0 else 2
-    window_samples = min(int(4.0 * VOICE_SAMPLE_RATE), max(int(2.0 * VOICE_SAMPLE_RATE), total_samples // window_count))
-    if window_samples >= total_samples:
+    """Chia PCM16 16kHz đã lọc khoảng lặng thành tối đa 6 cửa sổ trượt 3.5s (hop 2.0s)."""
+    samples = np.frombuffer(pcm_bytes, dtype="<i2")
+    win_samples = int(WINDOW_SECONDS * VOICE_SAMPLE_RATE)
+    hop_samples = int(WINDOW_HOP_SECONDS * VOICE_SAMPLE_RATE)
+    if len(samples) <= int(4.0 * VOICE_SAMPLE_RATE):
         return [pcm_bytes]
-    step = (total_samples - window_samples) / float(max(1, window_count - 1))
-    slices: list[bytes] = []
-    for idx in range(window_count):
-        start = int(round(idx * step))
-        end = min(total_samples, start + window_samples)
-        slices.append(pcm_bytes[start * 2 : end * 2])
-    return slices
+
+    windows: list[bytes] = []
+    pos = 0
+    while pos + win_samples <= len(samples) and len(windows) < MAX_WINDOWS:
+        windows.append(samples[pos : pos + win_samples].tobytes())
+        pos += hop_samples
+
+    tail_start = max(0, len(samples) - win_samples)
+    if len(windows) < MAX_WINDOWS and (
+        not windows or tail_start > pos - hop_samples + int(0.8 * VOICE_SAMPLE_RATE)
+    ):
+        windows.append(samples[tail_start:].tobytes())
+    return windows or [pcm_bytes]
 
 
 async def enroll_voice_sample(
@@ -207,8 +264,9 @@ async def enroll_voice_sample(
     embed_fn: VoiceEmbedCallback | None = None,
     timeout_seconds: float = 10.0,
 ) -> EnrolledVoiceSample:
-    """Chuẩn hóa mẫu giọng nói, gọi WeSpeaker theo nhiều cửa sổ và tính centroid vector chuẩn hóa."""
+    """Chuẩn hóa mẫu giọng nói, lọc khoảng lặng, gọi WeSpeaker đa cửa sổ và kiểm tra nhất quán."""
     pcm_bytes, duration, rms = await asyncio.to_thread(decode_to_pcm16_mono_16k, audio_bytes)
+    voiced_pcm, _voiced_duration, voiced_rms = await asyncio.to_thread(extract_voiced_pcm16, pcm_bytes)
 
     callback = embed_fn or build_http_embedder(embed_url, timeout_seconds=timeout_seconds)
     if callback is None:
@@ -218,7 +276,7 @@ async def enroll_voice_sample(
             status_code=503,
         )
 
-    windows = _slice_windows(pcm_bytes)
+    windows = _slice_windows(voiced_pcm)
     vectors: list[list[float]] = []
     for window_pcm in windows:
         raw = await callback(window_pcm, VOICE_SAMPLE_RATE)
@@ -241,28 +299,30 @@ async def enroll_voice_sample(
             status_code=502,
         )
 
-    # Kiểm tra nhất quán giữa các cửa sổ để phát hiện mẫu bị lẫn nhiều người nói hoặc nhiễu nặng
-    if len(vectors) >= 2:
-        pair_scores = [
-            _cosine(vectors[i], vectors[j])
-            for i in range(len(vectors))
-            for j in range(i + 1, len(vectors))
-        ]
-        if max(pair_scores) < MIN_INTRA_WINDOW_COSINE:
-            raise VoiceEnrollmentError(
-                "VOICE_SAMPLE_INCONSISTENT",
-                "Mẫu giọng nói không ổn định hoặc có nhiều giọng lẫn nhau. Vui lòng thu lại ở nơi yên tĩnh.",
-            )
-
     summed = [sum(vec[i] for vec in vectors) for i in range(dim)]
     centroid = _unit_vector(summed)
     if centroid is None:
         raise VoiceEnrollmentError("VOICE_EMBEDDING_INVALID", "Không thể tổng hợp vector giọng nói hợp lệ.")
+
+    # Kiểm tra nhất quán chặt giữa các cửa sổ để loại mẫu lẫn nhiều người nói hoặc tạp âm nặng
+    if len(vectors) == 2:
+        if _cosine(vectors[0], vectors[1]) < MIN_INTRA_WINDOW_COSINE:
+            raise VoiceEnrollmentError(
+                "VOICE_SAMPLE_INCONSISTENT",
+                "Mẫu giọng nói không ổn định hoặc có nhiều giọng lẫn nhau. Vui lòng thu lại ở nơi yên tĩnh.",
+            )
+    elif len(vectors) >= 3:
+        min_sim = min(_cosine(vec, centroid) for vec in vectors)
+        if min_sim < MIN_INTRA_WINDOW_COSINE:
+            raise VoiceEnrollmentError(
+                "VOICE_SAMPLE_INCONSISTENT",
+                "Mẫu giọng nói không ổn định hoặc có nhiều giọng lẫn nhau. Vui lòng thu lại ở nơi yên tĩnh.",
+            )
 
     return EnrolledVoiceSample(
         embedding=[round(v, 6) for v in centroid],
         embedding_model=DEFAULT_VOICE_EMBEDDING_MODEL,
         normalized_wav=pcm16_to_wav(pcm_bytes),
         duration_seconds=duration,
-        rms=rms,
+        rms=max(rms, voiced_rms),
     )

@@ -189,6 +189,57 @@ def test_voice_enrollment_accepts_multipart_upload(monkeypatch) -> None:
         assert resp.json()["enrolled"] is True
 
 
+def test_voice_enrollment_trims_silence_and_rejects_mostly_silent_audio(monkeypatch) -> None:
+    """Lọc bỏ khoảng lặng đầu/cuối khi trích embedding và từ chối file có phần tiếng nói < 3 giây."""
+    seen_lengths: list[int] = []
+
+    async def capture_embed(pcm: bytes, _rate: int) -> list[float]:
+        seen_lengths.append(len(pcm))
+        vec = [0.0] * 256
+        vec[1] = 1.0
+        return vec
+
+    monkeypatch.setattr(voice_enrollment, "build_http_embedder", lambda *_a, **_kw: capture_embed)
+
+    def _wav_with_silence(lead_s: float, voice_s: float, trail_s: float, sample_rate: int = 16_000) -> bytes:
+        lead = [0] * int(lead_s * sample_rate)
+        voice = [
+            int(8000 * math.sin(2.0 * math.pi * 440.0 * idx / sample_rate))
+            for idx in range(int(voice_s * sample_rate))
+        ]
+        trail = [0] * int(trail_s * sample_rate)
+        samples = lead + voice + trail
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as writer:
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(sample_rate)
+            writer.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+        return buf.getvalue()
+
+    with TestClient(app) as client:
+        _, member, _ = _setup_enterprise_member(client, suffix="silence")
+        headers = {"Authorization": f"Bearer {member['accessToken']}"}
+
+        # Tổng 6s nhưng chỉ có 1.5s tiếng nói -> bị từ chối VOICE_SAMPLE_TOO_SHORT
+        mostly_silent = client.post(
+            "/api/v1/users/me/voice-profile",
+            content=_wav_with_silence(2.5, 1.5, 2.0),
+            headers={**headers, "Content-Type": "audio/wav"},
+        )
+        assert mostly_silent.status_code == 422
+        assert mostly_silent.json()["detail"]["code"] == "VOICE_SAMPLE_TOO_SHORT"
+
+        # Tổng 8s gồm 2s im lặng + 4s tiếng nói + 2s im lặng -> thành công và chỉ gửi phần có tiếng nói cho embedder
+        padded_valid = client.post(
+            "/api/v1/users/me/voice-profile",
+            content=_wav_with_silence(2.0, 4.0, 2.0),
+            headers={**headers, "Content-Type": "audio/wav"},
+        )
+        assert padded_valid.status_code == 201, padded_valid.text
+        assert seen_lengths and max(seen_lengths) <= int(4.2 * 16_000 * 2)
+
+
 def test_meeting_speakers_list_and_manual_assign() -> None:
     """Cho phép liệt kê speaker và gán thủ công SPEAKER_01 sang nhân viên cùng doanh nghiệp."""
     with TestClient(app) as client:
