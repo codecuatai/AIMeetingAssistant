@@ -6,12 +6,21 @@
   padding: var(--space-8) var(--space-4);
 }
 
+.pageInShell {
+  width: 100%;
+  padding: var(--space-8) var(--space-6) var(--space-12);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
 .card {
   width: min(100%, 660px);
   background-color: var(--bg-surface);
   border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
-  padding: var(--space-7);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-8);
   display: grid;
   gap: var(--space-5);
 }
@@ -37,9 +46,10 @@
 }
 
 .scriptBox {
-  padding: var(--space-4);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--accent-border);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-md);
+  border: none;
+  border-left: 3px solid var(--accent-primary);
   background-color: var(--accent-soft);
   display: grid;
   gap: var(--space-2);
@@ -65,7 +75,7 @@
 
 .recorderBox {
   padding: var(--space-5);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   border: 1px solid var(--hairline);
   background-color: var(--bg-canvas);
   display: grid;
@@ -114,8 +124,8 @@
 
 .statusCard {
   padding: var(--space-4);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-border);
   background-color: var(--bg-subtle);
   display: flex;
   flex-wrap: wrap;

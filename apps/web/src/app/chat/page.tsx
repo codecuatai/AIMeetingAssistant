@@ -68,7 +68,7 @@ function ChatWorkspaceInner() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [members, setMembers] = useState<ChatChannelMember[]>([]);
-  const [showMembers, setShowMembers] = useState(true);
+  const [showMembers, setShowMembers] = useState(false);
 
   const [loadingChannels, setLoadingChannels] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -512,7 +512,7 @@ function ChatWorkspaceInner() {
                     <h2>{activeChannel.name}</h2>
                     {activeChannel.isAnnouncementOnly && (
                       <span className="status-badge is-neutral" style={{ fontSize: 11 }}>
-                        <Lock size={11} /> Chỉ Admin gửi tin
+                        <Lock size={11} /> Chỉ Quản lý gửi tin
                       </span>
                     )}
                   </div>
@@ -536,7 +536,7 @@ function ChatWorkspaceInner() {
                     >
                       {activeChannel.isAnnouncementOnly ? <Unlock size={14} /> : <Lock size={14} />}
                       <span>
-                        {activeChannel.isAnnouncementOnly ? "Mở thảo luận" : "Chỉ Admin nhắn"}
+                        {activeChannel.isAnnouncementOnly ? "Mở cho mọi người nhắn" : "Khóa: chỉ Quản lý nhắn"}
                       </span>
                     </button>
                   )}

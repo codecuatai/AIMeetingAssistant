@@ -20,6 +20,7 @@ import {
 import type { VoiceProfileResponse } from "@ai-meeting/contracts";
 import { useAuth } from "../../../features/auth/auth-context";
 import { api } from "../../../features/meetings/api";
+import { AppShell } from "../../../components/layout/app-shell";
 import { BrandMark } from "../../../components/ui/BrandMark";
 import styles from "./VoiceOnboarding.module.css";
 
@@ -246,39 +247,41 @@ export default function VoiceEnrollmentPage() {
   const canEnterMeetings =
     !isPending && (!user.voiceEnrollmentRequired || Boolean(profile?.enrolled));
 
-  return (
-    <main className={styles.page}>
+  const content = (
+    <main className={canEnterMeetings ? styles.pageInShell : styles.page}>
       <div className={styles.card}>
         <div className={styles.header}>
           <div>
-            <Link
-              href={"/meetings" as Route}
-              style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 12 }}
-            >
-              <BrandMark size={24} />
-              <strong>Trợ lý họp</strong>
-            </Link>
-            <h1>Đăng ký mẫu giọng nói</h1>
+            {!canEnterMeetings && (
+              <Link
+                href={"/meetings" as Route}
+                style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 12 }}
+              >
+                <BrandMark size={24} />
+                <strong>Trợ lý họp</strong>
+              </Link>
+            )}
+            <h1>{profile?.enrolled ? "Hồ sơ giọng nói của bạn" : "Đăng ký mẫu giọng nói"}</h1>
             <p>
               {user.voiceEnrollmentRequired
-                ? "Doanh nghiệp yêu cầu mẫu giọng nói (~8–20 giây) để tự động nhận diện bạn trong các cuộc họp."
-                : "Khuyến nghị thu mẫu giọng nói (~8–20 giây) để hệ thống tự động gán tên bạn trong bản ghi."}
+                ? "Thu một đoạn giọng nói (~10 giây) để hệ thống tự động nhận diện tên bạn trong cuộc họp."
+                : "Thu một đoạn giọng nói (~10 giây) để hệ thống tự động gán tên bạn trong bản ghi."}
             </p>
             <p
               style={{
-                marginTop: 6,
+                marginTop: 4,
                 fontSize: "var(--text-xs)",
                 color: "var(--ink-muted)",
               }}
             >
-              Mẫu giọng nói chỉ được lưu trong phạm vi doanh nghiệp để nhận diện người nói. Quản trị
-              viên doanh nghiệp có thể nghe kiểm tra chất lượng hoặc yêu cầu thu lại khi cần; mẫu sẽ
-              bị xóa vĩnh viễn nếu bạn xóa hồ sơ hoặc rời doanh nghiệp.
+              Mẫu chỉ dùng trong nội bộ tổ chức và sẽ bị xóa vĩnh viễn nếu bạn xóa hồ sơ hoặc rời tổ chức.
             </p>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={logout}>
-            <LogOut size={14} /> Đăng xuất
-          </button>
+          {!canEnterMeetings && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={logout}>
+              <LogOut size={14} /> Đăng xuất
+            </button>
+          )}
         </div>
 
         {isPending && (
@@ -308,13 +311,12 @@ export default function VoiceEnrollmentPage() {
                 <CheckCircle2 size={16} color="var(--status-ok)" /> Đã đăng ký hồ sơ giọng nói
               </strong>
               <span>
-                Thời lượng mẫu: {profile.sampleDurationSeconds ?? "—"}s · Model:{" "}
-                {profile.embeddingModel ?? "WeSpeaker"}
+                Thời lượng mẫu: {profile.sampleDurationSeconds ?? "—"} giây · Sẵn sàng nhận diện tự động
               </span>
             </div>
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-secondary btn-sm"
               onClick={handleDeleteVoice}
               disabled={deleting}
             >
@@ -396,7 +398,7 @@ export default function VoiceEnrollmentPage() {
 
           <div className={styles.uploadRow}>
             <span>Không có micro trên máy? Bạn có thể tải file ghi âm sẵn (WAV, WebM, MP3, M4A).</span>
-            <label className="btn btn-ghost btn-sm" style={{ cursor: "pointer" }}>
+            <label className="btn btn-secondary btn-sm" style={{ cursor: "pointer" }}>
               <Upload size={14} />
               <span>Chọn file âm thanh</span>
               <input
@@ -414,7 +416,7 @@ export default function VoiceEnrollmentPage() {
           <span className="field-hint">
             Tài khoản: <strong>{user.displayName}</strong> ({user.email})
           </span>
-          {canEnterMeetings && (
+          {!canEnterMeetings && profile?.enrolled && !isPending && (
             <button
               type="button"
               className="btn btn-primary"
@@ -428,4 +430,9 @@ export default function VoiceEnrollmentPage() {
       </div>
     </main>
   );
+
+  if (canEnterMeetings) {
+    return <AppShell>{content}</AppShell>;
+  }
+  return content;
 }
