@@ -2,10 +2,11 @@
 
 from fastapi import APIRouter, Depends, status
 
-from dependencies import get_current_user, identity_service
+from dependencies import chat_service, get_current_user, identity_service
 from modules.identity.schemas import (
     AuthTokenResponse,
     LoginRequest,
+    MembershipStatus,
     RegisterMemberRequest,
     RegisterOrganizationRequest,
     RegisterRequest,
@@ -23,7 +24,11 @@ router = APIRouter()
 )
 async def register(request: RegisterRequest) -> AuthTokenResponse:
     """Kiểm tra và tạo tài khoản người dùng mới."""
-    return await identity_service.register(request)
+    result = await identity_service.register(request)
+    await chat_service.on_organization_created(
+        result.user.organization_id, created_by=result.user.id
+    )
+    return result
 
 
 @router.post(
@@ -34,7 +39,11 @@ async def register(request: RegisterRequest) -> AuthTokenResponse:
 )
 async def register_organization(request: RegisterOrganizationRequest) -> AuthTokenResponse:
     """Tạo tổ chức, cấp mã doanh nghiệp/team và tài khoản quản trị nội bộ."""
-    return await identity_service.register_organization(request)
+    result = await identity_service.register_organization(request)
+    await chat_service.on_organization_created(
+        result.user.organization_id, created_by=result.user.id
+    )
+    return result
 
 
 @router.post(
@@ -45,7 +54,16 @@ async def register_organization(request: RegisterOrganizationRequest) -> AuthTok
 )
 async def register_member(request: RegisterMemberRequest) -> AuthTokenResponse:
     """Tạo tài khoản nhân viên và gắn vào doanh nghiệp/phòng ban theo mã mời."""
-    return await identity_service.register_member(request)
+    result = await identity_service.register_member(request)
+    if result.user.membership_status == MembershipStatus.ACTIVE:
+        await chat_service.on_member_approved(
+            result.user.organization_id,
+            user_id=result.user.id,
+            display_name=result.user.display_name,
+            department_id=result.user.department_id,
+            department_name=result.user.department_name,
+        )
+    return result
 
 
 @router.post(

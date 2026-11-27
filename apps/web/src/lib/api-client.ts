@@ -113,6 +113,10 @@ export interface ApiChatResponse {
 
 import type {
   AuthTokenResponse,
+  ChatChannel,
+  ChatChannelMember,
+  ChatMessage,
+  ChatMessagesPage,
   DepartmentAdmin,
   LoginRequest,
   MeetingVisibility,
@@ -395,6 +399,56 @@ export function createApiClient(baseUrl: string) {
           body: JSON.stringify(payload),
         },
       ),
+    listChatChannels: () => request<ChatChannel[]>("/v1/chat/channels"),
+    updateChatChannel: (
+      channelId: string,
+      payload: {
+        description?: string | null;
+        isAnnouncementOnly?: boolean;
+        autoPostMeetingSummary?: boolean;
+      },
+    ) =>
+      request<ChatChannel>(`/v1/chat/channels/${channelId}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    listChatChannelMembers: (channelId: string) =>
+      request<ChatChannelMember[]>(`/v1/chat/channels/${channelId}/members`),
+    listChatMessages: (
+      channelId: string,
+      options?: { before?: string; after?: string; limit?: number; q?: string },
+    ) => {
+      const params = new URLSearchParams();
+      if (options?.before) params.set("before", options.before);
+      if (options?.after) params.set("after", options.after);
+      if (options?.limit) params.set("limit", String(options.limit));
+      if (options?.q) params.set("q", options.q);
+      const query = params.toString();
+      return request<ChatMessagesPage>(
+        `/v1/chat/channels/${channelId}/messages${query ? `?${query}` : ""}`,
+      );
+    },
+    sendChatMessage: (channelId: string, content: string, replyToMessageId?: string) =>
+      request<ChatMessage>(`/v1/chat/channels/${channelId}/messages`, {
+        method: "POST",
+        body: JSON.stringify({
+          content,
+          ...(replyToMessageId ? { replyToMessageId } : {}),
+        }),
+      }),
+    deleteChatMessage: (channelId: string, messageId: string) =>
+      request<ChatMessage>(`/v1/chat/channels/${channelId}/messages/${messageId}`, {
+        method: "DELETE",
+      }),
+    markChatChannelRead: (channelId: string, lastReadMessageId?: string) =>
+      request<{ channelId: string; unreadCount: number }>(`/v1/chat/channels/${channelId}/read`, {
+        method: "POST",
+        body: JSON.stringify(lastReadMessageId ? { lastReadMessageId } : {}),
+      }),
+    chatWebSocketUrl: () => {
+      const wsBase = baseUrl.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:");
+      return `${wsBase}/v1/chat/ws`;
+    },
   };
 }
 
