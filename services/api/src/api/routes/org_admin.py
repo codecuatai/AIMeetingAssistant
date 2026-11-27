@@ -1,8 +1,12 @@
 """Endpoint quản trị nội bộ doanh nghiệp/team: cấu hình, phòng ban và nhân sự."""
 
-from fastapi import APIRouter, Depends, Query, status
+from collections import deque
+from contextlib import suppress
+import time
 
-from dependencies import chat_service, identity_service, require_org_admin
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+
+from dependencies import chat_service, identity_service, object_storage, require_org_admin
 from modules.identity.schemas import (
     CreateDepartmentRequest,
     DepartmentAdminResponse,
@@ -10,6 +14,7 @@ from modules.identity.schemas import (
     OrganizationDetailResponse,
     OrganizationMemberResponse,
     RemoveMemberResponse,
+    ResetMemberVoiceProfileRequest,
     UpdateDepartmentRequest,
     UpdateMemberRequest,
     UpdateOrganizationRequest,
@@ -17,6 +22,25 @@ from modules.identity.schemas import (
 )
 
 router = APIRouter()
+
+_VOICE_SAMPLE_RATE_LIMIT = 30
+_voice_sample_access_windows: dict[str, deque[float]] = {}
+
+
+def _check_voice_sample_rate_limit(admin_user_id: str) -> None:
+    now = time.monotonic()
+    window = _voice_sample_access_windows.setdefault(admin_user_id, deque())
+    while window and now - window[0] > 60.0:
+        window.popleft()
+    if len(window) >= _VOICE_SAMPLE_RATE_LIMIT:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "VOICE_SAMPLE_RATE_LIMITED",
+                "message": "Bạn đang phát quá nhiều mẫu giọng nói trong 1 phút. Vui lòng thử lại sau.",
+            },
+        )
+    window.append(now)
 
 
 @router.get("", response_model=OrganizationDetailResponse, summary="Xem thông tin doanh nghiệp/team")
@@ -198,3 +222,63 @@ async def remove_member(
     )
     await chat_service.on_member_removed(user_id)
     return result
+
+
+@router.get(
+    "/members/{user_id}/voice-sample",
+    summary="Nghe mẫu giọng nói đã lưu của nhân viên trong doanh nghiệp",
+)
+async def stream_member_voice_sample(
+    user_id: str,
+    current_admin: UserResponse = Depends(require_org_admin),
+) -> Response:
+    """Phát luồng audio/wav mẫu giọng nói của nhân viên thuộc cùng doanh nghiệp, có audit và no-store."""
+    _check_voice_sample_rate_limit(current_admin.id)
+    object_key = await identity_service.get_member_voice_sample_key(
+        current_admin.organization_id,
+        user_id,
+        actor_user_id=current_admin.id,
+    )
+    try:
+        audio_bytes = object_storage.get(object_key)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "VOICE_SAMPLE_NOT_FOUND",
+                "message": "Không tìm thấy tệp âm thanh mẫu trên kho lưu trữ.",
+            },
+        ) from None
+    return Response(
+        content=audio_bytes,
+        media_type="audio/wav",
+        headers={
+            "Content-Disposition": 'inline; filename="voice-sample.wav"',
+            "Cache-Control": "private, no-store, max-age=0",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post(
+    "/members/{user_id}/voice-profile/reset",
+    response_model=OrganizationMemberResponse,
+    summary="Xóa mẫu giọng cũ và yêu cầu nhân viên thu lại mẫu giọng nói",
+)
+async def reset_member_voice_profile(
+    user_id: str,
+    request: ResetMemberVoiceProfileRequest | None = None,
+    current_admin: UserResponse = Depends(require_org_admin),
+) -> OrganizationMemberResponse:
+    """Xóa hồ sơ giọng nói trên DB + S3 để nhân viên thực hiện thu mẫu lại."""
+    member, object_key = await identity_service.reset_member_voice_profile(
+        current_admin.organization_id,
+        user_id,
+        actor_user_id=current_admin.id,
+        reason=request.reason if request else None,
+    )
+    if object_key:
+        with suppress(Exception):
+            object_storage.delete(object_key)
+    return member

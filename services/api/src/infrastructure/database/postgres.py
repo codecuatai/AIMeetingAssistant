@@ -1521,3 +1521,66 @@ class PostgresIdentityRepository:
             )
         return results
 
+    async def list_organization_voice_profile_details(
+        self,
+        organization_id: str,
+    ) -> list[dict[str, object]]:
+        """Đọc metadata chất lượng mẫu giọng + vector nội bộ của toàn bộ nhân viên chưa bị xóa trong doanh nghiệp."""
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT vp.user_id, u.display_name, vp.sample_object_key, "
+                        "vp.sample_duration_seconds, vp.sample_rms, vp.updated_at, "
+                        "vp.embedding::text AS embedding_text "
+                        "FROM user_voice_profiles vp "
+                        "JOIN organization_memberships m "
+                        "  ON m.user_id = vp.user_id AND m.organization_id = vp.organization_id "
+                        "JOIN users u ON u.id = vp.user_id "
+                        "WHERE vp.organization_id = :org_id "
+                        "  AND m.status IN ('PENDING', 'ACTIVE') "
+                        "  AND u.deleted_at IS NULL "
+                        "ORDER BY u.display_name ASC"
+                    ),
+                    {"org_id": UUID(organization_id)},
+                )
+            ).mappings().all()
+        results: list[dict[str, object]] = []
+        for row in rows:
+            raw_vec = str(row["embedding_text"] or "").strip("[]")
+            embedding = [float(x) for x in raw_vec.split(",") if x.strip()] if raw_vec else []
+            results.append(
+                {
+                    "userId": str(row["user_id"]),
+                    "displayName": str(row["display_name"]),
+                    "sampleObjectKey": str(row["sample_object_key"]) if row["sample_object_key"] else None,
+                    "sampleDurationSeconds": float(row["sample_duration_seconds"]),
+                    "sampleRms": float(row["sample_rms"]),
+                    "updatedAt": row["updated_at"],
+                    "embedding": embedding,
+                }
+            )
+        return results
+
+    async def record_audit_event(
+        self,
+        organization_id: str,
+        actor_user_id: str,
+        event_type: str,
+        payload: dict[str, object],
+    ) -> None:
+        """Ghi sự kiện kiểm toán nội bộ doanh nghiệp vào bảng audit_events."""
+        async with self.engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO audit_events (organization_id, actor_user_id, event_type, payload) "
+                    "VALUES (:org_id, :actor_id, :event_type, CAST(:payload AS jsonb))"
+                ),
+                {
+                    "org_id": UUID(organization_id),
+                    "actor_id": UUID(actor_user_id),
+                    "event_type": event_type,
+                    "payload": json.dumps(payload),
+                },
+            )
+

@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Building2,
   Check,
   CheckCircle2,
@@ -12,12 +13,17 @@ import {
   Loader2,
   MessageSquare,
   Mic,
+  Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
+  Square,
   Trash2,
   UserCheck,
   Users,
+  Volume2,
+  X,
 } from "lucide-react";
 import type {
   DepartmentAdmin,
@@ -52,6 +58,68 @@ export default function OrgAdminPage() {
 
   const [memberToRemove, setMemberToRemove] = useState<OrganizationMember | null>(null);
   const [deptToDelete, setDeptToDelete] = useState<DepartmentAdmin | null>(null);
+  const [playingMember, setPlayingMember] = useState<OrganizationMember | null>(null);
+  const [voiceAudioUrl, setVoiceAudioUrl] = useState<string | null>(null);
+  const [loadingVoiceUserId, setLoadingVoiceUserId] = useState<string | null>(null);
+  const [memberToResetVoice, setMemberToResetVoice] = useState<OrganizationMember | null>(null);
+  const [resetReason, setResetReason] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (voiceAudioUrl) {
+        URL.revokeObjectURL(voiceAudioUrl);
+      }
+    };
+  }, [voiceAudioUrl]);
+
+  const closeVoicePlayer = () => {
+    if (voiceAudioUrl) {
+      URL.revokeObjectURL(voiceAudioUrl);
+    }
+    setVoiceAudioUrl(null);
+    setPlayingMember(null);
+  };
+
+  const handleTogglePlayVoice = async (member: OrganizationMember) => {
+    if (playingMember?.userId === member.userId) {
+      closeVoicePlayer();
+      return;
+    }
+    setLoadingVoiceUserId(member.userId);
+    setError(null);
+    try {
+      const blob = await api.fetchMemberVoiceSample(member.userId);
+      const nextUrl = URL.createObjectURL(blob);
+      if (voiceAudioUrl) {
+        URL.revokeObjectURL(voiceAudioUrl);
+      }
+      setVoiceAudioUrl(nextUrl);
+      setPlayingMember(member);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể phát mẫu giọng nói.");
+    } finally {
+      setLoadingVoiceUserId(null);
+    }
+  };
+
+  const handleConfirmResetVoice = async () => {
+    if (!memberToResetVoice) return;
+    setBusyAction(true);
+    setError(null);
+    try {
+      await api.resetMemberVoiceProfile(memberToResetVoice.userId, resetReason);
+      if (playingMember?.userId === memberToResetVoice.userId) {
+        closeVoicePlayer();
+      }
+      setMemberToResetVoice(null);
+      setResetReason("");
+      await loadData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể đặt lại mẫu giọng nói.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   const isOrgAdmin = user?.role === "OWNER" || user?.role === "ADMIN";
 
@@ -387,6 +455,38 @@ export default function OrgAdminPage() {
                         </select>
                       </div>
 
+                      {playingMember && voiceAudioUrl && (
+                        <div className={styles.voicePlayerBar} role="region" aria-label="Trình phát mẫu giọng nói">
+                          <Volume2 size={18} color="var(--accent-primary)" />
+                          <div className={styles.voicePlayerMeta}>
+                            <strong>Mẫu giọng: {playingMember.displayName}</strong>
+                            <small>
+                              {playingMember.email}
+                              {typeof playingMember.voiceSampleDurationSeconds === "number"
+                                ? ` · ${playingMember.voiceSampleDurationSeconds.toFixed(1)}s`
+                                : ""}
+                            </small>
+                          </div>
+                          <audio
+                            key={voiceAudioUrl}
+                            src={voiceAudioUrl}
+                            controls
+                            controlsList="nodownload noplaybackrate"
+                            onContextMenu={(event) => event.preventDefault()}
+                            autoPlay
+                            style={{ height: 34, flex: 1, minWidth: 220 }}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={closeVoicePlayer}
+                            aria-label="Đóng trình phát mẫu giọng nói"
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+                      )}
+
                       <div className={styles.tableWrap}>
                         <table className={styles.table}>
                           <thead>
@@ -448,13 +548,80 @@ export default function OrgAdminPage() {
                                   )}
                                 </td>
                                 <td>
-                                  {member.voiceEnrollmentCompleted ? (
-                                    <span className="status-badge is-ok">
-                                      <Mic size={11} /> Đã thu mẫu
-                                    </span>
-                                  ) : (
-                                    <span className="status-badge">Chưa thu</span>
-                                  )}
+                                  <div className={styles.voiceCell}>
+                                    {member.voiceEnrollmentCompleted ? (
+                                      <span
+                                        className={`status-badge ${
+                                          member.voiceSampleQuality === "GOOD" ? "is-ok" : "is-accent"
+                                        }`}
+                                      >
+                                        <Mic size={11} />
+                                        {member.voiceSampleQuality === "LOW_VOLUME"
+                                          ? "Âm lượng nhỏ"
+                                          : member.voiceSampleQuality === "SHORT"
+                                            ? "Mẫu ngắn"
+                                            : "Đạt chuẩn"}
+                                        {typeof member.voiceSampleDurationSeconds === "number"
+                                          ? ` · ${member.voiceSampleDurationSeconds.toFixed(1)}s`
+                                          : ""}
+                                      </span>
+                                    ) : (
+                                      <span className="status-badge">Chưa thu</span>
+                                    )}
+
+                                    {member.voiceCollisionWarnings &&
+                                      member.voiceCollisionWarnings.length > 0 && (
+                                        <span
+                                          className={styles.collisionBadge}
+                                          title="Độ tương đồng vector giọng nói cao bất thường trong doanh nghiệp — nên nghe đối chiếu."
+                                        >
+                                          <AlertTriangle size={11} />
+                                          Giống giọng {member.voiceCollisionWarnings[0].displayName} (
+                                          {Math.round(member.voiceCollisionWarnings[0].similarity * 100)}%)
+                                        </span>
+                                      )}
+
+                                    {member.membershipStatus !== "REMOVED" &&
+                                      member.voiceEnrollmentCompleted && (
+                                        <div className={styles.voiceActionsRow}>
+                                          {member.voiceSampleAvailable && (
+                                            <button
+                                              type="button"
+                                              className="btn btn-secondary btn-sm"
+                                              onClick={() => void handleTogglePlayVoice(member)}
+                                              disabled={loadingVoiceUserId === member.userId}
+                                              title="Nghe lại mẫu giọng nói đã lưu (có ghi nhật ký kiểm toán)"
+                                            >
+                                              {loadingVoiceUserId === member.userId ? (
+                                                <Loader2 size={12} className="animate-spin" />
+                                              ) : playingMember?.userId === member.userId ? (
+                                                <Square size={12} />
+                                              ) : (
+                                                <Play size={12} />
+                                              )}
+                                              <span>
+                                                {playingMember?.userId === member.userId
+                                                  ? "Dừng"
+                                                  : "Nghe mẫu"}
+                                              </span>
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            className="btn btn-ghost btn-sm"
+                                            onClick={() => {
+                                              setMemberToResetVoice(member);
+                                              setResetReason("");
+                                            }}
+                                            disabled={busyAction}
+                                            title="Xóa mẫu giọng cũ và yêu cầu nhân viên thu lại"
+                                          >
+                                            <RotateCcw size={12} />
+                                            <span>Thu lại</span>
+                                          </button>
+                                        </div>
+                                      )}
+                                  </div>
                                 </td>
                                 <td>
                                   <span
@@ -612,6 +779,59 @@ export default function OrgAdminPage() {
         onConfirm={() => void handleDeleteDepartment()}
         onCancel={() => setDeptToDelete(null)}
       />
+
+      {memberToResetVoice && (
+        <div
+          className={styles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-voice-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !busyAction) {
+              setMemberToResetVoice(null);
+            }
+          }}
+        >
+          <div className={styles.modalCard}>
+            <h3 id="reset-voice-title">Yêu cầu thu lại mẫu giọng nói?</h3>
+            <p>
+              Mẫu giọng nói hiện tại của <strong>{memberToResetVoice.displayName}</strong> (
+              {memberToResetVoice.email}) sẽ bị xóa khỏi hệ thống và kho lưu trữ. Nhân viên sẽ cần
+              thu lại mẫu giọng mới để tiếp tục nhận diện chính xác trong cuộc họp.
+            </p>
+            <label style={{ display: "grid", gap: 6, fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+              <span>Lý do (tùy chọn, lưu vào nhật ký kiểm toán)</span>
+              <input
+                type="text"
+                className="input-control"
+                maxLength={300}
+                placeholder="Ví dụ: Âm thanh bị rè quạt, vui lòng thu lại ở nơi yên tĩnh"
+                value={resetReason}
+                onChange={(e) => setResetReason(e.target.value)}
+                disabled={busyAction}
+              />
+            </label>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setMemberToResetVoice(null)}
+                disabled={busyAction}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleConfirmResetVoice()}
+                disabled={busyAction}
+              >
+                {busyAction ? "Đang xử lý..." : "Xác nhận yêu cầu thu lại"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

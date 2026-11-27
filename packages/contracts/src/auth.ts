@@ -107,6 +107,16 @@ export interface OrganizationDetail {
   departments: DepartmentAdmin[];
 }
 
+/** Phân loại nhanh chất lượng mẫu giọng nói đã lưu cho trang quản trị. */
+export type VoiceSampleQuality = "GOOD" | "LOW_VOLUME" | "SHORT" | "MISSING";
+
+/** Cảnh báo cặp tài khoản cùng doanh nghiệp có đặc trưng giọng gần giống nhau. */
+export interface VoiceCollisionWarning {
+  userId: string;
+  displayName: string;
+  similarity: number;
+}
+
 /** Thông tin thành viên hiển thị trong trang quản trị doanh nghiệp. */
 export interface OrganizationMember {
   userId: string;
@@ -117,6 +127,12 @@ export interface OrganizationMember {
   departmentName?: string | null;
   membershipStatus: MembershipStatus;
   voiceEnrollmentCompleted: boolean;
+  voiceSampleAvailable?: boolean;
+  voiceSampleDurationSeconds?: number | null;
+  voiceSampleRms?: number | null;
+  voiceSampleQuality?: VoiceSampleQuality;
+  voiceSampleUpdatedAt?: string | null;
+  voiceCollisionWarnings?: VoiceCollisionWarning[];
 }
 
 /** Trạng thái hồ sơ giọng nói của nhân viên. */

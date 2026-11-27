@@ -527,6 +527,49 @@ class InMemoryIdentityRepository:
             )
         return results
 
+    def list_organization_voice_profile_details(self, organization_id: str) -> list[dict[str, object]]:
+        """Đọc metadata chất lượng mẫu giọng + vector nội bộ của toàn bộ nhân viên chưa bị xóa trong tổ chức."""
+        results: list[dict[str, object]] = []
+        for member in sorted(self._org_members(organization_id), key=lambda m: m.display_name):
+            if member.membership_status not in {"PENDING", "ACTIVE"}:
+                continue
+            profile = self._voice_profiles.get((member.id, organization_id))
+            if profile is None:
+                continue
+            results.append(
+                {
+                    "userId": member.id,
+                    "displayName": member.display_name,
+                    "sampleObjectKey": profile.sample_object_key,
+                    "sampleDurationSeconds": profile.sample_duration_seconds,
+                    "sampleRms": profile.sample_rms,
+                    "updatedAt": profile.updated_at,
+                    "embedding": list(profile.embedding),
+                }
+            )
+        return results
+
+    def record_audit_event(
+        self,
+        organization_id: str,
+        actor_user_id: str,
+        event_type: str,
+        payload: dict[str, object],
+    ) -> None:
+        """Lưu sự kiện kiểm toán vào bộ nhớ phục vụ kiểm thử."""
+        events = getattr(self, "_audit_events", None)
+        if events is None:
+            events = []
+            self._audit_events = events
+        events.append(
+            {
+                "organizationId": organization_id,
+                "actorUserId": actor_user_id,
+                "eventType": event_type,
+                "payload": dict(payload),
+            }
+        )
+
     def create(
         self,
         email: str,
