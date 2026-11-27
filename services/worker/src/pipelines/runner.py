@@ -922,6 +922,19 @@ class PipelineRunner:
         speaker_identities, speaker_identification = self._identify_speakers(
             meeting_id, normalized["objectKey"], rows, candidates=candidates
         )
+        if speaker_identities:
+            rows = [
+                {
+                    **row,
+                    **(
+                        {"displayName": speaker_identities[str(row.get("speakerLabel") or "")]["displayName"]}
+                        if str(row.get("speakerLabel") or "") in speaker_identities
+                        and speaker_identities[str(row.get("speakerLabel") or "")].get("displayName")
+                        else {}
+                    ),
+                }
+                for row in rows
+            ]
         self._persist_utterances(meeting_id, rows, speaker_identities)
         output: dict[str, Any] = {
             "segments": rows,
@@ -937,7 +950,16 @@ class PipelineRunner:
     def _extract_and_verify(self, meeting: dict[str, Any], aligned: dict[str, Any]) -> dict[str, Any]:
         """Trích xuất nội dung và kiểm tra nguồn dẫn trước khi lưu biên bản."""
         rows = aligned["segments"]
-        transcript = [(row["sourceId"], row["text"], row["startTime"], row["endTime"], row.get("speakerLabel")) for row in rows]
+        transcript = [
+            (
+                row["sourceId"],
+                row["text"],
+                row["startTime"],
+                row["endTime"],
+                row.get("displayName") or row.get("speakerLabel"),
+            )
+            for row in rows
+        ]
         try:
             proposal = dict(self.extractor.extract(transcript, schema_version="1.0.0"))
         except ValueError as exc:
@@ -976,7 +998,11 @@ class PipelineRunner:
         rows = [(row["sourceId"], row["text"]) for row in segments]
         chunks, embeddings = RagIndexer(self.embedder).build(meeting_id, rows)
         seg_times = {
-            s["sourceId"]: (float(s.get("startTime", 0.0)), float(s.get("endTime", 0.0)), s.get("speakerLabel"))
+            s["sourceId"]: (
+                float(s.get("startTime", 0.0)),
+                float(s.get("endTime", 0.0)),
+                s.get("displayName") or s.get("speakerLabel"),
+            )
             for s in segments
         }
         serialized = []

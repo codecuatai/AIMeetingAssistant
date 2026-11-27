@@ -77,7 +77,7 @@ class RecordingSession:
                     config.realtime_speaker_embed_timeout_seconds,
                 ),
                 enrolled_profiles=list(enrolled_profiles or ()),
-                match_threshold=getattr(config, "voiceprint_match_threshold", 0.50),
+                match_threshold=getattr(config, "voiceprint_match_threshold", 0.48),
                 match_margin=getattr(config, "voiceprint_match_margin", 0.08),
             )
             if config.realtime_speaker_diarization_enabled
