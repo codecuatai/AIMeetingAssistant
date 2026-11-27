@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, Query, status
 
-from dependencies import identity_service, require_org_admin
+from dependencies import chat_service, identity_service, require_org_admin
 from modules.identity.schemas import (
     CreateDepartmentRequest,
     DepartmentAdminResponse,
@@ -70,8 +70,12 @@ async def create_department(
     request: CreateDepartmentRequest,
     current_admin: UserResponse = Depends(require_org_admin),
 ) -> DepartmentAdminResponse:
-    """Thêm phòng ban mới vào doanh nghiệp hiện tại."""
-    return await identity_service.create_department(current_admin.organization_id, request)
+    """Thêm phòng ban mới vào doanh nghiệp hiện tại và tự tạo kênh chat phòng ban."""
+    dept = await identity_service.create_department(current_admin.organization_id, request)
+    await chat_service.on_department_created(
+        current_admin.organization_id, dept.id, dept.name, created_by=current_admin.id
+    )
+    return dept
 
 
 @router.patch(
@@ -84,8 +88,10 @@ async def update_department(
     request: UpdateDepartmentRequest,
     current_admin: UserResponse = Depends(require_org_admin),
 ) -> DepartmentAdminResponse:
-    """Đổi tên phòng ban trong phạm vi doanh nghiệp."""
-    return await identity_service.update_department(current_admin.organization_id, department_id, request)
+    """Đổi tên phòng ban trong phạm vi doanh nghiệp và đồng bộ tên kênh chat."""
+    dept = await identity_service.update_department(current_admin.organization_id, department_id, request)
+    await chat_service.on_department_updated(current_admin.organization_id, dept.id, dept.name)
+    return dept
 
 
 @router.delete(
@@ -98,12 +104,13 @@ async def delete_department(
     unassign_members: bool = Query(default=False, alias="unassignMembers"),
     current_admin: UserResponse = Depends(require_org_admin),
 ) -> None:
-    """Xóa phòng ban (chặn nếu còn nhân viên trừ khi bật unassignMembers=true)."""
+    """Xóa phòng ban (chặn nếu còn nhân viên trừ khi bật unassignMembers=true) và lưu trữ kênh chat."""
     await identity_service.delete_department(
         current_admin.organization_id,
         department_id,
         unassign_members=unassign_members,
     )
+    await chat_service.on_department_deleted(current_admin.organization_id, department_id)
 
 
 @router.get(
@@ -133,12 +140,20 @@ async def approve_member(
     user_id: str,
     current_admin: UserResponse = Depends(require_org_admin),
 ) -> OrganizationMemberResponse:
-    """Chuyển trạng thái nhân viên từ PENDING sang ACTIVE."""
-    return await identity_service.approve_member(
+    """Chuyển trạng thái nhân viên từ PENDING sang ACTIVE và tự đưa vào nhóm chat."""
+    member = await identity_service.approve_member(
         current_admin.organization_id,
         user_id,
         actor_user_id=current_admin.id,
     )
+    await chat_service.on_member_approved(
+        current_admin.organization_id,
+        user_id=member.user_id,
+        display_name=member.display_name,
+        department_id=member.department_id,
+        department_name=member.department_name,
+    )
+    return member
 
 
 @router.patch(
@@ -151,8 +166,19 @@ async def update_member(
     request: UpdateMemberRequest,
     current_admin: UserResponse = Depends(require_org_admin),
 ) -> OrganizationMemberResponse:
-    """Cập nhật phòng ban hoặc vai trò thành viên cùng doanh nghiệp."""
-    return await identity_service.update_member(current_admin.organization_id, user_id, request)
+    """Cập nhật phòng ban hoặc vai trò thành viên cùng doanh nghiệp và đồng bộ kênh chat."""
+    before = await identity_service.get_member_in_organization(current_admin.organization_id, user_id)
+    prev_dept_id = before.department_id if before else None
+    updated = await identity_service.update_member(current_admin.organization_id, user_id, request)
+    await chat_service.on_member_updated(
+        current_admin.organization_id,
+        user_id=updated.user_id,
+        display_name=updated.display_name,
+        previous_department_id=prev_dept_id,
+        new_department_id=updated.department_id,
+        new_department_name=updated.department_name,
+    )
+    return updated
 
 
 @router.delete(
@@ -164,9 +190,11 @@ async def remove_member(
     user_id: str,
     current_admin: UserResponse = Depends(require_org_admin),
 ) -> RemoveMemberResponse:
-    """Vô hiệu hóa tài khoản nhân viên trong doanh nghiệp và xóa dữ liệu giọng nói."""
-    return await identity_service.remove_member(
+    """Vô hiệu hóa tài khoản nhân viên, xóa dữ liệu giọng nói và thu hồi phiên chat realtime."""
+    result = await identity_service.remove_member(
         current_admin.organization_id,
         user_id,
         actor_user_id=current_admin.id,
     )
+    await chat_service.on_member_removed(user_id)
+    return result

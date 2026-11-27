@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Copy,
   Loader2,
+  MessageSquare,
   Mic,
   Plus,
   RefreshCw,
@@ -546,15 +547,27 @@ export default function OrgAdminPage() {
                                   </span>
                                 </td>
                                 <td>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    onClick={() => setDeptToDelete(dept)}
-                                    disabled={busyAction}
-                                  >
-                                    <Trash2 size={14} color="var(--status-err)" />
-                                    <span>Xóa</span>
-                                  </button>
+                                  <div className={styles.cellActions}>
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      onClick={() =>
+                                        router.push(`/chat?departmentId=${dept.id}` as Route)
+                                      }
+                                    >
+                                      <MessageSquare size={14} />
+                                      <span>Nhóm chat</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      onClick={() => setDeptToDelete(dept)}
+                                      disabled={busyAction}
+                                    >
+                                      <Trash2 size={14} color="var(--status-err)" />
+                                      <span>Xóa</span>
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             ))}

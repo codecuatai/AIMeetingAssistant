@@ -11,6 +11,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  MessageSquare,
   Mic,
   Moon,
   Plus,
@@ -49,7 +50,36 @@ export function AppShell({
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [searchQuery, setSearchQuery] = useState("");
   const [loadedMeetings, setLoadedMeetings] = useState<MeetingFixture[]>(suppliedMeetings ?? []);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (!user || user.membershipStatus !== "ACTIVE") {
+      setChatUnreadCount(0);
+      return;
+    }
+    if (user.voiceEnrollmentRequired && !user.voiceEnrollmentCompleted) {
+      setChatUnreadCount(0);
+      return;
+    }
+    let active = true;
+    const refreshUnread = () => {
+      api
+        .listChatChannels()
+        .then((channels) => {
+          if (active) {
+            setChatUnreadCount(channels.reduce((sum, ch) => sum + (ch.unreadCount || 0), 0));
+          }
+        })
+        .catch(() => undefined);
+    };
+    refreshUnread();
+    const timer = setInterval(refreshUnread, 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [user, pathname]);
 
   useEffect(() => {
     if (suppliedMeetings) {
@@ -158,6 +188,20 @@ export function AppShell({
           <FolderKanban size={16} />
           <span>Tổng quan cuộc họp</span>
         </Link>
+        {user && user.membershipStatus === "ACTIVE" && (
+          <Link
+            className={`${styles.navItem} ${pathname === "/chat" ? styles.active : ""}`}
+            href={"/chat" as Route}
+          >
+            <MessageSquare size={16} />
+            <span style={{ flex: 1 }}>Trò chuyện</span>
+            {chatUnreadCount > 0 && (
+              <span className={styles.navBadge}>
+                {chatUnreadCount > 99 ? "99+" : chatUnreadCount}
+              </span>
+            )}
+          </Link>
+        )}
         {user && (
           <Link
             className={`${styles.navItem} ${pathname === "/onboarding/voice" ? styles.active : ""}`}

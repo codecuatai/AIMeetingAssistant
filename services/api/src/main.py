@@ -7,8 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.router import api_router
 from core.config import settings
-from dependencies import meeting_repository
-from dependencies import object_storage
+from dependencies import chat_broker, chat_repository, meeting_repository, object_storage
 
 
 @asynccontextmanager
@@ -17,12 +16,17 @@ async def lifespan(_: FastAPI):
     initialize = getattr(meeting_repository, "initialize", None)
     if initialize is not None:
         await initialize()
+    chat_init = getattr(chat_repository, "initialize", None)
+    if chat_init is not None:
+        await chat_init()
+    await chat_broker.start()
     storage_initialize = getattr(object_storage, "initialize", None)
     if storage_initialize is not None:
         storage_initialize()
     yield
     from modules.realtime.session import recording_sessions
     await recording_sessions.close()
+    await chat_broker.close()
     close = getattr(meeting_repository, "close", None)
     if close is not None:
         await close()

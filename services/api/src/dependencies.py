@@ -7,6 +7,9 @@ from core.config import settings
 from core.security import decode_access_token
 from infrastructure.database.in_memory import InMemoryIdentityRepository, InMemoryMeetingRepository
 from infrastructure.object_storage.storage import ObjectStorage, build_object_storage
+from modules.chat.broker import ChatRealtimeBroker
+from modules.chat.repository import InMemoryChatRepository, PostgresChatRepository
+from modules.chat.service import ChatApplicationService
 from modules.identity.schemas import MembershipStatus, UserResponse, UserRole
 from modules.identity.service import IdentityApplicationService
 from modules.meetings.ports import MeetingRepository
@@ -15,6 +18,7 @@ from modules.rag.service import RagService
 
 meeting_repository: MeetingRepository
 identity_repository: InMemoryIdentityRepository | object
+chat_repository: InMemoryChatRepository | PostgresChatRepository
 if settings.persistence_backend == "postgres":
     from infrastructure.database.postgres import PostgresIdentityRepository, PostgresMeetingRepository
 
@@ -26,12 +30,19 @@ if settings.persistence_backend == "postgres":
         user_name=settings.default_user_name,
     )
     identity_repository = PostgresIdentityRepository(meeting_repository.engine)
+    chat_repository = PostgresChatRepository(meeting_repository.engine)
 else:
     meeting_repository = InMemoryMeetingRepository()
     identity_repository = InMemoryIdentityRepository()
+    chat_repository = InMemoryChatRepository()
 
 meeting_service = MeetingApplicationService(meeting_repository)
 identity_service = IdentityApplicationService(identity_repository)
+chat_broker = ChatRealtimeBroker(
+    settings.redis_url,
+    enable_redis=settings.persistence_backend == "postgres",
+)
+chat_service = ChatApplicationService(chat_repository, identity_service, chat_broker)
 object_storage: ObjectStorage = build_object_storage(settings)
 rag_service = RagService(settings, engine=getattr(meeting_repository, "engine", None))
 
