@@ -172,6 +172,23 @@ class UpdateDepartmentRequest(ApiModel):
     name: str = Field(min_length=1, max_length=100)
 
 
+class VoiceSampleQuality(str, Enum):
+    """Phân loại nhanh chất lượng mẫu giọng nói đã lưu cho trang quản trị."""
+
+    GOOD = "GOOD"
+    LOW_VOLUME = "LOW_VOLUME"
+    SHORT = "SHORT"
+    MISSING = "MISSING"
+
+
+class VoiceCollisionWarningResponse(ApiModel):
+    """Cảnh báo cặp tài khoản cùng doanh nghiệp có đặc trưng giọng gần giống nhau."""
+
+    user_id: str
+    display_name: str
+    similarity: float
+
+
 class OrganizationMemberResponse(ApiModel):
     """Thông tin nhân viên/thành viên hiển thị cho quản trị viên doanh nghiệp."""
 
@@ -183,6 +200,18 @@ class OrganizationMemberResponse(ApiModel):
     department_name: str | None = None
     membership_status: MembershipStatus
     voice_enrollment_completed: bool = False
+    voice_sample_available: bool = False
+    voice_sample_duration_seconds: float | None = None
+    voice_sample_rms: float | None = None
+    voice_sample_quality: VoiceSampleQuality = VoiceSampleQuality.MISSING
+    voice_sample_updated_at: datetime | None = None
+    voice_collision_warnings: list[VoiceCollisionWarningResponse] = Field(default_factory=list)
+
+
+class ResetMemberVoiceProfileRequest(ApiModel):
+    """Yêu cầu xóa mẫu giọng cũ để nhân viên thu lại mẫu chuẩn hơn."""
+
+    reason: str | None = Field(default=None, max_length=300)
 
 
 class UpdateMemberRequest(ApiModel):

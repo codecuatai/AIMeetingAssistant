@@ -264,6 +264,17 @@ export default function VoiceEnrollmentPage() {
                 ? "Doanh nghiệp yêu cầu mẫu giọng nói (~8–20 giây) để tự động nhận diện bạn trong các cuộc họp."
                 : "Khuyến nghị thu mẫu giọng nói (~8–20 giây) để hệ thống tự động gán tên bạn trong bản ghi."}
             </p>
+            <p
+              style={{
+                marginTop: 6,
+                fontSize: "var(--text-xs)",
+                color: "var(--ink-muted)",
+              }}
+            >
+              Mẫu giọng nói chỉ được lưu trong phạm vi doanh nghiệp để nhận diện người nói. Quản trị
+              viên doanh nghiệp có thể nghe kiểm tra chất lượng hoặc yêu cầu thu lại khi cần; mẫu sẽ
+              bị xóa vĩnh viễn nếu bạn xóa hồ sơ hoặc rời doanh nghiệp.
+            </p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={logout}>
             <LogOut size={14} /> Đăng xuất

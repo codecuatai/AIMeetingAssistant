@@ -385,6 +385,34 @@ export function createApiClient(baseUrl: string) {
       request<{ userId: string; membershipStatus: MembershipStatus }>(`/v1/org/members/${userId}`, {
         method: "DELETE",
       }),
+    fetchMemberVoiceSample: async (userId: string): Promise<Blob> => {
+      const token = getAuthToken();
+      const response = await fetch(`${baseUrl}/v1/org/members/${userId}/voice-sample`, {
+        method: "GET",
+        cache: "no-store",
+        headers: {
+          "X-Contract-Version": "1.0.0",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as {
+          detail?: { code?: string; message?: string } | string;
+        } | null;
+        const message =
+          typeof body?.detail === "string"
+            ? body.detail
+            : body?.detail?.message ?? "Không thể tải mẫu giọng nói của nhân viên này.";
+        const code = typeof body?.detail === "object" ? body?.detail?.code : undefined;
+        throw new ApiError(message, response.status, code);
+      }
+      return response.blob();
+    },
+    resetMemberVoiceProfile: (userId: string, reason?: string) =>
+      request<OrganizationMember>(`/v1/org/members/${userId}/voice-profile/reset`, {
+        method: "POST",
+        body: JSON.stringify(reason?.trim() ? { reason: reason.trim() } : {}),
+      }),
     listSpeakers: (meetingId: string) =>
       request<SpeakerIdentity[]>(`/v1/meetings/${meetingId}/speakers`),
     assignSpeaker: (

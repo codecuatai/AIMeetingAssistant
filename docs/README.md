@@ -28,6 +28,7 @@ AI Meeting Assistant nhận audio cuộc họp, tạo transcript và gợi ý n�
 - [Đặc tả Doanh nghiệp, Phòng ban, Teamwork và Voice Enrollment](features/enterprise-department-voice-enrollment-spec.md): kiến trúc đa tổ chức, mã doanh nghiệp, phân quyền Admin nội bộ, vòng đời nhân viên và đăng ký/nhận diện giọng nói qua WeSpeaker.
 - [Kế hoạch cải thiện Nhận diện Giọng nói Realtime & Nhiều người nói](features/realtime-voiceprint-identification-plan.md): khắc phục nhận diện realtime theo doanh nghiệp, chống gộp nhiều người vào 1 đoạn, trích đa cửa sổ và ngưỡng đối chiếu.
 - [Đặc tả Trò chuyện Nội bộ theo Phòng ban & Doanh nghiệp](features/department-chat-collaboration-spec.md): tự động tạo/đồng bộ kênh Chung và kênh Phòng ban theo vòng đời duyệt nhân sự, chat realtime qua WebSocket + Redis Pub/Sub, tự đăng biên bản họp và hỏi đáp `@AI` theo phạm vi kênh.
+- [Đặc tả Nghe & Kiểm định Mẫu Giọng nói trong Quản trị Doanh nghiệp](features/admin-voice-sample-qa-spec.md): cho phép Admin doanh nghiệp nghe inline file mẫu giọng nói có xác thực và audit log, xem chỉ số chất lượng, cảnh báo trùng giọng nội bộ và yêu cầu nhân viên thu lại mẫu.
 - [Tóm tắt cuộc họp Agile](features/agile-meeting-summaries.md): khái niệm nghiệp vụ và cách áp dụng.
 
 ### Thiết kế kỹ thuật

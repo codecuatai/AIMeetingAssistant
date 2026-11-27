@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 import inspect
+import math
 from typing import Any
 from fastapi import HTTPException, status
 
+from core.config import settings
 from core.security import create_access_token, hash_password, verify_password
 from modules.identity.models import DepartmentRecord, OrganizationRecord, UserRecord, VoiceProfileRecord
 from modules.identity.schemas import (
@@ -28,9 +30,76 @@ from modules.identity.schemas import (
     UpdateOrganizationRequest,
     UserResponse,
     UserRole,
+    VoiceCollisionWarningResponse,
     VoiceProfileResponse,
+    VoiceSampleQuality,
     WorkspaceType,
 )
+
+
+def _classify_voice_quality(
+    duration_seconds: float | None,
+    rms: float | None,
+) -> VoiceSampleQuality:
+    if duration_seconds is None or rms is None:
+        return VoiceSampleQuality.MISSING
+    if rms < 0.015:
+        return VoiceSampleQuality.LOW_VOLUME
+    if duration_seconds < 8.0:
+        return VoiceSampleQuality.SHORT
+    return VoiceSampleQuality.GOOD
+
+
+def _unit_vec(raw: Any) -> list[float] | None:
+    if not isinstance(raw, list) or not raw:
+        return None
+    vals = [float(x) for x in raw]
+    norm = math.sqrt(sum(v * v for v in vals))
+    if not math.isfinite(norm) or norm <= 0.0:
+        return None
+    return [v / norm for v in vals]
+
+
+def _compute_voice_collisions(
+    details: list[dict[str, object]],
+    *,
+    threshold: float,
+) -> dict[str, list[VoiceCollisionWarningResponse]]:
+    """Tìm cặp nhân viên cùng doanh nghiệp có độ tương đồng voiceprint cao bất thường."""
+    normalized: list[tuple[str, str, list[float]]] = []
+    for item in details:
+        unit = _unit_vec(item.get("embedding"))
+        if unit is None:
+            continue
+        normalized.append((str(item["userId"]), str(item["displayName"]), unit))
+
+    warnings: dict[str, list[VoiceCollisionWarningResponse]] = {}
+    for i in range(len(normalized)):
+        uid_a, name_a, vec_a = normalized[i]
+        for j in range(i + 1, len(normalized)):
+            uid_b, name_b, vec_b = normalized[j]
+            if len(vec_a) != len(vec_b):
+                continue
+            sim = sum(a * b for a, b in zip(vec_a, vec_b))
+            if sim >= threshold:
+                rounded = round(float(sim), 2)
+                warnings.setdefault(uid_a, []).append(
+                    VoiceCollisionWarningResponse(
+                        user_id=uid_b,
+                        display_name=name_b,
+                        similarity=rounded,
+                    )
+                )
+                warnings.setdefault(uid_b, []).append(
+                    VoiceCollisionWarningResponse(
+                        user_id=uid_a,
+                        display_name=name_a,
+                        similarity=rounded,
+                    )
+                )
+    for rows in warnings.values():
+        rows.sort(key=lambda w: w.similarity, reverse=True)
+    return warnings
 
 
 async def _resolve(val: Any) -> Any:
@@ -252,7 +321,24 @@ class IdentityApplicationService:
         )
 
     @staticmethod
-    def _to_member_response(user: UserRecord) -> OrganizationMemberResponse:
+    def _to_member_response(
+        user: UserRecord,
+        *,
+        voice_detail: dict[str, object] | None = None,
+        collision_warnings: list[VoiceCollisionWarningResponse] | None = None,
+    ) -> OrganizationMemberResponse:
+        duration = (
+            float(voice_detail["sampleDurationSeconds"])
+            if voice_detail and voice_detail.get("sampleDurationSeconds") is not None
+            else None
+        )
+        rms = (
+            float(voice_detail["sampleRms"])
+            if voice_detail and voice_detail.get("sampleRms") is not None
+            else None
+        )
+        updated_at = voice_detail.get("updatedAt") if voice_detail else None
+        sample_key = voice_detail.get("sampleObjectKey") if voice_detail else None
         return OrganizationMemberResponse(
             user_id=user.id,
             email=user.email,
@@ -262,6 +348,12 @@ class IdentityApplicationService:
             department_name=user.department_name,
             membership_status=MembershipStatus(user.membership_status),
             voice_enrollment_completed=user.voice_enrollment_completed,
+            voice_sample_available=bool(sample_key),
+            voice_sample_duration_seconds=duration,
+            voice_sample_rms=rms,
+            voice_sample_quality=_classify_voice_quality(duration, rms),
+            voice_sample_updated_at=updated_at if isinstance(updated_at, datetime) else None,
+            voice_collision_warnings=list(collision_warnings or ()),
         )
 
     async def get_organization_detail(self, organization_id: str) -> OrganizationDetailResponse:
@@ -415,7 +507,7 @@ class IdentityApplicationService:
         member_status: MembershipStatus | None = None,
         department_id: str | None = None,
     ) -> list[OrganizationMemberResponse]:
-        """Liệt kê danh sách nhân viên trong doanh nghiệp."""
+        """Liệt kê danh sách nhân viên trong doanh nghiệp kèm chỉ số chất lượng mẫu giọng & cảnh báo trùng."""
         members: list[UserRecord] = await _resolve(
             self.repository.list_members(
                 organization_id,
@@ -423,7 +515,22 @@ class IdentityApplicationService:
                 department_id=department_id,
             )
         )
-        return [self._to_member_response(member) for member in members]
+        details: list[dict[str, object]] = await _resolve(
+            self.repository.list_organization_voice_profile_details(organization_id)
+        )
+        detail_by_user = {str(item["userId"]): item for item in details}
+        collisions = _compute_voice_collisions(
+            details,
+            threshold=getattr(settings, "voice_collision_warning_threshold", 0.72),
+        )
+        return [
+            self._to_member_response(
+                member,
+                voice_detail=detail_by_user.get(str(member.id)),
+                collision_warnings=collisions.get(str(member.id)),
+            )
+            for member in members
+        ]
 
     async def approve_member(
         self,
@@ -594,3 +701,80 @@ class IdentityApplicationService:
                 embedding_model=embedding_model,
             )
         )
+
+    async def get_member_voice_sample_key(
+        self,
+        organization_id: str,
+        user_id: str,
+        *,
+        actor_user_id: str,
+    ) -> str:
+        """Kiểm tra quyền & trả về object_key file WAV mẫu giọng của nhân viên cùng doanh nghiệp, kèm audit."""
+        member = await _resolve(self.repository.get_member(organization_id, user_id))
+        if member is None or member.membership_status == "REMOVED":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "MEMBER_NOT_FOUND", "message": "Không tìm thấy nhân viên trong doanh nghiệp."},
+            )
+        profile: VoiceProfileRecord | None = await _resolve(
+            self.repository.get_voice_profile(user_id, organization_id)
+        )
+        if profile is None or not profile.sample_object_key:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "code": "VOICE_SAMPLE_NOT_FOUND",
+                    "message": "Nhân viên này chưa có file âm thanh mẫu giọng nói.",
+                },
+            )
+        await _resolve(
+            self.repository.record_audit_event(
+                organization_id,
+                actor_user_id,
+                "VOICE_SAMPLE_ACCESSED",
+                {"targetUserId": user_id},
+            )
+        )
+        return profile.sample_object_key
+
+    async def reset_member_voice_profile(
+        self,
+        organization_id: str,
+        user_id: str,
+        *,
+        actor_user_id: str,
+        reason: str | None = None,
+    ) -> tuple[OrganizationMemberResponse, str | None]:
+        """Admin xóa mẫu giọng hiện tại của nhân viên để yêu cầu thu lại, kèm ghi audit_events."""
+        member = await _resolve(self.repository.get_member(organization_id, user_id))
+        if member is None or member.membership_status == "REMOVED":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "MEMBER_NOT_FOUND", "message": "Không tìm thấy nhân viên trong doanh nghiệp."},
+            )
+        existing: VoiceProfileRecord | None = await _resolve(
+            self.repository.get_voice_profile(user_id, organization_id)
+        )
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "code": "VOICE_PROFILE_NOT_FOUND",
+                    "message": "Nhân viên này hiện chưa có hồ sơ giọng nói để đặt lại.",
+                },
+            )
+        object_key: str | None = await _resolve(
+            self.repository.delete_voice_profile(user_id, organization_id)
+        )
+        cleaned_reason = reason.strip() if reason and reason.strip() else None
+        await _resolve(
+            self.repository.record_audit_event(
+                organization_id,
+                actor_user_id,
+                "VOICE_PROFILE_RESET",
+                {"targetUserId": user_id, "reason": cleaned_reason},
+            )
+        )
+        refreshed = await _resolve(self.repository.get_member(organization_id, user_id))
+        assert refreshed is not None
+        return self._to_member_response(refreshed), object_key

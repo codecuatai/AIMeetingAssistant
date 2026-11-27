@@ -316,3 +316,120 @@ def test_list_organization_voice_profiles_is_org_scoped_and_independent_of_admin
         assert returned_ids == {member_tai["user"]["id"], member_linh["user"]["id"]}
         assert member_pending["user"]["id"] not in returned_ids
         assert member_other["user"]["id"] not in returned_ids
+
+
+def test_admin_voice_sample_playback_collision_warnings_audit_and_reset(monkeypatch) -> None:
+    """Admin nghe mẫu giọng nội bộ có audit + no-store, thấy cảnh báo trùng giọng và yêu cầu thu lại."""
+    from dependencies import identity_repository
+
+    vectors: dict[str, list[float]] = {
+        "a": [0.99, 0.14] + [0.0] * 254,
+        "b_similar": [0.98, 0.19] + [0.0] * 254,  # cosine > 0.99 với a -> phải cảnh báo trùng giọng
+        "other_same": [0.99, 0.14] + [0.0] * 254,  # khác doanh nghiệp -> KHÔNG được cảnh báo chéo
+    }
+    current = {"key": "a"}
+
+    async def fake_embed(_pcm: bytes, _rate: int) -> list[float]:
+        return list(vectors[current["key"]])
+
+    monkeypatch.setattr(voice_enrollment, "build_http_embedder", lambda *_a, **_kw: fake_embed)
+
+    with TestClient(app) as client:
+        org_a, member_a, dept_a = _setup_enterprise_member(client, suffix="qa-a")
+        org_b, member_b, _ = _setup_enterprise_member(client, suffix="qa-b")
+        admin_a = {"Authorization": f"Bearer {org_a['accessToken']}"}
+        admin_b = {"Authorization": f"Bearer {org_b['accessToken']}"}
+
+        # Thêm nhân viên thứ 2 vào công ty A
+        member_a2 = client.post(
+            "/api/v1/auth/register-member",
+            json={
+                "companyCode": org_a["user"]["companyCode"],
+                "departmentId": dept_a,
+                "email": "nv2.qa.a@corp.local",
+                "password": "MemberPassword123!",
+                "displayName": "Trần Văn B",
+            },
+        ).json()
+
+        # Duyệt nhân viên A và A2, B
+        assert client.post(f"/api/v1/org/members/{member_a['user']['id']}/approve", headers=admin_a).status_code == 200
+        assert client.post(f"/api/v1/org/members/{member_a2['user']['id']}/approve", headers=admin_a).status_code == 200
+        assert client.post(f"/api/v1/org/members/{member_b['user']['id']}/approve", headers=admin_b).status_code == 200
+
+        # Enroll mẫu 8.5s (GOOD) cho A, 6.0s (SHORT) gần giống giọng A cho A2, và giọng giống A cho B ở công ty khác
+        for key, m_payload, dur in [
+            ("a", member_a, 8.5),
+            ("b_similar", member_a2, 6.0),
+            ("other_same", member_b, 8.5),
+        ]:
+            current["key"] = key
+            up = client.post(
+                "/api/v1/users/me/voice-profile",
+                content=_make_wav(dur),
+                headers={"Authorization": f"Bearer {m_payload['accessToken']}", "Content-Type": "audio/wav"},
+            )
+            assert up.status_code == 201, up.text
+
+        # Kiểm tra GET /api/v1/org/members có chất lượng mẫu, cảnh báo trùng giọng nội bộ và không lộ embedding
+        members_a = client.get("/api/v1/org/members", headers=admin_a).json()
+        row_a = next(m for m in members_a if m["userId"] == member_a["user"]["id"])
+        row_a2 = next(m for m in members_a if m["userId"] == member_a2["user"]["id"])
+        assert "embedding" not in row_a
+        assert row_a["voiceSampleAvailable"] is True
+        assert row_a["voiceSampleQuality"] == "GOOD"
+        assert row_a2["voiceSampleQuality"] == "SHORT"
+        assert any(w["userId"] == member_a2["user"]["id"] for w in row_a["voiceCollisionWarnings"])
+        assert not any(w["userId"] == member_b["user"]["id"] for w in row_a["voiceCollisionWarnings"])
+
+        # Nhân viên thường không được nghe mẫu -> 403
+        member_a_headers = {"Authorization": f"Bearer {member_a['accessToken']}"}
+        assert (
+            client.get(f"/api/v1/org/members/{member_a2['user']['id']}/voice-sample", headers=member_a_headers).status_code
+            == 403
+        )
+        # Admin công ty B không được nghe mẫu của công ty A -> 404
+        assert (
+            client.get(f"/api/v1/org/members/{member_a['user']['id']}/voice-sample", headers=admin_b).status_code
+            == 404
+        )
+
+        # Admin công ty A nghe mẫu của nhân viên A -> 200 audio/wav + no-store + ghi audit VOICE_SAMPLE_ACCESSED
+        audio_resp = client.get(f"/api/v1/org/members/{member_a['user']['id']}/voice-sample", headers=admin_a)
+        assert audio_resp.status_code == 200
+        assert audio_resp.headers["content-type"] == "audio/wav"
+        assert "no-store" in audio_resp.headers["cache-control"]
+        assert audio_resp.content[:4] == b"RIFF"
+
+        # Admin yêu cầu nhân viên A2 thu lại mẫu -> xóa DB & S3, chặn truy cập meetings cho đến khi thu lại
+        reset_resp = client.post(
+            f"/api/v1/org/members/{member_a2['user']['id']}/voice-profile/reset",
+            json={"reason": "Mẫu trùng giọng, vui lòng thu lại"},
+            headers=admin_a,
+        )
+        assert reset_resp.status_code == 200
+        assert reset_resp.json()["voiceEnrollmentCompleted"] is False
+        assert reset_resp.json()["voiceSampleQuality"] == "MISSING"
+
+        # Nghe lại sau khi reset -> 404 VOICE_SAMPLE_NOT_FOUND
+        after_reset_audio = client.get(f"/api/v1/org/members/{member_a2['user']['id']}/voice-sample", headers=admin_a)
+        assert after_reset_audio.status_code == 404
+
+        # Nhân viên A2 bị đưa về yêu cầu thu lại giọng nói khi gọi /meetings
+        member_a2_headers = {"Authorization": f"Bearer {member_a2['accessToken']}"}
+        blocked = client.get("/api/v1/meetings", headers=member_a2_headers)
+        assert blocked.status_code == 403
+        assert blocked.json()["detail"]["code"] == "VOICE_ENROLLMENT_REQUIRED"
+
+        # Xác nhận audit events đã ghi đủ VOICE_SAMPLE_ACCESSED và VOICE_PROFILE_RESET
+        audit_events = getattr(identity_repository, "_audit_events", [])
+        assert any(
+            ev["eventType"] == "VOICE_SAMPLE_ACCESSED" and ev["payload"]["targetUserId"] == member_a["user"]["id"]
+            for ev in audit_events
+        )
+        assert any(
+            ev["eventType"] == "VOICE_PROFILE_RESET"
+            and ev["payload"]["targetUserId"] == member_a2["user"]["id"]
+            and ev["payload"]["reason"] == "Mẫu trùng giọng, vui lòng thu lại"
+            for ev in audit_events
+        )
