@@ -4,12 +4,11 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Briefcase, ChevronRight, FileText, Plus, Search, Trash2 } from "lucide-react";
+import { Briefcase, ChevronRight, FileText, Plus, Search, Trash2 } from "lucide-react";
 import type { ProjectSummary } from "@ai-meeting/contracts";
 import { getMeetingStatusMeta, type MeetingFixture } from "../../features/meetings/model";
 import { api } from "../../features/meetings/api";
 import { AppShell } from "../layout/app-shell";
-import { useAuth } from "../../features/auth/auth-context";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import styles from "./Dashboard.module.css";
 
@@ -44,7 +43,6 @@ export function MeetingDashboard({
   loading?: boolean;
   onDelete?: (meeting: MeetingFixture) => Promise<void>;
 }) {
-  const { user } = useAuth();
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [projectFilter, setProjectFilter] = useState<string>("");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -119,14 +117,6 @@ export function MeetingDashboard({
       return true;
     });
   }, [meetings, searchQuery, filterMode, projectFilter]);
-
-  const latestMeeting = useMemo(
-    () =>
-      [...meetings].sort(
-        (a, b) => Date.parse(b.anchorDatetime) - Date.parse(a.anchorDatetime),
-      )[0],
-    [meetings],
-  );
 
   const confirmDelete = async () => {
     if (!pendingDelete || !onDelete || deleting) return;

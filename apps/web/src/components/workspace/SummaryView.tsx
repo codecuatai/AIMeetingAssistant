@@ -2,7 +2,6 @@
 "use client";
 
 import {
-  CalendarDays,
   Clock3,
   Loader2,
   Play,
@@ -53,8 +52,6 @@ function briefDiscussion(value: string): string {
 
 export function SummaryView({
   output,
-  meetingTitle,
-  anchorDatetime,
   durationSeconds,
   sourceTimeMap,
   onSeekTo,
