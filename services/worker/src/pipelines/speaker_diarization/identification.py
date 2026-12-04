@@ -31,12 +31,13 @@ SPLIT_STEP_SECONDS = 1.5
 
 @dataclass(frozen=True, slots=True)
 class VoiceprintCandidate:
-    """Hồ sơ giọng nói đã đăng ký của một nhân viên đang hoạt động trong doanh nghiệp."""
+    """Hồ sơ giọng nói đã đăng ký của một nhân viên hoặc người nói trong Danh bạ giọng nói."""
 
-    user_id: str
+    user_id: str | None
     display_name: str
     embedding: list[float]
     department_id: str | None = None
+    profile_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,7 +187,8 @@ def identify_speakers_from_embeddings(
     matches: dict[str, SpeakerIdentityMatch] = {}
     matched_audit: list[dict[str, Any]] = []
     for label, candidate, score, score_margin in proposals:
-        if candidate.user_id in assigned_users:
+        dedup_key = candidate.profile_id or candidate.user_id or candidate.display_name
+        if dedup_key in assigned_users:
             unmatched.append(label)
             diagnostics[label] = {
                 **diagnostics.get(label, {}),
@@ -194,7 +196,7 @@ def identify_speakers_from_embeddings(
                 "reason": "duplicate_user_lower_score",
             }
             continue
-        assigned_users.add(candidate.user_id)
+        assigned_users.add(dedup_key)
         matches[label] = SpeakerIdentityMatch(
             provider_label=label,
             user_id=candidate.user_id,
@@ -433,7 +435,7 @@ def split_long_turns_by_voiceprints_from_embeddings(
             top_cand, top_score = scored[0]
             second_score = scored[1][1] if len(scored) > 1 else -1.0
             if top_score >= threshold and (top_score - second_score) >= margin:
-                raw_labels.append(top_cand.user_id)
+                raw_labels.append(top_cand.profile_id or top_cand.user_id or top_cand.display_name)
             else:
                 raw_labels.append(None)
 
@@ -476,7 +478,9 @@ def split_long_turns_by_voiceprints_from_embeddings(
                     w for w in words
                     if sp_start <= (float(w["startTime"]) + float(w["endTime"])) * 0.5 <= sp_end
                 ]
-                piece_text = " ".join("".join(str(w["text"]) for w in mid_words).split()).strip()
+                from .alignment import _join_word_tokens
+
+                piece_text = _join_word_tokens(mid_words).strip()
                 if not piece_text:
                     continue
                 output_rows.append(

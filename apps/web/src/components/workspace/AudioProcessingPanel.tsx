@@ -58,7 +58,9 @@ export function AudioProcessingPanel({
     .toString()
     .padStart(2, "0");
   const speakerCount = new Set(
-    fixture.transcript.map((row) => row.speakerLabel.split(" · ")[0]),
+    fixture.transcript
+      .map((row) => row.speakerLabel.split(" · ")[0])
+      .filter((label) => label !== "SPEAKER_UNKNOWN"),
   ).size;
   const assets = fixture.assets ?? [];
   const assetByKind = new Map(assets.map((asset) => [asset.kind, asset]));

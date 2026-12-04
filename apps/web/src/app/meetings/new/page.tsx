@@ -10,7 +10,7 @@ import styles from "../../../components/meetings/NewMeeting.module.css";
 export default function NewMeetingPage() {
   return (
     <AppShell>
-      <div className={styles.page}>
+      <main className={styles.page}>
         <header className={styles.header}>
           <Link className={styles.backLink} href={"/meetings" as Route}>
             <ArrowLeft size={14} />
@@ -23,7 +23,7 @@ export default function NewMeetingPage() {
         </header>
 
         <NewMeetingForm />
-      </div>
+      </main>
     </AppShell>
   );
 }

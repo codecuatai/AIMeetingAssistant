@@ -30,7 +30,7 @@ class GeminiSpeechProvider:
 
     max_chunk_seconds = 120
     cache_version = 3
-    validation_version = 3
+    validation_version = 4
     overlap_seconds = 2
 
     def __init__(self, *, store, base_url: str, api_key: str, model: str,
@@ -118,26 +118,30 @@ class GeminiSpeechProvider:
             words, issues, _ = parse_response(data, request_duration)
             is_tail = (end >= duration - 0.5)
             issues += coverage_issues(request_audio, words, prefix + start - left, prefix + end - left, is_tail=is_tail)
+            unique_issues = sorted(set(issues))
             entry = {"start": start, "end": end, "contextStart": left, "contextEnd": right,
                      "prefixSeconds": prefix, "speakerReferences": anchors,
-                     "inputSeconds": request_duration, "responseKey": raw_key, "issues": sorted(set(issues))}
+                     "inputSeconds": request_duration, "responseKey": raw_key, "issues": unique_issues}
             manifest.append(entry)
             self.store.put(f"{root}/manifest.json", json.dumps(manifest).encode(), content_type="application/json")
-            if issues:
-                if depth < 1 and end - start > 15:
+            if unique_issues:
+                only_collapsed = unique_issues == ["collapsed_spacing"]
+                max_depth = 2 if only_collapsed else 1
+                if depth < max_depth and end - start > 15:
                     middle = (start + end) / 2
                     process(start, middle, depth + 1)
                     process(middle, end, depth + 1)
                     return
-                reason = ("mốc thời gian không hợp lệ" if any("timing" in issue or "timestamp" in issue for issue in issues)
-                          else "chưa căn chỉnh đủ lời nói" if "text_annotation_mismatch" in issues
-                          else "còn âm thanh cần kiểm tra")
-                left_label = f"{int(start) // 60:02d}:{int(start) % 60:02d}"
-                right_label = f"{int(end) // 60:02d}:{int(end) % 60:02d}"
-                raise IncompleteTranscriptionError(
-                    f"ASR chưa hoàn tất đoạn {left_label}–{right_label}: {reason}. "
-                    "Đã giữ kết quả nhận được; hãy thử lại đoạn lỗi."
-                )
+                if not only_collapsed:
+                    reason = ("mốc thời gian không hợp lệ" if any("timing" in issue or "timestamp" in issue for issue in unique_issues)
+                              else "chưa căn chỉnh đủ lời nói" if "text_annotation_mismatch" in unique_issues
+                              else "còn âm thanh cần kiểm tra")
+                    left_label = f"{int(start) // 60:02d}:{int(start) % 60:02d}"
+                    right_label = f"{int(end) // 60:02d}:{int(end) % 60:02d}"
+                    raise IncompleteTranscriptionError(
+                        f"ASR chưa hoàn tất đoạn {left_label}–{right_label}: {reason}. "
+                        "Đã giữ kết quả nhận được; hãy thử lại đoạn lỗi."
+                    )
             labels, next_speaker = speaker_labels(words, anchors, next_speaker)
             group, current_label = [], ""
             for word in words:

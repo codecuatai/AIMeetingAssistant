@@ -110,8 +110,8 @@
   place-items: center;
   border-radius: var(--radius-sm);
   background-color: var(--bg-surface);
-  color: var(--ink-secondary);
-  border: 1px solid var(--hairline);
+  color: var(--ink-primary);
+  border: 1px solid var(--hairline-strong);
 }
 
 .sourceOption.selected .sourceIcon {

@@ -72,6 +72,11 @@ export async function startRecordingStream(
   );
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.pathname = `${url.pathname.replace(/\/$/, "")}/v1/meetings/${meetingId}/recording/stream`;
+  const storedToken =
+    typeof window !== "undefined" ? window.localStorage.getItem("ai_meeting_auth_token") : null;
+  if (storedToken) {
+    url.searchParams.set("token", storedToken);
+  }
   let socket: WebSocket | undefined;
   let ready = false;
   let closed = false;

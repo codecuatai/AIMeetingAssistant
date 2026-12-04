@@ -3,41 +3,15 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useMemo, useState } from "react";
-import { ArrowRight, ChevronRight, FileText, Plus, Search, Trash2 } from "lucide-react";
-import type { MeetingFixture } from "../../features/meetings/model";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, Briefcase, ChevronRight, FileText, Plus, Search, Trash2 } from "lucide-react";
+import type { ProjectSummary } from "@ai-meeting/contracts";
+import { getMeetingStatusMeta, type MeetingFixture } from "../../features/meetings/model";
+import { api } from "../../features/meetings/api";
 import { AppShell } from "../layout/app-shell";
 import { useAuth } from "../../features/auth/auth-context";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import styles from "./Dashboard.module.css";
-
-function statusMeta(status: MeetingFixture["status"]): {
-  label: string;
-  tone: "is-ok" | "is-warn" | "is-err" | "is-accent" | "is-neutral";
-} {
-  switch (status) {
-    case "CREATED":
-      return { label: "Mới tạo", tone: "is-neutral" };
-    case "RECORDING":
-      return { label: "Đang ghi âm", tone: "is-err" };
-    case "UPLOADING":
-      return { label: "Đang tải tệp", tone: "is-accent" };
-    case "PROCESSING_SPEECH":
-      return { label: "Đang xử lý tiếng", tone: "is-accent" };
-    case "ALIGNING_SPEAKERS":
-      return { label: "Đang tách người nói", tone: "is-accent" };
-    case "TRANSCRIPT_READY":
-      return { label: "Đã có bản ghi", tone: "is-ok" };
-    case "EXTRACTING_LLM":
-      return { label: "Đang lập biên bản", tone: "is-accent" };
-    case "VERIFIED_READY":
-      return { label: "Chờ duyệt", tone: "is-warn" };
-    case "EXPORTED":
-      return { label: "Đã duyệt", tone: "is-ok" };
-    case "FAILED":
-      return { label: "Gặp lỗi", tone: "is-err" };
-  }
-}
 
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat("vi-VN", {
@@ -72,9 +46,29 @@ export function MeetingDashboard({
 }) {
   const { user } = useAuth();
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [projectFilter, setProjectFilter] = useState<string>("");
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [pendingDelete, setPendingDelete] = useState<MeetingFixture | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .listProjects()
+      .then((rows) => {
+        if (active) setProjects(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const projectMap = useMemo(
+    () => new Map(projects.map((p) => [p.id, p])),
+    [projects],
+  );
 
   const actionCount = meetings.reduce(
     (sum, item) => sum + item.output.executiveSummary8Groups.actionItems.length,
@@ -103,6 +97,10 @@ export function MeetingDashboard({
     const q = searchQuery.trim().toLowerCase();
     return meetings.filter((meeting) => {
       if (q && !meeting.title.toLowerCase().includes(q)) return false;
+      if (projectFilter === "__none__" && meeting.projectId) return false;
+      if (projectFilter && projectFilter !== "__none__" && meeting.projectId !== projectFilter) {
+        return false;
+      }
       if (filterMode === "review") return meeting.status === "VERIFIED_READY";
       if (filterMode === "completed") {
         return ["TRANSCRIPT_READY", "EXPORTED"].includes(meeting.status);
@@ -120,7 +118,7 @@ export function MeetingDashboard({
       if (filterMode === "failed") return meeting.status === "FAILED";
       return true;
     });
-  }, [meetings, searchQuery, filterMode]);
+  }, [meetings, searchQuery, filterMode, projectFilter]);
 
   const latestMeeting = useMemo(
     () =>
@@ -147,11 +145,9 @@ export function MeetingDashboard({
         <header className={styles.header}>
           <div>
             <span className={styles.dateLine}>{currentDate}</span>
-            <h1 className={styles.title}>
-              {user ? `Xin chào, ${user.displayName}` : "Danh sách cuộc họp"}
-            </h1>
+            <h1 className={styles.title}>Tất cả cuộc họp</h1>
             <p className={styles.subtitle}>
-              Theo dõi bản ghi, đối chiếu quyết định và hoàn tất việc cần làm sau mỗi buổi họp.
+              Tổng hợp toàn bộ cuộc họp xuyên suốt các dự án và các cuộc họp lẻ chưa gắn dự án.
             </p>
           </div>
           <Link className="btn btn-primary" href={"/meetings/new" as Route}>
@@ -160,45 +156,25 @@ export function MeetingDashboard({
           </Link>
         </header>
 
-        {latestMeeting && (
-          <section className={styles.resumeStrip} aria-label="Cuộc họp gần nhất">
-            <div className={styles.resumeMeta}>
-              <span className={styles.resumeTag}>Cuộc họp gần nhất</span>
-              <h2 className={styles.resumeTitle}>{latestMeeting.title}</h2>
-              <p className={styles.resumeDesc}>
-                Trạng thái: {statusMeta(latestMeeting.status).label} ·{" "}
-                {formatDate(latestMeeting.anchorDatetime)}
-              </p>
-            </div>
-            <Link
-              className="btn btn-secondary"
-              href={`/meetings/${latestMeeting.id}` as Route}
-            >
-              <span>Mở lại cuộc họp</span>
-              <ArrowRight size={15} />
-            </Link>
-          </section>
-        )}
-
         <section className={styles.statStrip} aria-label="Tổng hợp số liệu">
           <div className={styles.statCell}>
             <span className={styles.statLabel}>Cuộc họp đã lưu</span>
-            <strong className={styles.statValue}>{meetings.length}</strong>
+            <strong className={styles.statValue}>{loading ? "—" : meetings.length}</strong>
           </div>
           <div className={styles.statCell}>
             <span className={styles.statLabel}>Việc cần làm</span>
-            <strong className={styles.statValue}>{actionCount}</strong>
+            <strong className={styles.statValue}>{loading ? "—" : actionCount}</strong>
           </div>
           <div className={styles.statCell}>
             <span className={styles.statLabel}>Vấn đề chưa chốt</span>
-            <strong className={`${styles.statValue} ${unresolvedCount > 0 ? styles.isWarn : ""}`}>
-              {unresolvedCount}
+            <strong className={`${styles.statValue} ${!loading && unresolvedCount > 0 ? styles.isWarn : ""}`}>
+              {loading ? "—" : unresolvedCount}
             </strong>
           </div>
           <div className={styles.statCell}>
             <span className={styles.statLabel}>Việc chưa giao người nhận</span>
-            <strong className={`${styles.statValue} ${unassignedCount > 0 ? styles.isSignal : ""}`}>
-              {unassignedCount}
+            <strong className={`${styles.statValue} ${!loading && unassignedCount > 0 ? styles.isSignal : ""}`}>
+              {loading ? "—" : unassignedCount}
             </strong>
           </div>
         </section>
@@ -220,16 +196,35 @@ export function MeetingDashboard({
               ))}
             </div>
 
-            <div className={styles.searchBox}>
-              <Search size={14} className={styles.searchIcon} aria-hidden="true" />
-              <input
-                type="search"
-                className={styles.searchInput}
-                placeholder="Tìm theo tên cuộc họp..."
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                aria-label="Tìm kiếm cuộc họp"
-              />
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              {projects.length > 0 && (
+                <select
+                  className="input-control"
+                  style={{ minHeight: 36, maxWidth: 210 }}
+                  value={projectFilter}
+                  onChange={(event) => setProjectFilter(event.target.value)}
+                  aria-label="Lọc theo dự án"
+                >
+                  <option value="">Tất cả dự án</option>
+                  <option value="__none__">Cuộc họp lẻ</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code ? `${p.code} · ${p.name}` : p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div className={styles.searchBox}>
+                <Search size={14} className={styles.searchIcon} aria-hidden="true" />
+                <input
+                  type="search"
+                  className={styles.searchInput}
+                  placeholder="Tìm theo tên cuộc họp..."
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  aria-label="Tìm kiếm cuộc họp"
+                />
+              </div>
             </div>
           </div>
 
@@ -257,8 +252,9 @@ export function MeetingDashboard({
             {!loading &&
               filteredMeetings.map((meeting) => {
                 const groups = meeting.output.executiveSummary8Groups;
-                const badge = statusMeta(meeting.status);
+                const badge = getMeetingStatusMeta(meeting.status, meeting.operationalMode);
                 const decisionCount = groups.finalDecisions.length + groups.unresolvedIssues.length;
+                const linkedProject = meeting.projectId ? projectMap.get(meeting.projectId) : undefined;
 
                 return (
                   <div className={styles.row} key={meeting.id}>
@@ -269,10 +265,22 @@ export function MeetingDashboard({
                       >
                         {meeting.title}
                       </Link>
-                      <span className={styles.rowSub}>
-                        {meeting.operationalMode === "HYBRID_AUDIT"
-                          ? "Tải tệp & rà soát"
-                          : "Ghi âm trực tiếp"}
+                      <span className={styles.rowSub} style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {linkedProject && (
+                          <Link
+                            href={`/projects/${linkedProject.id}` as Route}
+                            className="status-badge is-accent"
+                            style={{ textDecoration: "none", fontSize: 11, padding: "1px 7px" }}
+                          >
+                            <Briefcase size={11} />
+                            <span>{linkedProject.code || linkedProject.name}</span>
+                          </Link>
+                        )}
+                        <span>
+                          {meeting.operationalMode === "HYBRID_AUDIT"
+                            ? "Tải tệp & rà soát"
+                            : "Ghi âm trực tiếp"}
+                        </span>
                       </span>
                     </div>
 

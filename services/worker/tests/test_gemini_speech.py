@@ -104,3 +104,29 @@ def test_file_transcription_keeps_one_key_for_entire_attempt(monkeypatch):
     monkeypatch.setattr(provider, '_open', open_request)
     assert provider._recognize_with_key(b'audio', 'selected-key')['status'] == 'completed'
     assert len(calls) == 3
+
+
+def test_collapsed_spacing_detector_flags_glued_vietnamese_and_ignores_normal_text():
+    from providers.asr.gemini_transcript import has_collapsed_spacing, parse_response
+
+    assert has_collapsed_spacing("QAtáchriêngralàcómộtcáianhQAmanagersẽtakecarehết") is True
+    assert has_collapsed_spacing("Và nó quản lý theo release version, internationalization và https://example.com/very_long_url_path") is False
+    assert has_collapsed_spacing("user_name_very_long_identifier@example.com") is False
+
+    glued_payload = {
+        "steps": [{
+            "type": "model_output",
+            "content": [{
+                "text": "QAtáchriêngralàcómộtcáianhQAmanager",
+                "annotations": [{
+                    "type": "word_info",
+                    "text": "QAtáchriêngralàcómộtcáianhQAmanager",
+                    "start_offset": "1.0s",
+                    "end_offset": "4.0s",
+                    "speaker": "1",
+                }],
+            }],
+        }]
+    }
+    _, issues, _ = parse_response(glued_payload, 10.0)
+    assert "collapsed_spacing" in issues

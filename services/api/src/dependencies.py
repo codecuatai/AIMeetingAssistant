@@ -14,11 +14,14 @@ from modules.identity.schemas import MembershipStatus, UserResponse, UserRole
 from modules.identity.service import IdentityApplicationService
 from modules.meetings.ports import MeetingRepository
 from modules.meetings.service import MeetingApplicationService
+from modules.projects.repository import InMemoryProjectRepository, PostgresProjectRepository
+from modules.projects.service import ProjectApplicationService
 from modules.rag.service import RagService
 
 meeting_repository: MeetingRepository
 identity_repository: InMemoryIdentityRepository | object
 chat_repository: InMemoryChatRepository | PostgresChatRepository
+project_repository: InMemoryProjectRepository | PostgresProjectRepository
 if settings.persistence_backend == "postgres":
     from infrastructure.database.postgres import PostgresIdentityRepository, PostgresMeetingRepository
 
@@ -31,13 +34,16 @@ if settings.persistence_backend == "postgres":
     )
     identity_repository = PostgresIdentityRepository(meeting_repository.engine)
     chat_repository = PostgresChatRepository(meeting_repository.engine)
+    project_repository = PostgresProjectRepository(meeting_repository.engine)
 else:
     meeting_repository = InMemoryMeetingRepository()
     identity_repository = InMemoryIdentityRepository()
     chat_repository = InMemoryChatRepository()
+    project_repository = InMemoryProjectRepository(identity_repository)
 
 meeting_service = MeetingApplicationService(meeting_repository)
 identity_service = IdentityApplicationService(identity_repository)
+project_service = ProjectApplicationService(project_repository, identity_service, meeting_service)
 chat_broker = ChatRealtimeBroker(
     settings.redis_url,
     enable_redis=settings.persistence_backend == "postgres",

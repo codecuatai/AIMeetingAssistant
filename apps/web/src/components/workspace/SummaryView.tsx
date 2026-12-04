@@ -152,30 +152,18 @@ export function SummaryView({
       className={styles.reportLayout}
       aria-label="Biên bản tóm tắt cuộc họp"
     >
-      <header className={styles.reportCover}>
-        <h2>{meetingTitle || "Biên bản cuộc họp"}</h2>
-        <div className={styles.reportMeta}>
-          <span className={styles.metaItem}>
-            <CalendarDays size={13} />{" "}
-            {new Intl.DateTimeFormat("vi-VN", {
-              timeZone: "Asia/Ho_Chi_Minh",
-              dateStyle: "long",
-              timeStyle: "short",
-            }).format(new Date(anchorDatetime))}
-          </span>
+      <div className={styles.reportSectionHead}>
+        <h3>Các chủ đề đã thảo luận</h3>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
           {durationSeconds > 0 && (
             <span className={styles.metaItem}>
               <Clock3 size={13} /> {Math.ceil(durationSeconds / 60)} phút
             </span>
           )}
+          <span className={styles.reportCount}>
+            {discussionItems.length} chủ đề
+          </span>
         </div>
-      </header>
-
-      <div className={styles.reportSectionHead}>
-        <h3>Các chủ đề đã thảo luận</h3>
-        <span className={styles.reportCount}>
-          {discussionItems.length} chủ đề
-        </span>
       </div>
 
       {discussionItems.length > 0 ? (

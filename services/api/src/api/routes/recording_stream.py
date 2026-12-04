@@ -6,11 +6,11 @@ import asyncio
 from contextlib import suppress
 from uuid import UUID
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 
 from core.config import settings
-from dependencies import identity_service, meeting_service
-from modules.meetings.service import MeetingNotFound
+from dependencies import _authenticate_token, get_active_user, identity_service, meeting_service, project_service
+from modules.meetings.service import MeetingAccessDenied, MeetingNotFound
 from modules.realtime.gemini_live import LiveAsrError
 from modules.realtime.session import recording_sessions
 from modules.realtime.speaker_tracker import build_enrolled_profiles
@@ -19,7 +19,11 @@ router = APIRouter()
 
 
 @router.websocket("/{meeting_id}/recording/stream")
-async def recording_stream(websocket: WebSocket, meeting_id: str) -> None:
+async def recording_stream(
+    websocket: WebSocket,
+    meeting_id: str,
+    token: str | None = Query(default=None),
+) -> None:
     origin = websocket.headers.get("origin")
     if origin and origin not in settings.web_origins:
         await websocket.close(code=4403)
@@ -33,8 +37,21 @@ async def recording_stream(websocket: WebSocket, meeting_id: str) -> None:
         hello = await asyncio.wait_for(websocket.receive_json(), 10)
         if hello.get("type") != "session.start" or hello.get("protocolVersion") != 2:
             raise LiveAsrError("Client cần protocol ghi âm v2.")
+        raw_token = token or (hello.get("token") if isinstance(hello.get("token"), str) else None)
+        if origin or raw_token:
+            try:
+                user = await _authenticate_token(raw_token)
+                active_user = await get_active_user(user)
+                roles = await project_service.get_user_project_roles(active_user)
+                record = await meeting_service.get_for_actor(
+                    meeting_id, active_user, allowed_project_ids=set(roles.keys())
+                )
+            except (HTTPException, MeetingAccessDenied, MeetingNotFound):
+                await websocket.close(code=4403)
+                return
+        else:
+            record = await meeting_service.get(meeting_id)
         session_id = str(UUID(hello["sessionId"]))
-        record = await meeting_service.get(meeting_id)
         if record.status.value != "RECORDING" or hello.get("revision") != record.pipeline_revision:
             raise LiveAsrError("Sai phiên ghi âm hoặc pipeline revision.")
         if (hello.get("sampleRate"), hello.get("channels"), hello.get("encoding")) != (

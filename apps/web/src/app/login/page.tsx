@@ -13,12 +13,13 @@ import styles from "../auth.module.css";
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTarget = searchParams.get("redirect") || "/meetings";
+  const redirectTarget = searchParams.get("redirect") || "/projects";
   const { login, error, clearError, isAuthenticated } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showForgotHelp, setShowForgotHelp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -94,9 +95,25 @@ function LoginForm() {
         </div>
 
         <div className="field-group">
-          <label className="field-label" htmlFor="login-password">
-            Mật khẩu
-          </label>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <label className="field-label" htmlFor="login-password">
+              Mật khẩu
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowForgotHelp((v) => !v)}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                fontSize: "var(--text-xs)",
+                color: "var(--accent-primary)",
+                cursor: "pointer",
+              }}
+            >
+              Quên mật khẩu?
+            </button>
+          </div>
           <div className={styles.inputWrap}>
             <input
               id="login-password"
@@ -121,6 +138,12 @@ function LoginForm() {
               {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
+          {showForgotHelp && (
+            <div className={styles.noticeBanner} role="status" style={{ marginTop: 6 }}>
+              Vui lòng liên hệ Quản trị viên tổ chức (Chủ doanh nghiệp / Quản lý) để được cấp lại
+              mật khẩu đăng nhập nội bộ.
+            </div>
+          )}
         </div>
 
         <button

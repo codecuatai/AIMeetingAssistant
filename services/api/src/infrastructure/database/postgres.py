@@ -128,6 +128,65 @@ class PostgresMeetingRepository:
                     "UNIQUE (user_id, organization_id));"
                 )
             )
+            await connection.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS org_voice_profiles ("
+                    "id UUID PRIMARY KEY DEFAULT gen_random_uuid(), "
+                    "organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, "
+                    "display_name TEXT NOT NULL, "
+                    "department_id UUID REFERENCES departments(id) ON DELETE SET NULL, "
+                    "note TEXT, "
+                    "linked_user_id UUID REFERENCES users(id) ON DELETE SET NULL, "
+                    "created_by UUID REFERENCES users(id) ON DELETE SET NULL, "
+                    "sample_object_key TEXT, "
+                    "embedding vector(256) NOT NULL, "
+                    "embedding_model TEXT NOT NULL DEFAULT 'pyannote/wespeaker-voxceleb-resnet34-LM', "
+                    "sample_duration_seconds NUMERIC(6, 2) NOT NULL, "
+                    "sample_rms NUMERIC(8, 6) NOT NULL, "
+                    "created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+                    "updated_at TIMESTAMPTZ NOT NULL DEFAULT now());"
+                )
+            )
+            await connection.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS projects ("
+                    "id UUID PRIMARY KEY DEFAULT gen_random_uuid(), "
+                    "organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, "
+                    "name TEXT NOT NULL, "
+                    "code TEXT, "
+                    "description TEXT, "
+                    "status TEXT NOT NULL DEFAULT 'ACTIVE', "
+                    "manager_user_id UUID REFERENCES users(id) ON DELETE SET NULL, "
+                    "department_id UUID REFERENCES departments(id) ON DELETE SET NULL, "
+                    "created_by UUID REFERENCES users(id) ON DELETE SET NULL, "
+                    "created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+                    "updated_at TIMESTAMPTZ NOT NULL DEFAULT now());"
+                )
+            )
+            await connection.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS project_members ("
+                    "project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
+                    "user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+                    "role TEXT NOT NULL DEFAULT 'MEMBER', "
+                    "added_by UUID REFERENCES users(id) ON DELETE SET NULL, "
+                    "created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+                    "PRIMARY KEY (project_id, user_id));"
+                )
+            )
+            await connection.execute(
+                text(
+                    "ALTER TABLE meetings "
+                    "ADD COLUMN IF NOT EXISTS project_id UUID REFERENCES projects(id) ON DELETE SET NULL;"
+                )
+            )
+            await connection.execute(
+                text(
+                    "ALTER TABLE transcript_chunks "
+                    "ADD COLUMN IF NOT EXISTS project_id UUID REFERENCES projects(id) ON DELETE SET NULL, "
+                    "ADD COLUMN IF NOT EXISTS chunk_type TEXT NOT NULL DEFAULT 'TRANSCRIPT';"
+                )
+            )
             organization = (
                 await connection.execute(
                     text("SELECT id FROM organizations WHERE slug = :slug LIMIT 1"),
@@ -196,18 +255,20 @@ class PostgresMeetingRepository:
         org_uuid = UUID(record.organization_id) if record.organization_id else self.organization_id
         creator_uuid = UUID(record.created_by) if record.created_by else self.user_id
         dept_uuid = UUID(record.department_id) if record.department_id else None
+        project_uuid = UUID(record.project_id) if record.project_id else None
         async with self.engine.begin() as connection:
             await connection.execute(
                 text(
                     "INSERT INTO meetings "
-                    "(id, organization_id, department_id, visibility, title, anchor_datetime, "
+                    "(id, organization_id, project_id, department_id, visibility, title, anchor_datetime, "
                     "operational_mode, status, pipeline_revision, created_by) "
-                    "VALUES (:id, :organization_id, :department_id, :visibility, :title, :anchor_datetime, "
+                    "VALUES (:id, :organization_id, :project_id, :department_id, :visibility, :title, :anchor_datetime, "
                     ":operational_mode, :status, :pipeline_revision, :created_by)"
                 ),
                 {
                     "id": UUID(record.meeting_id),
                     "organization_id": org_uuid,
+                    "project_id": project_uuid,
                     "department_id": dept_uuid,
                     "visibility": record.visibility,
                     "title": record.title,
@@ -227,7 +288,7 @@ class PostgresMeetingRepository:
                 await connection.execute(
                     text(
                         "SELECT id, title, anchor_datetime, operational_mode, status, pipeline_revision, "
-                        "organization_id, created_by, department_id, visibility "
+                        "organization_id, created_by, project_id, department_id, visibility "
                         "FROM meetings WHERE id = :id"
                     ),
                     {"id": UUID(meeting_id)},
@@ -250,6 +311,7 @@ class PostgresMeetingRepository:
                 pipeline_revision=row["pipeline_revision"],
                 organization_id=str(row["organization_id"]),
                 created_by=str(row["created_by"]),
+                project_id=str(row["project_id"]) if row["project_id"] else None,
                 department_id=str(row["department_id"]) if row["department_id"] else None,
                 visibility=str(row["visibility"] or "ORG_ALL"),
                 summary=summary_row["output_json"] if summary_row else None,
@@ -267,36 +329,78 @@ class PostgresMeetingRepository:
         actor_user_id: str | None = None,
         actor_role: str | None = None,
         actor_department_id: str | None = None,
+        project_id: str | None = None,
+        allowed_project_ids: set[str] | None = None,
     ) -> List[MeetingRecord]:
-        """Liệt kê bản ghi theo bộ lọc tổ chức, phòng ban và giới hạn phân trang tại PostgreSQL."""
+        """Liệt kê bản ghi theo bộ lọc tổ chức, dự án, phòng ban và giới hạn phân trang tại PostgreSQL."""
         conditions = []
         params: dict[str, object] = {"limit": limit, "offset": offset}
         if organization_id is not None:
             conditions.append("organization_id = :org_id")
             params["org_id"] = UUID(organization_id)
-            if actor_role not in {"OWNER", "ADMIN"}:
+            if project_id is not None:
+                conditions.append("project_id = :project_id")
+                params["project_id"] = UUID(project_id)
+            elif actor_role not in {"OWNER", "ADMIN"}:
+                non_project_clauses = ["visibility = 'ORG_ALL'", "created_by = :actor_id"]
                 if actor_department_id is not None:
-                    conditions.append(
-                        "(visibility = 'ORG_ALL' OR created_by = :actor_id "
-                        "OR (visibility = 'DEPARTMENT' AND department_id = :dept_id))"
-                    )
+                    non_project_clauses.append("(visibility = 'DEPARTMENT' AND department_id = :dept_id)")
                     params["dept_id"] = UUID(actor_department_id)
-                else:
-                    conditions.append("(visibility = 'ORG_ALL' OR created_by = :actor_id)")
                 params["actor_id"] = UUID(actor_user_id) if actor_user_id else None
+                non_project_expr = f"(project_id IS NULL AND ({' OR '.join(non_project_clauses)}))"
+                if allowed_project_ids:
+                    proj_placeholders = ", ".join(f":pid_{idx}" for idx in range(len(allowed_project_ids)))
+                    for idx, pid in enumerate(sorted(allowed_project_ids)):
+                        params[f"pid_{idx}"] = UUID(pid)
+                    conditions.append(f"({non_project_expr} OR project_id IN ({proj_placeholders}))")
+                else:
+                    conditions.append(non_project_expr)
         where_clause = f"WHERE {' AND '.join(conditions)} " if conditions else ""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
                     text(
                         f"SELECT id FROM meetings {where_clause}"
-                        "ORDER BY created_at DESC LIMIT :limit OFFSET :offset"
+                        "ORDER BY anchor_datetime DESC, created_at DESC LIMIT :limit OFFSET :offset"
                     ),
                     params,
                 )
             ).scalars().all()
         records = [await self.get(str(meeting_id)) for meeting_id in rows]
         return [record for record in records if record is not None]
+
+    async def update_meeting_metadata(
+        self,
+        meeting_id: str,
+        *,
+        title: str | None = None,
+        project_id_provided: bool = False,
+        project_id: str | None = None,
+    ) -> MeetingRecord | None:
+        """Cập nhật tiêu đề hoặc dự án của cuộc họp và đồng bộ project_id sang transcript_chunks."""
+        updates = ["updated_at = now()"]
+        params: dict[str, object] = {"id": UUID(meeting_id)}
+        if title is not None:
+            updates.append("title = :title")
+            params["title"] = title
+        if project_id_provided:
+            updates.append("project_id = :project_id")
+            params["project_id"] = UUID(project_id) if project_id else None
+        async with self.engine.begin() as connection:
+            updated = (
+                await connection.execute(
+                    text(f"UPDATE meetings SET {', '.join(updates)} WHERE id = :id RETURNING id"),
+                    params,
+                )
+            ).scalar_one_or_none()
+            if updated is None:
+                return None
+            if project_id_provided:
+                await connection.execute(
+                    text("UPDATE transcript_chunks SET project_id = :project_id WHERE meeting_id = :id"),
+                    {"id": UUID(meeting_id), "project_id": UUID(project_id) if project_id else None},
+                )
+        return await self.get(meeting_id)
 
     async def transcript_preview(self, meeting_id: str, revision: int) -> dict:
         async with self.engine.connect() as connection:
@@ -1221,7 +1325,7 @@ class PostgresIdentityRepository:
         organization_name: str | None = None,
     ):
         """Tạo bản ghi mới theo flow đăng ký cơ bản (TEAM mặc định)."""
-        org_name = organization_name or f"{display_name}'s Team"
+        org_name = organization_name or f"Nhóm của {display_name}"
         return await self.create_organization_account(
             workspace_type="TEAM",
             organization_name=org_name,
@@ -1486,9 +1590,9 @@ class PostgresIdentityRepository:
         *,
         embedding_model: str = "pyannote/wespeaker-voxceleb-resnet34-LM",
     ) -> list[dict[str, object]]:
-        """Lấy toàn bộ voiceprint của nhân viên ACTIVE thuộc đúng doanh nghiệp (chống rò rỉ cross-org)."""
+        """Lấy toàn bộ voiceprint của nhân viên ACTIVE và Danh bạ giọng nói trong đúng doanh nghiệp."""
         async with self.engine.connect() as connection:
-            rows = (
+            user_rows = (
                 await connection.execute(
                     text(
                         "SELECT vp.user_id, u.display_name, m.department_id, vp.embedding::text AS embedding_text "
@@ -1505,8 +1609,20 @@ class PostgresIdentityRepository:
                     {"org_id": UUID(organization_id), "model": embedding_model},
                 )
             ).mappings().all()
+            dir_rows = (
+                await connection.execute(
+                    text(
+                        "SELECT id, display_name, department_id, linked_user_id, embedding::text AS embedding_text "
+                        "FROM org_voice_profiles "
+                        "WHERE organization_id = :org_id "
+                        "  AND embedding_model = :model "
+                        "ORDER BY display_name ASC"
+                    ),
+                    {"org_id": UUID(organization_id), "model": embedding_model},
+                )
+            ).mappings().all()
         results: list[dict[str, object]] = []
-        for row in rows:
+        for row in user_rows:
             raw_vec = str(row["embedding_text"] or "").strip("[]")
             embedding = [float(x) for x in raw_vec.split(",") if x.strip()] if raw_vec else []
             if not embedding:
@@ -1514,12 +1630,188 @@ class PostgresIdentityRepository:
             results.append(
                 {
                     "userId": str(row["user_id"]),
+                    "profileId": f"user:{row['user_id']}",
+                    "displayName": str(row["display_name"]),
+                    "departmentId": str(row["department_id"]) if row["department_id"] else None,
+                    "embedding": embedding,
+                }
+            )
+        for row in dir_rows:
+            raw_vec = str(row["embedding_text"] or "").strip("[]")
+            embedding = [float(x) for x in raw_vec.split(",") if x.strip()] if raw_vec else []
+            if not embedding:
+                continue
+            results.append(
+                {
+                    "userId": str(row["linked_user_id"]) if row["linked_user_id"] else None,
+                    "profileId": str(row["id"]),
                     "displayName": str(row["display_name"]),
                     "departmentId": str(row["department_id"]) if row["department_id"] else None,
                     "embedding": embedding,
                 }
             )
         return results
+
+    @staticmethod
+    def _row_to_org_voice_profile(row):
+        from modules.identity.models import OrgVoiceProfileRecord
+
+        raw_vec = str(row["embedding_text"] or "").strip("[]")
+        embedding = [float(x) for x in raw_vec.split(",") if x.strip()] if raw_vec else []
+        return OrgVoiceProfileRecord(
+            id=str(row["id"]),
+            organization_id=str(row["organization_id"]),
+            display_name=str(row["display_name"]),
+            department_id=str(row["department_id"]) if row["department_id"] else None,
+            department_name=str(row["department_name"]) if row["department_name"] else None,
+            note=str(row["note"]) if row["note"] is not None else None,
+            linked_user_id=str(row["linked_user_id"]) if row["linked_user_id"] else None,
+            created_by=str(row["created_by"]) if row["created_by"] else None,
+            sample_object_key=str(row["sample_object_key"]) if row["sample_object_key"] else None,
+            embedding=embedding,
+            embedding_model=str(row["embedding_model"]),
+            sample_duration_seconds=float(row["sample_duration_seconds"]),
+            sample_rms=float(row["sample_rms"]),
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
+    async def create_org_voice_profile(self, profile):
+        """Thêm một hồ sơ người nói mới vào Danh bạ giọng nói của tổ chức."""
+        vector_literal = "[" + ",".join(str(float(x)) for x in profile.embedding) + "]"
+        async with self.engine.begin() as connection:
+            inserted_id = (
+                await connection.execute(
+                    text(
+                        "INSERT INTO org_voice_profiles "
+                        "(id, organization_id, display_name, department_id, note, linked_user_id, created_by, "
+                        "sample_object_key, embedding, embedding_model, sample_duration_seconds, sample_rms, created_at, updated_at) "
+                        "VALUES (:id, :org_id, :display_name, :dept_id, :note, :linked_user_id, :created_by, "
+                        ":obj_key, CAST(:embedding AS vector), :model, :duration, :rms, now(), now()) "
+                        "RETURNING id"
+                    ),
+                    {
+                        "id": UUID(profile.id),
+                        "org_id": UUID(profile.organization_id),
+                        "display_name": profile.display_name,
+                        "dept_id": UUID(profile.department_id) if profile.department_id else None,
+                        "note": profile.note,
+                        "linked_user_id": UUID(profile.linked_user_id) if profile.linked_user_id else None,
+                        "created_by": UUID(profile.created_by) if profile.created_by else None,
+                        "obj_key": profile.sample_object_key,
+                        "embedding": vector_literal,
+                        "model": profile.embedding_model,
+                        "duration": profile.sample_duration_seconds,
+                        "rms": profile.sample_rms,
+                    },
+                )
+            ).scalar_one()
+        return await self.get_org_voice_profile(profile.organization_id, str(inserted_id)) or profile
+
+    async def list_org_voice_profiles(self, organization_id: str) -> list:
+        """Liệt kê toàn bộ hồ sơ trong Danh bạ giọng nói của tổ chức."""
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT vp.id, vp.organization_id, vp.display_name, vp.department_id, d.name AS department_name, "
+                        "vp.note, vp.linked_user_id, vp.created_by, vp.sample_object_key, "
+                        "vp.embedding::text AS embedding_text, vp.embedding_model, "
+                        "vp.sample_duration_seconds, vp.sample_rms, vp.created_at, vp.updated_at "
+                        "FROM org_voice_profiles vp "
+                        "LEFT JOIN departments d ON d.id = vp.department_id "
+                        "WHERE vp.organization_id = :org_id "
+                        "ORDER BY vp.updated_at DESC, vp.display_name ASC"
+                    ),
+                    {"org_id": UUID(organization_id)},
+                )
+            ).mappings().all()
+        return [self._row_to_org_voice_profile(row) for row in rows]
+
+    async def get_org_voice_profile(self, organization_id: str, profile_id: str):
+        """Đọc chi tiết 1 hồ sơ trong Danh bạ giọng nói thuộc đúng tổ chức."""
+        try:
+            pid = UUID(profile_id)
+        except ValueError:
+            return None
+        async with self.engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT vp.id, vp.organization_id, vp.display_name, vp.department_id, d.name AS department_name, "
+                        "vp.note, vp.linked_user_id, vp.created_by, vp.sample_object_key, "
+                        "vp.embedding::text AS embedding_text, vp.embedding_model, "
+                        "vp.sample_duration_seconds, vp.sample_rms, vp.created_at, vp.updated_at "
+                        "FROM org_voice_profiles vp "
+                        "LEFT JOIN departments d ON d.id = vp.department_id "
+                        "WHERE vp.organization_id = :org_id AND vp.id = :pid LIMIT 1"
+                    ),
+                    {"org_id": UUID(organization_id), "pid": pid},
+                )
+            ).mappings().one_or_none()
+        return self._row_to_org_voice_profile(row) if row is not None else None
+
+    async def update_org_voice_profile(
+        self,
+        organization_id: str,
+        profile_id: str,
+        *,
+        display_name: str | None = None,
+        department_id_provided: bool = False,
+        department_id: str | None = None,
+        note_provided: bool = False,
+        note: str | None = None,
+    ):
+        """Cập nhật tên, phòng ban hoặc ghi chú của hồ sơ giọng nói trong Danh bạ."""
+        try:
+            pid = UUID(profile_id)
+        except ValueError:
+            return None
+        updates = ["updated_at = now()"]
+        params: dict[str, object] = {"org_id": UUID(organization_id), "pid": pid}
+        if display_name is not None:
+            updates.append("display_name = :display_name")
+            params["display_name"] = display_name
+        if department_id_provided:
+            updates.append("department_id = :dept_id")
+            params["dept_id"] = UUID(department_id) if department_id else None
+        if note_provided:
+            updates.append("note = :note")
+            params["note"] = note
+        async with self.engine.begin() as connection:
+            updated = (
+                await connection.execute(
+                    text(
+                        f"UPDATE org_voice_profiles SET {', '.join(updates)} "
+                        "WHERE organization_id = :org_id AND id = :pid RETURNING id"
+                    ),
+                    params,
+                )
+            ).scalar_one_or_none()
+        if updated is None:
+            return None
+        return await self.get_org_voice_profile(organization_id, profile_id)
+
+    async def delete_org_voice_profile(self, organization_id: str, profile_id: str) -> str | None:
+        """Xóa hồ sơ giọng nói khỏi Danh bạ và trả về sample_object_key (nếu có)."""
+        try:
+            pid = UUID(profile_id)
+        except ValueError:
+            return None
+        async with self.engine.begin() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "DELETE FROM org_voice_profiles "
+                        "WHERE organization_id = :org_id AND id = :pid "
+                        "RETURNING sample_object_key"
+                    ),
+                    {"org_id": UUID(organization_id), "pid": pid},
+                )
+            ).one_or_none()
+        if row is None:
+            return None
+        return str(row[0]) if row[0] else ""
 
     async def list_organization_voice_profile_details(
         self,

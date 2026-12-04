@@ -17,6 +17,8 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
+  Settings,
   ShieldAlert,
   Square,
   Trash2,
@@ -38,7 +40,7 @@ import { useAuth } from "../../../features/auth/auth-context";
 import { api } from "../../../features/meetings/api";
 import styles from "./OrgAdmin.module.css";
 
-type AdminTab = "members" | "departments";
+type AdminTab = "members" | "departments" | "settings";
 
 export default function OrgAdminPage() {
   const router = useRouter();
@@ -52,7 +54,10 @@ export default function OrgAdminPage() {
 
   const [statusFilter, setStatusFilter] = useState<"" | MembershipStatus>("");
   const [deptFilter, setDeptFilter] = useState("");
+  const [memberSearch, setMemberSearch] = useState("");
   const [newDeptName, setNewDeptName] = useState("");
+  const [orgNameDraft, setOrgNameDraft] = useState("");
+  const [orgSaveNotice, setOrgSaveNotice] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -142,6 +147,7 @@ export default function OrgAdminPage() {
         }),
       ]);
       setOrg(orgDetail);
+      setOrgNameDraft(orgDetail.organizationName);
       setMembers(memberRows);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Không thể tải dữ liệu quản trị doanh nghiệp.");
@@ -187,6 +193,34 @@ export default function OrgAdminPage() {
       setBusyAction(false);
     }
   };
+
+  const handleSaveOrgName = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!org || !orgNameDraft.trim() || busyAction) return;
+    setBusyAction(true);
+    setError(null);
+    setOrgSaveNotice(null);
+    try {
+      const updated = await api.updateOrganization({ organizationName: orgNameDraft.trim() });
+      setOrg(updated);
+      setOrgNameDraft(updated.organizationName);
+      setOrgSaveNotice("Đã lưu tên tổ chức mới.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể đổi tên tổ chức.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const ownerCount = members.filter(
+    (m) => m.role === "OWNER" && m.membershipStatus === "ACTIVE",
+  ).length;
+
+  const filteredMembers = members.filter((m) => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${m.displayName} ${m.email} ${m.departmentName ?? ""}`.toLowerCase().includes(q);
+  });
 
   const handleCreateDepartment = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -282,9 +316,9 @@ export default function OrgAdminPage() {
       <div className={styles.page}>
         <header className={styles.header}>
           <div>
-            <h1>Quản trị {org?.workspaceType === "TEAM" ? "Nhóm Teamwork" : "Doanh nghiệp"}</h1>
+            <h1>Thành viên &amp; Cài đặt</h1>
             <p>
-              Quản lý mã mời, phòng ban, phê duyệt nhân viên và chính sách giọng nói trong phạm vi{" "}
+              Quản lý mã mời, phòng ban, phê duyệt nhân viên và cấu hình không gian làm việc{" "}
               <strong>{org?.organizationName ?? user.organizationName}</strong>.
             </p>
           </div>
@@ -388,8 +422,27 @@ export default function OrgAdminPage() {
                       </div>
                       <div className={styles.toggleRow}>
                         <div>
-                          <strong>Bắt buộc thu mẫu giọng nói</strong>
-                          <small>Nhân viên cần hoàn tất mẫu giọng nói trước khi vào trang cuộc họp.</small>
+                          <strong>Bắt buộc nhân viên tự thu mẫu giọng nói</strong>
+                          <small>
+                            Áp dụng cho nhân viên đăng nhập bằng tài khoản (Quản trị viên được miễn).
+                            Hoặc bạn có thể tự thêm giọng bất kỳ ai trong{" "}
+                            <button
+                              type="button"
+                              style={{
+                                background: "none",
+                                border: "none",
+                                padding: 0,
+                                color: "var(--accent-primary)",
+                                fontWeight: 600,
+                                cursor: "pointer",
+                                textDecoration: "underline",
+                              }}
+                              onClick={() => router.push("/onboarding/voice" as Route)}
+                            >
+                              Danh bạ giọng nói
+                            </button>
+                            .
+                          </small>
                         </div>
                         <button
                           type="button"
@@ -397,7 +450,7 @@ export default function OrgAdminPage() {
                           onClick={() => handleTogglePolicy("requireVoiceEnrollment")}
                           disabled={busyAction}
                         >
-                          {org.requireVoiceEnrollment ? "Bắt buộc" : "Tùy chọn"}
+                          {org.requireVoiceEnrollment ? "Đang bật" : "Đang tắt"}
                         </button>
                       </div>
                     </section>
@@ -424,11 +477,43 @@ export default function OrgAdminPage() {
                       <Building2 size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                       Phòng ban ({org.departments.length})
                     </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "settings"}
+                      className={`${styles.tabBtn} ${activeTab === "settings" ? styles.tabBtnActive : ""}`}
+                      onClick={() => setActiveTab("settings")}
+                    >
+                      <Settings size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                      Cài đặt tổ chức
+                    </button>
                   </div>
 
                   {activeTab === "members" ? (
                     <section className={styles.card}>
                       <div className={styles.inlineForm}>
+                        <div style={{ position: "relative", flex: 1, minWidth: 200 }}>
+                          <Search
+                            size={14}
+                            style={{
+                              position: "absolute",
+                              left: 10,
+                              top: "50%",
+                              transform: "translateY(-50%)",
+                              color: "var(--ink-faint)",
+                              pointerEvents: "none",
+                            }}
+                          />
+                          <input
+                            type="search"
+                            className="input-control"
+                            style={{ paddingLeft: 30 }}
+                            placeholder="Tìm nhân viên theo tên hoặc email..."
+                            value={memberSearch}
+                            onChange={(e) => setMemberSearch(e.target.value)}
+                            aria-label="Tìm kiếm nhân viên"
+                          />
+                        </div>
                         <select
                           className="input-control"
                           value={statusFilter}
@@ -500,7 +585,10 @@ export default function OrgAdminPage() {
                             </tr>
                           </thead>
                           <tbody>
-                            {members.map((member) => (
+                            {filteredMembers.map((member) => {
+                              const isSelfSoleOwner =
+                                member.userId === user.id && member.role === "OWNER" && ownerCount <= 1;
+                              return (
                               <tr key={member.userId}>
                                 <td>
                                   <strong>{member.displayName}</strong>
@@ -536,7 +624,12 @@ export default function OrgAdminPage() {
                                       onChange={(e) =>
                                         void handleChangeMemberRole(member, e.target.value as UserRole)
                                       }
-                                      disabled={busyAction}
+                                      disabled={busyAction || isSelfSoleOwner}
+                                      title={
+                                        isSelfSoleOwner
+                                          ? "Cần ít nhất 1 Chủ doanh nghiệp hoạt động trong tổ chức"
+                                          : "Phân quyền vai trò cho thành viên"
+                                      }
                                       aria-label={`Vai trò của ${member.displayName}`}
                                     >
                                       <option value="OWNER">Chủ doanh nghiệp</option>
@@ -652,8 +745,10 @@ export default function OrgAdminPage() {
                                         <UserCheck size={14} /> Duyệt
                                       </button>
                                     )}
-                                    {member.membershipStatus !== "REMOVED" &&
-                                      member.userId !== user.id && (
+                                    {member.userId === user.id ? (
+                                      <span className="field-hint">(Bạn)</span>
+                                    ) : (
+                                      member.membershipStatus !== "REMOVED" && (
                                         <button
                                           type="button"
                                           className="btn btn-ghost btn-sm"
@@ -663,16 +758,21 @@ export default function OrgAdminPage() {
                                           <Trash2 size={14} color="var(--status-err)" />
                                           <span>Xóa</span>
                                         </button>
-                                      )}
+                                      )
+                                    )}
                                   </div>
                                 </td>
                               </tr>
-                            ))}
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
+                      <p className="field-hint" style={{ margin: "10px 0 0", fontSize: "var(--text-xs)" }}>
+                        <strong>Giải thích vai trò:</strong> Chủ doanh nghiệp / Quản lý (toàn quyền tổ chức) · Điều phối họp (tạo dự án &amp; cuộc họp) · Nhân viên (tham gia &amp; sửa biên bản) · Người xem (chỉ xem &amp; hỏi đáp).
+                      </p>
                     </section>
-                  ) : (
+                  ) : activeTab === "departments" ? (
                     <section className={styles.card}>
                       <form className={styles.inlineForm} onSubmit={handleCreateDepartment}>
                         <input
@@ -692,59 +792,115 @@ export default function OrgAdminPage() {
                         </button>
                       </form>
 
-                      <div className={styles.tableWrap}>
-                        <table className={styles.table}>
-                          <thead>
-                            <tr>
-                              <th>Tên phòng ban</th>
-                              <th>Slug</th>
-                              <th>Nhân viên hoạt động</th>
-                              <th>Thao tác</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {org.departments.map((dept) => (
-                              <tr key={dept.id}>
-                                <td>
-                                  <strong>{dept.name}</strong>
-                                </td>
-                                <td>
-                                  <code>{dept.slug}</code>
-                                </td>
-                                <td>
-                                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                                    <CheckCircle2 size={13} color="var(--accent-primary)" />
-                                    {dept.memberCount}
-                                  </span>
-                                </td>
-                                <td>
-                                  <div className={styles.cellActions}>
-                                    <button
-                                      type="button"
-                                      className="btn btn-secondary btn-sm"
-                                      onClick={() =>
-                                        router.push(`/chat?departmentId=${dept.id}` as Route)
-                                      }
-                                    >
-                                      <MessageSquare size={14} />
-                                      <span>Nhóm chat</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="btn btn-ghost btn-sm"
-                                      onClick={() => setDeptToDelete(dept)}
-                                      disabled={busyAction}
-                                    >
-                                      <Trash2 size={14} color="var(--status-err)" />
-                                      <span>Xóa</span>
-                                    </button>
-                                  </div>
-                                </td>
+                      {org.departments.length === 0 ? (
+                        <div
+                          style={{
+                            padding: "28px 16px",
+                            textAlign: "center",
+                            borderRadius: "var(--radius-sm)",
+                            border: "1px dashed var(--hairline-strong)",
+                            color: "var(--ink-secondary)",
+                            fontSize: "var(--text-sm)",
+                          }}
+                        >
+                          Chưa có phòng ban nào. Nhập tên phòng ban ở ô bên trên nếu bạn muốn chia
+                          nhóm theo phòng ban.
+                        </div>
+                      ) : (
+                        <div className={styles.tableWrap}>
+                          <table className={styles.table}>
+                            <thead>
+                              <tr>
+                                <th>Tên phòng ban</th>
+                                <th>Nhân viên hoạt động</th>
+                                <th>Thao tác</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                            </thead>
+                            <tbody>
+                              {org.departments.map((dept) => (
+                                <tr key={dept.id}>
+                                  <td>
+                                    <strong>{dept.name}</strong>
+                                  </td>
+                                  <td>
+                                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                      <CheckCircle2 size={13} color="var(--accent-primary)" />
+                                      {dept.memberCount}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <div className={styles.cellActions}>
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() =>
+                                          router.push(`/chat?departmentId=${dept.id}` as Route)
+                                        }
+                                      >
+                                        <MessageSquare size={14} />
+                                        <span>Nhóm chat</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        onClick={() => setDeptToDelete(dept)}
+                                        disabled={busyAction}
+                                      >
+                                        <Trash2 size={14} color="var(--status-err)" />
+                                        <span>Xóa</span>
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </section>
+                  ) : (
+                    <section className={styles.card}>
+                      <h2 className={styles.cardTitle}>Cài đặt không gian làm việc</h2>
+                      <form
+                        onSubmit={(e) => void handleSaveOrgName(e)}
+                        style={{ display: "grid", gap: 12, maxWidth: 480 }}
+                      >
+                        <div className="field-group">
+                          <label className="field-label" htmlFor="org-name-input">
+                            Tên tổ chức / Không gian làm việc
+                          </label>
+                          <input
+                            id="org-name-input"
+                            type="text"
+                            className="input-control"
+                            value={orgNameDraft}
+                            onChange={(e) => {
+                              setOrgNameDraft(e.target.value);
+                              setOrgSaveNotice(null);
+                            }}
+                            disabled={busyAction}
+                            required
+                          />
+                        </div>
+                        {orgSaveNotice && (
+                          <p role="status" style={{ margin: 0, color: "var(--status-ok)", fontSize: "var(--text-xs)" }}>
+                            {orgSaveNotice}
+                          </p>
+                        )}
+                        <div>
+                          <button
+                            type="submit"
+                            className="btn btn-primary btn-sm"
+                            disabled={
+                              busyAction ||
+                              !orgNameDraft.trim() ||
+                              orgNameDraft.trim() === org.organizationName
+                            }
+                          >
+                            {busyAction ? "Đang lưu..." : "Lưu tên tổ chức"}
+                          </button>
+                        </div>
+                      </form>
                     </section>
                   )}
                 </>

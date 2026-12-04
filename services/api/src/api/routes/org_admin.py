@@ -19,6 +19,7 @@ from modules.identity.schemas import (
     UpdateMemberRequest,
     UpdateOrganizationRequest,
     UserResponse,
+    UserRole,
 )
 
 router = APIRouter()
@@ -192,6 +193,15 @@ async def update_member(
 ) -> OrganizationMemberResponse:
     """Cập nhật phòng ban hoặc vai trò thành viên cùng doanh nghiệp và đồng bộ kênh chat."""
     before = await identity_service.get_member_in_organization(current_admin.organization_id, user_id)
+    if before is not None and current_admin.role == UserRole.ADMIN:
+        if before.role == UserRole.OWNER.value or request.role == UserRole.OWNER:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "OWNER_PROTECTED",
+                    "message": "Quản lý không thể thay đổi hoặc gán vai trò Chủ doanh nghiệp.",
+                },
+            )
     prev_dept_id = before.department_id if before else None
     updated = await identity_service.update_member(current_admin.organization_id, user_id, request)
     await chat_service.on_member_updated(
@@ -215,6 +225,15 @@ async def remove_member(
     current_admin: UserResponse = Depends(require_org_admin),
 ) -> RemoveMemberResponse:
     """Vô hiệu hóa tài khoản nhân viên, xóa dữ liệu giọng nói và thu hồi phiên chat realtime."""
+    target = await identity_service.get_member_in_organization(current_admin.organization_id, user_id)
+    if target is not None and current_admin.role == UserRole.ADMIN and target.role == UserRole.OWNER.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "OWNER_PROTECTED",
+                "message": "Quản lý không thể xóa tài khoản Chủ doanh nghiệp.",
+            },
+        )
     result = await identity_service.remove_member(
         current_admin.organization_id,
         user_id,

@@ -2,7 +2,8 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Loader2, Pencil, Play, RotateCcw, Search } from "lucide-react";
+import { Check, Copy, Loader2, Mic, Pencil, Play, RotateCcw, Search, UserCheck } from "lucide-react";
+import type { OrgVoiceProfile } from "@ai-meeting/contracts";
 import type { TranscriptUtterance } from "../../features/meetings/model";
 import type { ApiPipelineStage } from "../../lib/api-client";
 import styles from "./Workspace.module.css";
@@ -19,6 +20,15 @@ interface TranscriptViewProps {
   speakerRetryError?: string | null;
   onMergeSpeakers?: (source: string, target: string) => Promise<void>;
   onCorrectUtteranceSpeaker?: (sourceId: string, speakerLabel: string) => Promise<void>;
+  voiceDirectory?: OrgVoiceProfile[];
+  onAssignSpeaker?: (
+    speakerLabel: string,
+    payload: { voiceProfileId?: string | null; displayName?: string | null },
+  ) => Promise<void>;
+  onEnrollSpeakerVoice?: (
+    speakerLabel: string,
+    payload: { displayName: string; note?: string | null },
+  ) => Promise<void>;
   autoMergeSpeakers?: boolean;
   liveRecording?: boolean;
   speechProcessing?: boolean;
@@ -96,6 +106,9 @@ function TranscriptViewComponent({
   speakerRetryError,
   onMergeSpeakers,
   onCorrectUtteranceSpeaker,
+  voiceDirectory = [],
+  onAssignSpeaker,
+  onEnrollSpeakerVoice,
   autoMergeSpeakers,
   liveRecording,
   speechProcessing,
@@ -125,6 +138,14 @@ function TranscriptViewComponent({
   const [savingSpeaker, setSavingSpeaker] = useState(false);
   const [speakerEditError, setSpeakerEditError] = useState<string | null>(null);
 
+  const [assignLabel, setAssignLabel] = useState("");
+  const [assignProfileId, setAssignProfileId] = useState("");
+  const [assignCustomName, setAssignCustomName] = useState("");
+  const [saveToVoiceDirectory, setSaveToVoiceDirectory] = useState(true);
+  const [assigningSpeaker, setAssigningSpeaker] = useState(false);
+  const [assignMessage, setAssignMessage] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
+
   const supportsSpeakerBounds = diarizationCapabilities?.supportsSpeakerBounds ?? false;
   const speakers = useMemo(
     () => ["Tất cả", ...Array.from(new Set(transcript.map((row) => row.speakerLabel.split(" · ")[0])))],
@@ -140,6 +161,12 @@ function TranscriptViewComponent({
     }
     return map;
   }, [transcript]);
+
+  const formatSpeakerOption = (label: string) => {
+    if (label === "SPEAKER_UNKNOWN") return "Chưa xác định";
+    const name = speakerNameByLabel.get(label);
+    return name ? `${name} (${label})` : label;
+  };
   const turns = useMemo(() => groupSpeakerTurns(transcript), [transcript]);
   const livePreviewVisible = transcript.some((segment) => segment.isLive);
   const mergeOptions = speakers.filter(
@@ -230,6 +257,58 @@ function TranscriptViewComponent({
     }
   }
 
+  const selectedAssignLabel = mergeOptions.includes(assignLabel) ? assignLabel : (mergeOptions[0] ?? "");
+
+  async function submitSpeakerIdentity() {
+    if (!selectedAssignLabel || assigningSpeaker) return;
+    const chosenProfile = voiceDirectory.find((p) => p.id === assignProfileId);
+    const trimmedName = assignCustomName.trim();
+    if (!chosenProfile && !trimmedName) {
+      setAssignError("Vui lòng chọn người trong Danh bạ giọng nói hoặc nhập tên hiển thị.");
+      return;
+    }
+    setAssigningSpeaker(true);
+    setAssignError(null);
+    setAssignMessage(null);
+    try {
+      if (!chosenProfile && saveToVoiceDirectory && onEnrollSpeakerVoice) {
+        try {
+          await onEnrollSpeakerVoice(selectedAssignLabel, { displayName: trimmedName });
+          setAssignMessage(
+            `Đã gán "${trimmedName}" cho ${selectedAssignLabel} và lưu mẫu giọng vào Danh bạ cho các cuộc họp sau.`,
+          );
+          setAssignCustomName("");
+          return;
+        } catch (enrollErr) {
+          // Nếu đoạn nói quá ngắn hoặc dịch vụ trích xuất giọng chưa sẵn sàng, vẫn gán tên hiển thị cho cuộc họp hiện tại
+          if (onAssignSpeaker) {
+            await onAssignSpeaker(selectedAssignLabel, { displayName: trimmedName });
+            const reason =
+              enrollErr instanceof Error ? enrollErr.message : "Chưa trích xuất được mẫu giọng.";
+            setAssignMessage(`Đã gán tên "${trimmedName}" cho ${selectedAssignLabel}. (Chưa lưu mẫu giọng: ${reason})`);
+            setAssignCustomName("");
+            return;
+          }
+          throw enrollErr;
+        }
+      }
+      if (onAssignSpeaker) {
+        await onAssignSpeaker(selectedAssignLabel, {
+          voiceProfileId: chosenProfile ? chosenProfile.id : null,
+          displayName: chosenProfile ? chosenProfile.displayName : trimmedName,
+        });
+        const finalName = chosenProfile ? chosenProfile.displayName : trimmedName;
+        setAssignMessage(`Đã gán "${finalName}" cho ${selectedAssignLabel}.`);
+        setAssignCustomName("");
+        setAssignProfileId("");
+      }
+    } catch (reason) {
+      setAssignError(reason instanceof Error ? reason.message : "Không thể gán tên người nói.");
+    } finally {
+      setAssigningSpeaker(false);
+    }
+  }
+
   return (
     <section aria-label="Bản ghi chi tiết theo người nói">
       <div className={styles.paneHeader}>
@@ -263,6 +342,7 @@ function TranscriptViewComponent({
         </span>
       </div>
 
+      {!(stepStatus("SPEECH_TO_TEXT") === "Đã xong" && stepStatus("SPEAKER_DIARIZATION") === "Đã xong" && !liveRecording && !livePreviewVisible) && (
       <div className={styles.stageStrip} aria-label="Tiến trình tạo bản ghi">
         <div className={styles.stageBox}>
           <div>
@@ -295,6 +375,7 @@ function TranscriptViewComponent({
           </span>
         </div>
       </div>
+      )}
 
       {!liveRecording &&
         !livePreviewVisible &&
@@ -359,6 +440,128 @@ function TranscriptViewComponent({
           </details>
         )}
 
+      {onAssignSpeaker && mergeOptions.length > 0 && progress === "complete" && !retryingSpeakers && (
+        <details className={styles.toolPanel} open={speakerNameByLabel.size === 0}>
+          <summary style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <UserCheck size={14} />
+            <span>Gán tên người nói (không cần tạo tài khoản) &amp; lưu giọng cho cuộc họp sau</span>
+          </summary>
+          <div className={styles.inlineFormRow} style={{ marginTop: 10 }}>
+            <label className={styles.inlineField}>
+              <span>Nhãn trong bản ghi</span>
+              <select
+                value={selectedAssignLabel}
+                disabled={assigningSpeaker}
+                onChange={(event) => {
+                  setAssignLabel(event.target.value);
+                  setAssignError(null);
+                  setAssignMessage(null);
+                }}
+              >
+                {mergeOptions.map((speaker) => {
+                  const currentName = speakerNameByLabel.get(speaker);
+                  return (
+                    <option key={speaker} value={speaker}>
+                      {currentName ? `${currentName} (${speaker})` : speaker}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+
+            {voiceDirectory.length > 0 && (
+              <label className={styles.inlineField}>
+                <span>Chọn từ Danh bạ giọng nói</span>
+                <select
+                  value={assignProfileId}
+                  disabled={assigningSpeaker}
+                  onChange={(event) => {
+                    setAssignProfileId(event.target.value);
+                    if (event.target.value) setAssignCustomName("");
+                    setAssignError(null);
+                    setAssignMessage(null);
+                  }}
+                >
+                  <option value="">-- Hoặc nhập tên mới bên cạnh --</option>
+                  {voiceDirectory.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.displayName}
+                      {item.note ? ` · ${item.note}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label className={styles.inlineField}>
+              <span>Nhập tên người nói</span>
+              <input
+                type="text"
+                className="input-control"
+                style={{ minHeight: 34 }}
+                placeholder="Vd: Anh Minh, Chị Lan..."
+                value={assignCustomName}
+                disabled={assigningSpeaker || Boolean(assignProfileId)}
+                onChange={(event) => {
+                  setAssignCustomName(event.target.value);
+                  setAssignError(null);
+                  setAssignMessage(null);
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={assigningSpeaker || (!assignProfileId && !assignCustomName.trim())}
+              onClick={() => void submitSpeakerIdentity()}
+            >
+              {assigningSpeaker ? <Loader2 size={13} className="animate-spin" /> : <Mic size={13} />}
+              <span>
+                {assigningSpeaker
+                  ? "Đang lưu..."
+                  : !assignProfileId && saveToVoiceDirectory && onEnrollSpeakerVoice
+                    ? "Gán & Lưu giọng"
+                    : "Gán tên"}
+              </span>
+            </button>
+          </div>
+
+          {!assignProfileId && onEnrollSpeakerVoice && (
+            <label
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                marginTop: 8,
+                fontSize: "var(--text-xs)",
+                color: "var(--ink-secondary)",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={saveToVoiceDirectory}
+                onChange={(event) => setSaveToVoiceDirectory(event.target.checked)}
+                disabled={assigningSpeaker}
+              />
+              <span>Lưu mẫu giọng của người này vào Danh bạ giọng nói để các cuộc họp sau tự động nhận diện</span>
+            </label>
+          )}
+
+          {assignError && (
+            <p role="alert" style={{ margin: "8px 0 0", color: "var(--status-err)", fontSize: "var(--text-xs)" }}>
+              {assignError}
+            </p>
+          )}
+          {assignMessage && (
+            <p role="status" style={{ margin: "8px 0 0", color: "var(--status-ok)", fontSize: "var(--text-xs)" }}>
+              {assignMessage}
+            </p>
+          )}
+        </details>
+      )}
+
       {onMergeSpeakers && mergeOptions.length > 1 && progress === "complete" && !retryingSpeakers && (
         <details className={styles.toolPanel}>
           <summary>Gộp nhãn người nói nếu cùng một giọng bị tách thành nhiều nhãn</summary>
@@ -382,7 +585,7 @@ function TranscriptViewComponent({
                 <option value="">Chọn nhãn nguồn</option>
                 {mergeOptions.map((speaker) => (
                   <option key={speaker} value={speaker}>
-                    {speaker}
+                    {formatSpeakerOption(speaker)}
                   </option>
                 ))}
               </select>
@@ -404,7 +607,7 @@ function TranscriptViewComponent({
                   .filter((speaker) => speaker !== selectedSource)
                   .map((speaker) => (
                     <option key={speaker} value={speaker}>
-                      {speaker}
+                      {formatSpeakerOption(speaker)}
                     </option>
                   ))}
               </select>
@@ -468,11 +671,11 @@ function TranscriptViewComponent({
                 className={`${styles.speakerChip} ${activeSpeaker === speaker ? styles.active : ""}`}
                 onClick={() => setActiveSpeaker(speaker)}
               >
-                {speaker === "SPEAKER_UNKNOWN" && (liveRecording || livePreviewVisible)
-                  ? "Đang nhận dạng..."
-                  : displayName
-                    ? `${displayName} (${speaker})`
-                    : speaker}
+                {speaker === "SPEAKER_UNKNOWN"
+                  ? liveRecording || livePreviewVisible
+                    ? "Đang nhận dạng..."
+                    : "Chưa xác định"
+                  : displayName || speaker}
               </button>
             );
           })}
@@ -516,15 +719,11 @@ function TranscriptViewComponent({
               <div>
                 <div className={styles.turnHead}>
                   <span className={styles.turnSpeaker}>
-                    {turn.speakerLabel === "SPEAKER_UNKNOWN" &&
-                    turn.segments.some((segment) => segment.isLive)
-                      ? "Đang nhận dạng..."
+                    {turn.speakerLabel === "SPEAKER_UNKNOWN"
+                      ? turn.segments.some((segment) => segment.isLive)
+                        ? "Đang nhận dạng..."
+                        : "Chưa xác định"
                       : (turnIdentity?.speakerDisplayName || turn.speakerLabel)}
-                    {turnIdentity?.speakerDisplayName && (
-                      <small style={{ marginLeft: 6, fontWeight: 400, color: "var(--ink-muted)" }}>
-                        ({turn.speakerLabel})
-                      </small>
-                    )}
                     {turnIdentity?.identitySource === "AUTO_VOICEPRINT" && (
                       <span
                         className="status-badge is-accent"
@@ -543,6 +742,23 @@ function TranscriptViewComponent({
                       >
                         Đã gán tên
                       </span>
+                    )}
+                    {onCorrectUtteranceSpeaker && turn.segments.length === 1 && !turn.segments[0].isLive && (
+                      <button
+                        type="button"
+                        className={styles.copyBtn}
+                        style={{ marginLeft: 8, verticalAlign: "middle" }}
+                        title={`Đổi người nói cho đoạn lúc ${formatTime(turn.segments[0].startTime)}`}
+                        aria-label={`Đổi người nói cho đoạn lúc ${formatTime(turn.segments[0].startTime)}`}
+                        onClick={() => {
+                          setEditingSource(turn.segments[0].sourceId);
+                          setEditingSpeaker(turn.segments[0].speakerLabel.split(" · ")[0]);
+                          setSpeakerEditError(null);
+                        }}
+                      >
+                        <Pencil size={11} />
+                        <span>Đổi người nói</span>
+                      </button>
                     )}
                     {turn.segments.some((segment) => segment.isSpeakerProvisional) &&
                       turn.speakerLabel !== "SPEAKER_UNKNOWN" && (
@@ -602,13 +818,13 @@ function TranscriptViewComponent({
                           </span>
                         )}
                       </button>
-                      {onCorrectUtteranceSpeaker && !segment.isLive && (
+                      {onCorrectUtteranceSpeaker && turn.segments.length > 1 && !segment.isLive && (
                         <button
                           type="button"
                           className={styles.copyBtn}
                           style={{ marginLeft: 6 }}
-                          title={`Sửa người nói cho đoạn lúc ${formatTime(segment.startTime)}`}
-                          aria-label={`Sửa người nói cho đoạn lúc ${formatTime(segment.startTime)}`}
+                          title={`Đổi người nói cho đoạn lúc ${formatTime(segment.startTime)}`}
+                          aria-label={`Đổi người nói cho đoạn lúc ${formatTime(segment.startTime)}`}
                           onClick={() => {
                             setEditingSource(segment.sourceId);
                             setEditingSpeaker(segment.speakerLabel.split(" · ")[0]);
@@ -621,7 +837,7 @@ function TranscriptViewComponent({
                           <select aria-label="Chọn người nói đúng" value={editingSpeaker}
                             disabled={savingSpeaker} onChange={(event) => setEditingSpeaker(event.target.value)}>
                             {speakers.filter((speaker) => speaker !== "Tất cả").map((speaker) => (
-                              <option key={speaker} value={speaker}>{speaker}</option>
+                              <option key={speaker} value={speaker}>{formatSpeakerOption(speaker)}</option>
                             ))}
                           </select>
                           <button type="button" className="btn btn-secondary btn-sm" disabled={savingSpeaker}

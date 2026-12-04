@@ -62,6 +62,7 @@ export interface ApiMeeting {
   status: string;
   pipelineRevision: number;
   organizationId?: string;
+  projectId?: string | null;
   departmentId?: string | null;
   visibility?: MeetingVisibility;
   createdBy?: string;
@@ -124,6 +125,16 @@ import type {
   OrganizationDetail,
   OrganizationLookupResponse,
   OrganizationMember,
+  OrgVoiceProfile,
+  AssignableOrgMember,
+  ProjectActionRollupItem,
+  ProjectChatResponse,
+  ProjectDecisionRollupItem,
+  ProjectDetail,
+  ProjectMember,
+  ProjectRole,
+  ProjectStatus,
+  ProjectSummary,
   RegisterMemberRequest,
   RegisterOrganizationRequest,
   RegisterRequest,
@@ -235,9 +246,15 @@ export function createApiClient(baseUrl: string) {
       title: string;
       anchorDatetime: string;
       operationalMode: "REALTIME_STREAMING" | "HYBRID_AUDIT";
+      projectId?: string | null;
       departmentId?: string | null;
       visibility?: MeetingVisibility;
     }) => request<ApiMeeting>("/v1/meetings", { method: "POST", body: JSON.stringify(payload) }),
+    updateMeeting: (meetingId: string, payload: { title?: string; projectId?: string | null }) =>
+      request<ApiMeeting>(`/v1/meetings/${meetingId}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
     startRecording: (meetingId: string) =>
       request<ApiMeeting>(`/v1/meetings/${meetingId}/recording/start`, { method: "POST" }),
     uploadAsset,
@@ -282,6 +299,14 @@ export function createApiClient(baseUrl: string) {
       category: string;
       deadlineIso?: string | null;
     }) => request<Record<string, unknown>>(`/v1/meetings/${meetingId}/actions`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+    createDecision: (meetingId: string, payload: {
+      title: string;
+      status: "FINAL" | "TENTATIVE" | "UNRESOLVED";
+      rationale?: string | null;
+    }) => request<Record<string, unknown>>(`/v1/meetings/${meetingId}/decisions`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -418,7 +443,7 @@ export function createApiClient(baseUrl: string) {
     assignSpeaker: (
       meetingId: string,
       speakerLabel: string,
-      payload: { userId?: string | null; displayName?: string | null },
+      payload: { userId?: string | null; voiceProfileId?: string | null; displayName?: string | null },
     ) =>
       request<SpeakerIdentity>(
         `/v1/meetings/${meetingId}/speakers/${encodeURIComponent(speakerLabel)}/assign`,
@@ -427,6 +452,151 @@ export function createApiClient(baseUrl: string) {
           body: JSON.stringify(payload),
         },
       ),
+    enrollMeetingSpeakerVoice: (
+      meetingId: string,
+      speakerLabel: string,
+      payload: { displayName: string; departmentId?: string | null; note?: string | null },
+    ) =>
+      request<OrgVoiceProfile>(
+        `/v1/meetings/${meetingId}/speakers/${encodeURIComponent(speakerLabel)}/enroll-voice`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+      ),
+    listVoiceDirectory: () => request<OrgVoiceProfile[]>("/v1/voice-directory"),
+    createVoiceDirectoryEntry: async (payload: {
+      displayName: string;
+      audio: Blob;
+      filename?: string;
+      departmentId?: string | null;
+      note?: string | null;
+    }): Promise<OrgVoiceProfile> => {
+      const formData = new FormData();
+      formData.append("displayName", payload.displayName.trim());
+      if (payload.departmentId) formData.append("departmentId", payload.departmentId);
+      if (payload.note?.trim()) formData.append("note", payload.note.trim());
+      formData.append("file", payload.audio, payload.filename ?? "voice-sample.webm");
+      const token = getAuthToken();
+      const response = await fetch(`${baseUrl}/v1/voice-directory`, {
+        method: "POST",
+        body: formData,
+        headers: {
+          "X-Contract-Version": "1.0.0",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as {
+          detail?: { code?: string; message?: string } | string;
+        } | null;
+        const message =
+          typeof body?.detail === "string"
+            ? body.detail
+            : body?.detail?.message ?? "Không thể lưu mẫu giọng nói vào danh bạ.";
+        const code = typeof body?.detail === "object" ? body?.detail?.code : undefined;
+        throw new ApiError(message, response.status, code);
+      }
+      return (await response.json()) as OrgVoiceProfile;
+    },
+    fetchVoiceDirectorySample: async (profileId: string): Promise<Blob> => {
+      const token = getAuthToken();
+      const response = await fetch(`${baseUrl}/v1/voice-directory/${profileId}/sample`, {
+        method: "GET",
+        cache: "no-store",
+        headers: {
+          "X-Contract-Version": "1.0.0",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!response.ok) {
+        throw new ApiError("Không thể phát mẫu giọng nói.", response.status);
+      }
+      return response.blob();
+    },
+    updateVoiceDirectoryEntry: (
+      profileId: string,
+      payload: { displayName?: string; departmentId?: string | null; note?: string | null },
+    ) =>
+      request<OrgVoiceProfile>(`/v1/voice-directory/${profileId}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    deleteVoiceDirectoryEntry: (profileId: string) =>
+      request<void>(`/v1/voice-directory/${profileId}`, {
+        method: "DELETE",
+      }),
+    listProjects: () => request<ProjectSummary[]>("/v1/projects"),
+    listAssignableProjectMembers: () =>
+      request<AssignableOrgMember[]>("/v1/projects/assignable-members"),
+    createProject: (payload: {
+      name: string;
+      code?: string | null;
+      description?: string | null;
+      managerUserId?: string | null;
+      departmentId?: string | null;
+    }) =>
+      request<ProjectDetail>("/v1/projects", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    getProject: (projectId: string) => request<ProjectDetail>(`/v1/projects/${projectId}`),
+    updateProject: (
+      projectId: string,
+      payload: {
+        name?: string;
+        code?: string | null;
+        description?: string | null;
+        status?: ProjectStatus;
+        managerUserId?: string | null;
+      },
+    ) =>
+      request<ProjectDetail>(`/v1/projects/${projectId}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    deleteProject: (projectId: string) =>
+      request<void>(`/v1/projects/${projectId}`, { method: "DELETE" }),
+    addProjectMember: (projectId: string, payload: { userId: string; role: ProjectRole }) =>
+      request<ProjectMember>(`/v1/projects/${projectId}/members`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    updateProjectMember: (projectId: string, userId: string, role: ProjectRole) =>
+      request<ProjectMember>(`/v1/projects/${projectId}/members/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ role }),
+      }),
+    removeProjectMember: (projectId: string, userId: string) =>
+      request<void>(`/v1/projects/${projectId}/members/${userId}`, { method: "DELETE" }),
+    listProjectMeetings: (projectId: string) =>
+      request<ApiMeeting[]>(`/v1/projects/${projectId}/meetings`),
+    listProjectActions: (
+      projectId: string,
+      options?: { status?: string; assignee?: string; unassignedOnly?: boolean },
+    ) => {
+      const params = new URLSearchParams();
+      if (options?.status) params.set("status", options.status);
+      if (options?.assignee) params.set("assignee", options.assignee);
+      if (options?.unassignedOnly) params.set("unassignedOnly", "true");
+      const q = params.toString();
+      return request<ProjectActionRollupItem[]>(
+        `/v1/projects/${projectId}/actions${q ? `?${q}` : ""}`,
+      );
+    },
+    listProjectDecisions: (projectId: string, status?: string) =>
+      request<ProjectDecisionRollupItem[]>(
+        `/v1/projects/${projectId}/decisions${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      ),
+    chatProject: (
+      projectId: string,
+      question: string,
+      chatHistory: Array<{ role: string; content: string }> = [],
+    ) =>
+      request<ProjectChatResponse>(`/v1/projects/${projectId}/chat`, {
+        method: "POST",
+        body: JSON.stringify({ question, chatHistory }),
+      }),
     listChatChannels: () => request<ChatChannel[]>("/v1/chat/channels"),
     updateChatChannel: (
       channelId: string,

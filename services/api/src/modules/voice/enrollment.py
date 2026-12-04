@@ -52,6 +52,106 @@ class EnrolledVoiceSample:
     rms: float
 
 
+def extract_multipart_audio_and_fields(raw_body: bytes, content_type: str) -> tuple[bytes, dict[str, str]]:
+    """Tách file audio và các trường text từ multipart/form-data (hoặc trả nguyên raw audio)."""
+    if not raw_body:
+        raise VoiceEnrollmentError("VOICE_SAMPLE_EMPTY", "Vui lòng gửi file âm thanh mẫu giọng nói.")
+    if len(raw_body) > MAX_ENROLLMENT_BYTES:
+        raise VoiceEnrollmentError(
+            "VOICE_SAMPLE_TOO_LARGE",
+            f"File mẫu giọng nói vượt quá giới hạn {MAX_ENROLLMENT_BYTES // 1_000_000} MB.",
+            status_code=413,
+        )
+    fields: dict[str, str] = {}
+    if content_type.lower().startswith("multipart/form-data"):
+        header = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8")
+        message = BytesParser(policy=email_default_policy).parsebytes(header + raw_body)
+        audio_payload: bytes | None = None
+        if message.is_multipart():
+            for part in message.iter_parts():
+                if part.get_content_disposition() == "form-data":
+                    name = part.get_param("name", header="content-disposition") or ""
+                    filename = part.get_filename()
+                    if name == "file" or filename:
+                        payload = part.get_payload(decode=True)
+                        if payload:
+                            audio_payload = payload
+                    elif name:
+                        raw_val = part.get_payload(decode=True)
+                        if raw_val is not None:
+                            fields[name] = raw_val.decode("utf-8", errors="replace").strip()
+        if not audio_payload:
+            raise VoiceEnrollmentError(
+                "VOICE_SAMPLE_EMPTY",
+                "Không tìm thấy trường file âm thanh trong yêu cầu multipart/form-data.",
+            )
+        return audio_payload, fields
+    return raw_body, fields
+
+
+def extract_speaker_segments_wav(
+    audio_bytes: bytes,
+    segments: list[tuple[float, float]],
+    *,
+    max_total_seconds: float = 20.0,
+) -> bytes:
+    """Cắt và ghép các đoạn phát ngôn rõ nhất của một người nói từ file âm thanh cuộc họp thành WAV 16kHz."""
+    pcm: bytes | None = None
+    if audio_bytes[:4] == b"RIFF" and audio_bytes[8:12] == b"WAVE":
+        try:
+            with wave.open(io.BytesIO(audio_bytes), "rb") as reader:
+                if (
+                    reader.getnchannels() == 1
+                    and reader.getsampwidth() == 2
+                    and reader.getframerate() == VOICE_SAMPLE_RATE
+                ):
+                    pcm = reader.readframes(reader.getnframes())
+        except wave.Error:
+            pcm = None
+    if pcm is None:
+        pcm = _decode_with_pyav(audio_bytes)
+
+    samples = np.frombuffer(pcm, dtype="<i2")
+    if samples.size == 0:
+        raise VoiceEnrollmentError("VOICE_SAMPLE_INVALID", "File âm thanh cuộc họp không hợp lệ.")
+
+    valid = sorted(
+        ((max(0.0, float(s)), max(0.0, float(e))) for s, e in segments if float(e) - float(s) >= 0.8),
+        key=lambda pair: pair[1] - pair[0],
+        reverse=True,
+    )
+    if not valid:
+        raise VoiceEnrollmentError(
+            "VOICE_SAMPLE_TOO_SHORT",
+            "Người nói này chưa có đủ đoạn thoại rõ để lưu làm mẫu giọng nói.",
+        )
+
+    max_samples = int(max_total_seconds * VOICE_SAMPLE_RATE)
+    collected: list[np.ndarray] = []
+    total_samples = 0
+    for start_s, end_s in valid:
+        start_idx = min(samples.size, max(0, int(start_s * VOICE_SAMPLE_RATE)))
+        end_idx = min(samples.size, max(start_idx, int(end_s * VOICE_SAMPLE_RATE)))
+        if end_idx <= start_idx:
+            continue
+        remaining = max_samples - total_samples
+        if remaining <= 0:
+            break
+        chunk = samples[start_idx : min(end_idx, start_idx + remaining)]
+        if chunk.size > 0:
+            collected.append(chunk)
+            total_samples += chunk.size
+
+    if total_samples < int(MIN_ENROLLMENT_SECONDS * VOICE_SAMPLE_RATE):
+        actual_sec = total_samples / float(VOICE_SAMPLE_RATE)
+        raise VoiceEnrollmentError(
+            "VOICE_SAMPLE_TOO_SHORT",
+            f"Tổng thời lượng nói của người này quá ngắn ({actual_sec:.1f} giây, cần tối thiểu {MIN_ENROLLMENT_SECONDS:.0f} giây).",
+        )
+    merged = np.concatenate(collected).astype("<i2").tobytes()
+    return pcm16_to_wav(merged)
+
+
 def extract_audio_payload(raw_body: bytes, content_type: str) -> bytes:
     """Hỗ trợ nhận cả raw audio body và multipart/form-data mà không cần python-multipart."""
     if not raw_body:

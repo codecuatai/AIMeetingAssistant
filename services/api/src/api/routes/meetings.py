@@ -17,9 +17,9 @@ from ai_runtime import diarization_capabilities
 from ai_runtime.meeting_export import render_meeting_markdown
 
 from core.config import settings
-from dependencies import get_active_user, get_active_user_sse, identity_service, meeting_service, object_storage, rag_service
+from dependencies import get_active_user, get_active_user_sse, identity_service, meeting_service, object_storage, project_service, rag_service
 from infrastructure.events.hub import event_hub
-from modules.identity.schemas import UserResponse
+from modules.identity.schemas import OrgVoiceProfileResponse, UserResponse, UserRole
 from modules.media.policy import UploadPolicy, InvalidUpload, validate_media_signature, validate_upload_filename, validate_upload_size
 from modules.meetings.lifecycle import InvalidMeetingTransition, MeetingStatus, transition
 from modules.meetings.schemas import (
@@ -31,7 +31,9 @@ from modules.meetings.schemas import (
     ChatResponse,
     CitationResponse,
     CreateMeetingRequest,
+    DecisionCreateRequest,
     DiarizationRetryRequest,
+    EnrollMeetingSpeakerRequest,
     MeetingVisibility,
     SpeakerIdentityResponse,
     SpeakerMergeRequest,
@@ -48,6 +50,7 @@ from modules.meetings.schemas import (
     PipelineStageResponse,
     ReviewRequest,
     TranscriptResponse,
+    UpdateMeetingRequest,
     UtteranceInput,
     UploadCompleteRequest,
     UploadSessionRequest,
@@ -70,6 +73,7 @@ def to_response(record) -> MeetingResponse:
         status=record.status,
         pipeline_revision=record.pipeline_revision,
         organization_id=record.organization_id,
+        project_id=record.project_id,
         department_id=record.department_id,
         visibility=MeetingVisibility(record.visibility),
         created_by=record.created_by,
@@ -82,9 +86,12 @@ def to_asset_response(asset: dict[str, object]) -> AssetResponse:
 
 
 async def _record(meeting_id: str, actor: UserResponse):
-    """Tải cuộc họp và xác thực quyền truy cập theo doanh nghiệp/phòng ban."""
+    """Tải cuộc họp và xác thực quyền truy cập theo doanh nghiệp/dự án/phòng ban."""
+    roles = await project_service.get_user_project_roles(actor)
     try:
-        return await meeting_service.get_for_actor(meeting_id, actor)
+        return await meeting_service.get_for_actor(
+            meeting_id, actor, allowed_project_ids=set(roles.keys())
+        )
     except (MeetingNotFound, ValueError):
         raise HTTPException(status_code=404, detail="meeting not found") from None
     except MeetingAccessDenied as exc:
@@ -99,7 +106,19 @@ async def create_meeting(
     request: CreateMeetingRequest,
     current_user: UserResponse = Depends(get_active_user),
 ) -> MeetingResponse:
-    """Tạo cuộc họp từ dữ liệu đầu vào thuộc doanh nghiệp/team của người dùng."""
+    """Tạo cuộc họp từ dữ liệu đầu vào thuộc doanh nghiệp/dự án của người dùng."""
+    if current_user.role == UserRole.REVIEWER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "MEETING_WRITE_FORBIDDEN",
+                "message": "Vai trò Người xem không có quyền tạo cuộc họp mới.",
+            },
+        )
+    if request.project_id:
+        await project_service.require_project_access(
+            current_user, request.project_id, require_write=True
+        )
     depts = await identity_service.list_departments(current_user.organization_id)
     try:
         record = await meeting_service.create(
@@ -128,12 +147,22 @@ async def create_meeting(
 async def list_meetings(
     limit: int = 50,
     offset: int = 0,
+    project_id: str | None = None,
     current_user: UserResponse = Depends(get_active_user),
 ) -> MeetingListResponse:
     """Kiểm tra tham số phân trang rồi trả danh sách cuộc họp trong phạm vi quyền xem."""
     if limit < 1 or limit > 100 or offset < 0:
         raise HTTPException(status_code=422, detail="limit must be 1..100 and offset must be non-negative")
-    records = await meeting_service.list(limit=limit, offset=offset, actor=current_user)
+    if project_id:
+        await project_service.require_project_access(current_user, project_id)
+    roles = await project_service.get_user_project_roles(current_user)
+    records = await meeting_service.list(
+        limit=limit,
+        offset=offset,
+        actor=current_user,
+        project_id=project_id,
+        allowed_project_ids=set(roles.keys()),
+    )
     return MeetingListResponse(items=[to_response(record) for record in records], limit=limit, offset=offset)
 
 
@@ -144,6 +173,32 @@ async def get_meeting(
 ) -> MeetingResponse:
     """Trả về cuộc họp từ nguồn dữ liệu hiện hành."""
     return to_response(await _record(meeting_id, current_user))
+
+
+@router.patch("/{meeting_id}", response_model=MeetingResponse)
+async def update_meeting(
+    meeting_id: str,
+    request: UpdateMeetingRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> MeetingResponse:
+    """Cập nhật tiêu đề hoặc gắn/chuyển cuộc họp vào một Dự án."""
+    record = await _record(meeting_id, current_user)
+    if record.project_id:
+        await project_service.require_project_access(
+            current_user, record.project_id, require_write=True
+        )
+    fields = request.model_fields_set
+    if "project_id" in fields and request.project_id:
+        await project_service.require_project_access(
+            current_user, request.project_id, require_write=True
+        )
+    updated = await meeting_service.update_metadata(
+        meeting_id,
+        title=request.title.strip() if request.title is not None else None,
+        project_id_provided="project_id" in fields,
+        project_id=request.project_id or None,
+    )
+    return to_response(updated)
 
 
 @router.get("/{meeting_id}/pipeline/stages", response_model=list[PipelineStageResponse])
@@ -161,8 +216,30 @@ async def delete_meeting(
     meeting_id: str,
     current_user: UserResponse = Depends(get_active_user),
 ) -> None:
-    """Xóa tài sản lưu trữ và dữ liệu cuộc họp, sau đó phát sự kiện xóa."""
-    await _record(meeting_id, current_user)
+    """Xóa tài sản lưu trữ và dữ liệu cuộc họp (chỉ người tạo, Manager dự án hoặc Quản trị viên)."""
+    record = await _record(meeting_id, current_user)
+    is_org_admin = current_user.role in {UserRole.OWNER, UserRole.ADMIN}
+    is_creator = record.created_by == current_user.id
+    if record.project_id:
+        _, project_role = await project_service.require_project_access(
+            current_user, record.project_id, require_write=True
+        )
+        if not (is_org_admin or is_creator or project_role.value == "MANAGER"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "MEETING_DELETE_FORBIDDEN",
+                    "message": "Chỉ người tạo cuộc họp, Manager dự án hoặc Quản trị viên mới được xóa cuộc họp này.",
+                },
+            )
+    elif not (is_org_admin or is_creator):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "MEETING_DELETE_FORBIDDEN",
+                "message": "Chỉ người tạo cuộc họp hoặc Quản trị viên mới được xóa cuộc họp này.",
+            },
+        )
     assets = await meeting_service.assets(meeting_id)
     for asset in assets:
         object_storage.delete(str(asset["objectKey"]))
@@ -392,10 +469,23 @@ async def assign_speaker(
     request: AssignSpeakerRequest,
     current_user: UserResponse = Depends(get_active_user),
 ) -> SpeakerIdentityResponse:
-    """Gán thủ công một nhãn speaker (SPEAKER_XX) tới nhân viên trong doanh nghiệp hoặc tên hiển thị."""
+    """Gán thủ công một nhãn speaker (SPEAKER_XX) tới nhân viên, hồ sơ Danh bạ giọng nói hoặc tên hiển thị."""
     await _record(meeting_id, current_user)
     display_name = request.display_name.strip() if request.display_name else None
     user_id = request.user_id
+    if request.voice_profile_id:
+        profile = await identity_service.get_org_voice_profile_record(
+            current_user.organization_id, request.voice_profile_id
+        )
+        if profile is None:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "VOICE_PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ trong Danh bạ giọng nói."},
+            )
+        if not display_name:
+            display_name = profile.display_name
+        if not user_id and profile.linked_user_id:
+            user_id = profile.linked_user_id
     if user_id:
         member = await identity_service.get_member_in_organization(current_user.organization_id, user_id)
         if member is None:
@@ -418,6 +508,109 @@ async def assign_speaker(
     )
     await event_hub.publish(meeting_id, "transcript.speaker.assigned", assigned)
     return SpeakerIdentityResponse(**assigned)
+
+
+@router.post(
+    "/{meeting_id}/speakers/{speaker_label}/enroll-voice",
+    response_model=OrgVoiceProfileResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def enroll_meeting_speaker_voice(
+    meeting_id: str,
+    speaker_label: str,
+    request: EnrollMeetingSpeakerRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> OrgVoiceProfileResponse:
+    """Trích đoạn âm thanh của một nhãn người nói trong cuộc họp để lưu vào Danh bạ giọng nói và gán tên ngay."""
+    from contextlib import suppress
+
+    from modules.voice.enrollment import (
+        VoiceEnrollmentError,
+        enroll_voice_sample,
+        extract_speaker_segments_wav,
+    )
+
+    await _record(meeting_id, current_user)
+    utterances = await meeting_service.utterances(meeting_id)
+    segments: list[tuple[float, float]] = [
+        (float(row["startTime"]), float(row["endTime"]))
+        for row in utterances
+        if str(row.get("speakerLabel") or "").split(" · ")[0] == speaker_label
+    ]
+    if not segments:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "SPEAKER_SEGMENTS_NOT_FOUND",
+                "message": f"Không tìm thấy đoạn thoại nào của nhãn {speaker_label} trong cuộc họp.",
+            },
+        )
+
+    assets = await meeting_service.assets(meeting_id)
+    preferred = next((a for a in reversed(assets) if a.get("kind") == "NORMALIZED_AUDIO"), None)
+    if preferred is None:
+        preferred = next((a for a in reversed(assets) if a.get("kind") == "ORIGINAL_MEDIA"), None)
+    if preferred is None or not preferred.get("objectKey"):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "MEETING_AUDIO_NOT_FOUND",
+                "message": "Cuộc họp này chưa có tệp âm thanh gốc để trích mẫu giọng nói.",
+            },
+        )
+
+    try:
+        meeting_audio = object_storage.get(str(preferred["objectKey"]))
+    except Exception:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "MEETING_AUDIO_NOT_FOUND", "message": "Không đọc được tệp âm thanh cuộc họp."},
+        ) from None
+
+    try:
+        snippet_wav = await run_in_threadpool(extract_speaker_segments_wav, meeting_audio, segments)
+        enrolled = await enroll_voice_sample(
+            snippet_wav,
+            embed_url=settings.realtime_speaker_embed_url,
+            timeout_seconds=max(10.0, settings.realtime_speaker_embed_timeout_seconds),
+        )
+    except VoiceEnrollmentError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from None
+
+    profile_id = str(uuid4())
+    object_key = f"voice-directory/{current_user.organization_id}/{profile_id}.wav"
+    object_storage.put(object_key, enrolled.normalized_wav, content_type="audio/wav")
+
+    try:
+        profile = await identity_service.create_org_voice_profile(
+            current_user.organization_id,
+            profile_id=profile_id,
+            display_name=request.display_name,
+            department_id=request.department_id,
+            note=request.note,
+            created_by=current_user.id,
+            sample_object_key=object_key,
+            embedding=enrolled.embedding,
+            embedding_model=enrolled.embedding_model,
+            duration_seconds=enrolled.duration_seconds,
+            rms=enrolled.rms,
+        )
+    except Exception:
+        with suppress(Exception):
+            object_storage.delete(object_key)
+        raise
+
+    assigned = await meeting_service.assign_speaker(
+        meeting_id,
+        speaker_label,
+        user_id=None,
+        display_name=profile.display_name,
+    )
+    await event_hub.publish(meeting_id, "transcript.speaker.assigned", assigned)
+    return profile
 
 
 @router.post("/{meeting_id}/speakers/merge", response_model=SpeakerMergeResponse)
@@ -585,7 +778,9 @@ async def review_summary(
     if request.decision == "CONFIRM" and groups.get("unassignedAlerts"):
         raise HTTPException(status_code=409, detail="all unassigned action items require an explicit human decision")
     record.review_status = "CONFIRMED" if request.decision == "CONFIRM" else "REJECTED"
-    if request.decision == "REJECT" and record.status == MeetingStatus.VERIFIED_READY:
+    if request.decision == "CONFIRM" and record.status == MeetingStatus.VERIFIED_READY:
+        record.status = MeetingStatus.EXPORTED
+    elif request.decision == "REJECT" and record.status == MeetingStatus.VERIFIED_READY:
         record.status = MeetingStatus.FAILED
     await meeting_service.save(record)
     await event_hub.publish(meeting_id, "review.action.confirmed", {"decision": request.decision})
@@ -669,6 +864,46 @@ async def create_action(
     record.summary["executiveSummary8Groups"] = groups
     await meeting_service.save(record)
     await event_hub.publish(meeting_id, "review.action.created", {"taskId": task_id})
+    return item
+
+
+@router.post("/{meeting_id}/decisions")
+async def create_decision(
+    meeting_id: str,
+    request: DecisionCreateRequest,
+    current_user: UserResponse = Depends(get_active_user),
+) -> dict[str, object]:
+    """Tạo quyết định hoặc điểm bỏ ngỏ thủ công trong biên bản cuộc họp."""
+    record = await _record(meeting_id, current_user)
+    if record.summary is None:
+        raise HTTPException(status_code=409, detail="meeting has not been processed")
+
+    groups = record.summary.setdefault("executiveSummary8Groups", {})
+    decision_id = f"manual-dec-{uuid4()}"
+    rationale = (request.rationale or "").strip() or "Được bổ sung thủ công sau cuộc họp."
+    item = {
+        "decisionId": decision_id,
+        "title": request.title.strip(),
+        "statement": request.title.strip(),
+        "status": request.status,
+        "rationale": rationale,
+        "sourceIds": [],
+        "exactQuote": rationale,
+        "startTime": 0,
+        "endTime": 0,
+        "verificationScore": 1,
+    }
+    target_key = (
+        "finalDecisions"
+        if request.status == "FINAL"
+        else "tentativeDecisions"
+        if request.status == "TENTATIVE"
+        else "unresolvedIssues"
+    )
+    groups.setdefault(target_key, []).append(item)
+    record.summary["executiveSummary8Groups"] = groups
+    await meeting_service.save(record)
+    await event_hub.publish(meeting_id, "review.decision.created", {"decisionId": decision_id})
     return item
 
 
@@ -803,9 +1038,6 @@ async def export_meeting(
         "downloadUrl": object_storage.presign(object_key, expires_in=settings.signed_url_ttl_seconds),
     }
     await meeting_service.add_asset(meeting_id, asset)
-    if record.status == MeetingStatus.VERIFIED_READY:
-        record.status = MeetingStatus.EXPORTED
-        await meeting_service.save(record)
     await event_hub.publish(meeting_id, "export.completed", {"assetId": asset_id, "format": request.format})
     return ExportResponse(asset=to_asset_response(asset))
 

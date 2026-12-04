@@ -673,7 +673,8 @@ class PipelineRunner:
             raw_profiles = voice_profiles_loader(org_id, embedding_model=DEFAULT_EMBEDDING_MODEL)
             candidates = [
                 VoiceprintCandidate(
-                    user_id=str(item["userId"]),
+                    user_id=str(item["userId"]) if item.get("userId") else None,
+                    profile_id=str(item["profileId"]) if item.get("profileId") else None,
                     display_name=str(item["displayName"]),
                     department_id=item.get("departmentId"),
                     embedding=list(item["embedding"]),
@@ -766,7 +767,7 @@ class PipelineRunner:
                     "matchScore": match.match_score,
                 }
                 for label, match in matches.items()
-                if match.user_id is not None
+                if match.user_id is not None or match.display_name is not None
             }
             return serialized, audit
         except Exception:
@@ -989,6 +990,15 @@ class PipelineRunner:
                 raise
         verified, rejected = self.verifier.verify(proposal, rows)
         summary = build_meeting_output(meeting=meeting, utterances=rows, proposal=verified, rejected=rejected)
+        project_id = meeting.get("projectId")
+        context_loader = getattr(self.meetings, "recent_project_context", None)
+        if project_id and callable(context_loader):
+            try:
+                carry_over = context_loader(project_id, exclude_meeting_id=meeting["meetingId"], limit_meetings=2)
+                if carry_over and (carry_over.get("openActionItems") or carry_over.get("unresolvedIssues")):
+                    summary["projectCarryOver"] = carry_over
+            except Exception:
+                logging.getLogger(__name__).warning("Unable to attach project carry-over context", exc_info=True)
         self.meetings.save_summary(meeting["meetingId"], summary, rejected)
         return {"summary": summary, "rejectedItems": rejected}
 

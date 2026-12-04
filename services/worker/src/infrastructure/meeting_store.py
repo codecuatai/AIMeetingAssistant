@@ -25,11 +25,11 @@ class MeetingStore:
         return self._connection
 
     def meeting(self, meeting_id: str) -> dict[str, Any]:
-        """Đọc metadata cuộc họp để pipeline xác định media, tổ chức và revision."""
+        """Đọc metadata cuộc họp để pipeline xác định media, tổ chức, dự án và revision."""
         with self._connect().cursor() as cursor:
             cursor.execute(
                 "SELECT id, anchor_datetime, operational_mode, status, pipeline_revision, "
-                "organization_id, department_id FROM meetings WHERE id=%s",
+                "organization_id, department_id, project_id FROM meetings WHERE id=%s",
                 (meeting_id,),
             )
             row = cursor.fetchone()
@@ -43,6 +43,61 @@ class MeetingStore:
             "revision": row[4],
             "organizationId": str(row[5]) if row[5] else None,
             "departmentId": str(row[6]) if row[6] else None,
+            "projectId": str(row[7]) if len(row) > 7 and row[7] else None,
+        }
+
+    def recent_project_context(
+        self,
+        project_id: str,
+        *,
+        exclude_meeting_id: str,
+        limit_meetings: int = 2,
+    ) -> dict[str, Any]:
+        """Đọc các việc chưa xong và vấn đề chưa chốt của 1–2 cuộc họp gần nhất trong cùng dự án."""
+        with self._connect().cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT m.id, m.title, m.anchor_datetime, s.output_json
+                FROM meetings m
+                JOIN summary_documents s ON s.meeting_id = m.id
+                WHERE m.project_id = %s
+                  AND m.id <> %s
+                ORDER BY m.anchor_datetime DESC
+                LIMIT %s
+                """,
+                (project_id, exclude_meeting_id, limit_meetings),
+            )
+            rows = cursor.fetchall()
+        open_actions: list[dict[str, Any]] = []
+        unresolved: list[dict[str, Any]] = []
+        for mid, title, anchor, output_json in rows:
+            groups = (output_json or {}).get("executiveSummary8Groups") if isinstance(output_json, dict) else None
+            if not isinstance(groups, dict):
+                continue
+            date_str = anchor.strftime("%d/%m/%Y") if hasattr(anchor, "strftime") else str(anchor)[:10]
+            for act in groups.get("actionItems") or []:
+                if isinstance(act, dict) and str(act.get("status") or "OPEN").upper() != "DONE":
+                    open_actions.append(
+                        {
+                            "meetingTitle": title,
+                            "meetingDate": date_str,
+                            "description": act.get("taskDescription") or act.get("description"),
+                            "assignee": act.get("assignee"),
+                            "deadlineIso": act.get("deadlineIso"),
+                        }
+                    )
+            for issue in groups.get("unresolvedIssues") or []:
+                if isinstance(issue, dict) and issue.get("statement"):
+                    unresolved.append(
+                        {
+                            "meetingTitle": title,
+                            "meetingDate": date_str,
+                            "statement": issue.get("statement"),
+                        }
+                    )
+        return {
+            "openActionItems": open_actions[:10],
+            "unresolvedIssues": unresolved[:5],
         }
 
     def voice_profiles(
@@ -51,7 +106,7 @@ class MeetingStore:
         *,
         embedding_model: str = "pyannote/wespeaker-voxceleb-resnet34-LM",
     ) -> list[dict[str, Any]]:
-        """Đọc danh sách voiceprint đang hoạt động thuộc doanh nghiệp để đối chiếu người nói."""
+        """Đọc danh sách voiceprint đang hoạt động (nhân viên ACTIVE + Danh bạ giọng nói) thuộc doanh nghiệp."""
         with self._connect().cursor() as cursor:
             cursor.execute(
                 """
@@ -67,15 +122,43 @@ class MeetingStore:
                 """,
                 (organization_id, embedding_model),
             )
-            rows = cursor.fetchall()
+            user_rows = cursor.fetchall()
+            dir_rows: list[Any] = []
+            try:
+                cursor.execute(
+                    """
+                    SELECT id, display_name, department_id, linked_user_id, embedding::text
+                    FROM org_voice_profiles
+                    WHERE organization_id = %s
+                      AND embedding_model = %s
+                    """,
+                    (organization_id, embedding_model),
+                )
+                dir_rows = cursor.fetchall()
+            except Exception:
+                dir_rows = []
         profiles: list[dict[str, Any]] = []
-        for row in rows:
+        for row in user_rows:
             raw_vec = str(row[3] or "").strip("[]")
             embedding = [float(x) for x in raw_vec.split(",") if x.strip()] if raw_vec else []
             if embedding:
                 profiles.append(
                     {
                         "userId": str(row[0]),
+                        "profileId": f"user:{row[0]}",
+                        "displayName": str(row[1]),
+                        "departmentId": str(row[2]) if row[2] else None,
+                        "embedding": embedding,
+                    }
+                )
+        for row in dir_rows:
+            raw_vec = str(row[4] or "").strip("[]")
+            embedding = [float(x) for x in raw_vec.split(",") if x.strip()] if raw_vec else []
+            if embedding:
+                profiles.append(
+                    {
+                        "userId": str(row[3]) if row[3] else None,
+                        "profileId": str(row[0]),
                         "displayName": str(row[1]),
                         "departmentId": str(row[2]) if row[2] else None,
                         "embedding": embedding,
@@ -122,7 +205,7 @@ class MeetingStore:
                 label = row.get("speakerLabel")
                 if label:
                     identity = identities.get(str(label))
-                    if identity and identity.get("userId"):
+                    if identity and (identity.get("userId") or identity.get("displayName")):
                         cursor.execute(
                             """
                             INSERT INTO speakers (meeting_id, provider_label, display_name, user_id, identity_source, match_score)
@@ -237,9 +320,21 @@ class MeetingStore:
                 ),
             )
 
-    def save_chunks(self, meeting_id: str, chunks: list[dict[str, Any]], embeddings: list[list[float]]) -> None:
-        """Lưu chunks trong kho dữ liệu của thành phần."""
+    def save_chunks(
+        self,
+        meeting_id: str,
+        chunks: list[dict[str, Any]],
+        embeddings: list[list[float]],
+        *,
+        project_id: str | None = None,
+    ) -> None:
+        """Lưu chunks (transcript, quyết định, việc cần làm) kèm project_id phục vụ Project RAG."""
         with self._connect().cursor() as cursor:
+            if project_id is None:
+                cursor.execute("SELECT project_id FROM meetings WHERE id=%s", (meeting_id,))
+                row = cursor.fetchone()
+                if row and row[0]:
+                    project_id = str(row[0])
             cursor.execute("DELETE FROM transcript_chunks WHERE meeting_id=%s", (meeting_id,))
             for chunk, embedding in zip(chunks, embeddings, strict=True):
                 vector = "[" + ",".join(str(float(value)) for value in embedding) + "]"
@@ -248,15 +343,18 @@ class MeetingStore:
                 speaker_name = chunk.get("speakerName") or chunk.get("speaker_name")
                 start_time = chunk.get("startTime") or chunk.get("start_time")
                 end_time = chunk.get("endTime") or chunk.get("end_time")
+                chunk_type = str(chunk.get("chunkType") or "TRANSCRIPT")
                 cursor.execute(
                     """
                     INSERT INTO transcript_chunks (
-                        meeting_id, source_id, chunk_text, embedding,
+                        meeting_id, project_id, chunk_type, source_id, chunk_text, embedding,
                         speaker_id, speaker_name, start_time, end_time
-                    ) VALUES (%s, %s, %s, %s::vector, %s, %s, %s, %s)
+                    ) VALUES (%s, %s, %s, %s, %s, %s::vector, %s, %s, %s, %s)
                     """,
                     (
                         meeting_id,
+                        project_id,
+                        chunk_type,
                         ",".join(str(s) for s in source_ids),
                         chunk["text"],
                         vector,

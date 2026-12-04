@@ -10,7 +10,13 @@ from fastapi import HTTPException, status
 
 from core.config import settings
 from core.security import create_access_token, hash_password, verify_password
-from modules.identity.models import DepartmentRecord, OrganizationRecord, UserRecord, VoiceProfileRecord
+from modules.identity.models import (
+    DepartmentRecord,
+    OrganizationRecord,
+    OrgVoiceProfileRecord,
+    UserRecord,
+    VoiceProfileRecord,
+)
 from modules.identity.schemas import (
     AuthTokenResponse,
     CreateDepartmentRequest,
@@ -21,6 +27,7 @@ from modules.identity.schemas import (
     OrganizationDetailResponse,
     OrganizationLookupResponse,
     OrganizationMemberResponse,
+    OrgVoiceProfileResponse,
     RegisterMemberRequest,
     RegisterOrganizationRequest,
     RegisterRequest,
@@ -28,6 +35,7 @@ from modules.identity.schemas import (
     UpdateDepartmentRequest,
     UpdateMemberRequest,
     UpdateOrganizationRequest,
+    UpdateOrgVoiceProfileRequest,
     UserResponse,
     UserRole,
     VoiceCollisionWarningResponse,
@@ -778,3 +786,165 @@ class IdentityApplicationService:
         refreshed = await _resolve(self.repository.get_member(organization_id, user_id))
         assert refreshed is not None
         return self._to_member_response(refreshed), object_key
+
+    @staticmethod
+    def _to_org_voice_profile_response(record: OrgVoiceProfileRecord) -> OrgVoiceProfileResponse:
+        return OrgVoiceProfileResponse(
+            id=record.id,
+            display_name=record.display_name,
+            department_id=record.department_id,
+            department_name=record.department_name,
+            note=record.note,
+            linked_user_id=record.linked_user_id,
+            sample_available=bool(record.sample_object_key),
+            sample_duration_seconds=record.sample_duration_seconds,
+            sample_rms=record.sample_rms,
+            sample_quality=_classify_voice_quality(record.sample_duration_seconds, record.sample_rms),
+            embedding_model=record.embedding_model,
+            created_at=record.created_at,
+            updated_at=record.updated_at,
+        )
+
+    async def list_org_voice_profiles(self, organization_id: str) -> list[OrgVoiceProfileResponse]:
+        """Liệt kê toàn bộ hồ sơ trong Danh bạ giọng nói của tổ chức."""
+        records: list[OrgVoiceProfileRecord] = await _resolve(
+            self.repository.list_org_voice_profiles(organization_id)
+        )
+        return [self._to_org_voice_profile_response(r) for r in records]
+
+    async def get_org_voice_profile_record(
+        self,
+        organization_id: str,
+        profile_id: str,
+    ) -> OrgVoiceProfileRecord | None:
+        """Đọc bản ghi hồ sơ giọng nói theo id trong phạm vi tổ chức."""
+        return await _resolve(self.repository.get_org_voice_profile(organization_id, profile_id))
+
+    async def create_org_voice_profile(
+        self,
+        organization_id: str,
+        *,
+        profile_id: str,
+        display_name: str,
+        department_id: str | None,
+        note: str | None,
+        created_by: str,
+        sample_object_key: str | None,
+        embedding: list[float],
+        embedding_model: str,
+        duration_seconds: float,
+        rms: float,
+        linked_user_id: str | None = None,
+    ) -> OrgVoiceProfileResponse:
+        """Lưu hồ sơ giọng nói mới vào Danh bạ giọng nói (không bắt buộc có tài khoản riêng)."""
+        cleaned_name = display_name.strip()
+        if not cleaned_name:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "DISPLAY_NAME_REQUIRED", "message": "Vui lòng nhập tên người nói."},
+            )
+        if department_id:
+            depts = await _resolve(self.repository.list_departments(organization_id))
+            if not any(d.id == department_id for d in depts):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={"code": "DEPARTMENT_NOT_FOUND", "message": "Phòng ban không thuộc tổ chức này."},
+                )
+        now = datetime.now(UTC)
+        record = OrgVoiceProfileRecord(
+            id=profile_id,
+            organization_id=organization_id,
+            display_name=cleaned_name,
+            department_id=department_id or None,
+            department_name=None,
+            note=note.strip() if note and note.strip() else None,
+            linked_user_id=linked_user_id,
+            created_by=created_by,
+            sample_object_key=sample_object_key,
+            embedding=embedding,
+            embedding_model=embedding_model,
+            sample_duration_seconds=duration_seconds,
+            sample_rms=rms,
+            created_at=now,
+            updated_at=now,
+        )
+        saved: OrgVoiceProfileRecord = await _resolve(self.repository.create_org_voice_profile(record))
+        return self._to_org_voice_profile_response(saved)
+
+    async def update_org_voice_profile(
+        self,
+        organization_id: str,
+        profile_id: str,
+        request: UpdateOrgVoiceProfileRequest,
+        *,
+        actor: UserResponse,
+    ) -> OrgVoiceProfileResponse:
+        """Đổi tên, phòng ban hoặc ghi chú của hồ sơ giọng nói trong Danh bạ."""
+        existing = await _resolve(self.repository.get_org_voice_profile(organization_id, profile_id))
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "VOICE_PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ giọng nói."},
+            )
+        if actor.role not in {UserRole.OWNER, UserRole.ADMIN} and existing.created_by != actor.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "VOICE_PROFILE_FORBIDDEN", "message": "Chỉ người tạo hoặc quản trị viên mới được sửa hồ sơ này."},
+            )
+        dept_provided = "department_id" in request.model_fields_set
+        if dept_provided and request.department_id:
+            depts = await _resolve(self.repository.list_departments(organization_id))
+            if not any(d.id == request.department_id for d in depts):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={"code": "DEPARTMENT_NOT_FOUND", "message": "Phòng ban không thuộc tổ chức này."},
+                )
+        updated = await _resolve(
+            self.repository.update_org_voice_profile(
+                organization_id,
+                profile_id,
+                display_name=request.display_name.strip() if request.display_name is not None else None,
+                department_id_provided=dept_provided,
+                department_id=request.department_id or None,
+                note_provided="note" in request.model_fields_set,
+                note=request.note.strip() if request.note and request.note.strip() else None,
+            )
+        )
+        if updated is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "VOICE_PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ giọng nói."},
+            )
+        return self._to_org_voice_profile_response(updated)
+
+    async def get_org_voice_sample_key(self, organization_id: str, profile_id: str) -> str:
+        """Lấy object_key file mẫu WAV của một hồ sơ trong Danh bạ giọng nói."""
+        record = await _resolve(self.repository.get_org_voice_profile(organization_id, profile_id))
+        if record is None or not record.sample_object_key:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "VOICE_SAMPLE_NOT_FOUND", "message": "Không tìm thấy file âm thanh mẫu."},
+            )
+        return record.sample_object_key
+
+    async def delete_org_voice_profile(
+        self,
+        organization_id: str,
+        profile_id: str,
+        *,
+        actor: UserResponse,
+    ) -> str | None:
+        """Xóa hồ sơ giọng nói khỏi Danh bạ và trả về object_key cần xóa khỏi S3."""
+        existing = await _resolve(self.repository.get_org_voice_profile(organization_id, profile_id))
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "VOICE_PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ giọng nói."},
+            )
+        if actor.role not in {UserRole.OWNER, UserRole.ADMIN} and existing.created_by != actor.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "VOICE_PROFILE_FORBIDDEN", "message": "Chỉ người tạo hoặc quản trị viên mới được xóa hồ sơ này."},
+            )
+        removed = await _resolve(self.repository.delete_org_voice_profile(organization_id, profile_id))
+        return removed or None

@@ -62,7 +62,7 @@ def build_enrolled_profiles(raw_profiles: list[dict[str, object]]) -> list[Enrol
         unit = _unit_vector([float(x) for x in raw_vec])
         if unit is None:
             continue
-        user_id = str(item.get("userId") or "").strip()
+        user_id = str(item.get("userId") or item.get("profileId") or "").strip()
         display_name = str(item.get("displayName") or "").strip()
         if not user_id or not display_name:
             continue

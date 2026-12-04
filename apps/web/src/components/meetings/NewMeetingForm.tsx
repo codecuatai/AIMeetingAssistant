@@ -15,7 +15,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import type { DepartmentAdmin, MeetingVisibility } from "@ai-meeting/contracts";
+import type { DepartmentAdmin, MeetingVisibility, ProjectSummary } from "@ai-meeting/contracts";
 import { useAuth } from "../../features/auth/auth-context";
 import { api } from "../../features/meetings/api";
 import styles from "./NewMeeting.module.css";
@@ -62,6 +62,8 @@ export function NewMeetingForm() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [anchorDatetime, setAnchorDatetime] = useState(defaultVietnamDateTime);
   const [visibility, setVisibility] = useState<MeetingVisibility>("ORG_ALL");
+  const [projectId, setProjectId] = useState<string>("");
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [departmentId, setDepartmentId] = useState<string>("");
   const [departments, setDepartments] = useState<DepartmentAdmin[]>([]);
   const [dragActive, setDragActive] = useState(false);
@@ -69,6 +71,23 @@ export function NewMeetingForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isOrgAdmin = user?.role === "OWNER" || user?.role === "ADMIN";
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const fromUrl = new URLSearchParams(window.location.search).get("projectId");
+      if (fromUrl) setProjectId(fromUrl);
+    }
+    let active = true;
+    api
+      .listProjects()
+      .then((rows) => {
+        if (active) setProjects(rows.filter((p) => p.status === "ACTIVE" && p.myRole !== "VIEWER"));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (user?.departmentId && !departmentId) {
@@ -123,6 +142,7 @@ export function NewMeetingForm() {
         title: title.trim(),
         anchorDatetime: toVietnamIso(anchorDatetime),
         operationalMode: "REALTIME_STREAMING",
+        projectId: projectId || null,
         visibility,
         departmentId: visibility === "DEPARTMENT" ? departmentId || user?.departmentId || null : null,
       });
@@ -155,6 +175,7 @@ export function NewMeetingForm() {
         title: title.trim(),
         anchorDatetime: toVietnamIso(anchorDatetime),
         operationalMode: "HYBRID_AUDIT",
+        projectId: projectId || null,
         visibility,
         departmentId: visibility === "DEPARTMENT" ? departmentId || user?.departmentId || null : null,
       });
@@ -329,24 +350,79 @@ export function NewMeetingForm() {
         </div>
 
         <div className="field-group">
-          <label className="field-label" htmlFor="meeting-visibility">
-            Phạm vi truy cập cuộc họp
+          <label className="field-label" htmlFor="meeting-project">
+            Thuộc dự án (liên kết biên bản &amp; hỏi đáp toàn dự án)
           </label>
-          <select
-            id="meeting-visibility"
-            className="input-control"
-            value={visibility}
-            onChange={(event) => setVisibility(event.target.value as MeetingVisibility)}
-          >
-            <option value="ORG_ALL">Toàn doanh nghiệp / Team (Mặc định)</option>
-            {(departments.length > 0 || user?.departmentId) && (
-              <option value="DEPARTMENT">Chỉ trong phòng ban</option>
-            )}
-            <option value="PRIVATE">Riêng tư (chỉ người tạo & Quản trị viên)</option>
-          </select>
+          {projects.length > 0 ? (
+            <select
+              id="meeting-project"
+              className="input-control"
+              value={projectId}
+              onChange={(event) => setProjectId(event.target.value)}
+            >
+              <option value="">Cuộc họp lẻ (không gắn dự án)</option>
+              {projects.map((proj) => (
+                <option key={proj.id} value={proj.id}>
+                  {proj.name}
+                  {proj.code ? ` (${proj.code})` : ""}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                padding: "8px 12px",
+                borderRadius: 8,
+                border: "1px dashed var(--hairline-strong)",
+                fontSize: "var(--text-xs)",
+                color: "var(--ink-secondary)",
+              }}
+            >
+              <span>Chưa có dự án nào trong không gian làm việc.</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => router.push("/projects" as Route)}
+              >
+                Tạo dự án →
+              </button>
+            </div>
+          )}
         </div>
 
-        {visibility === "DEPARTMENT" && (
+        {projectId ? (
+          <div className={styles.privacyBox}>
+            <ShieldCheck size={17} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 1 }} />
+            <div>
+              <strong>Phạm vi truy cập theo Dự án</strong>
+              <span>Cuộc họp này sẽ tự động chia sẻ với toàn bộ thành viên thuộc Dự án đã chọn.</span>
+            </div>
+          </div>
+        ) : (
+          <div className="field-group">
+            <label className="field-label" htmlFor="meeting-visibility">
+              Phạm vi truy cập cuộc họp
+            </label>
+            <select
+              id="meeting-visibility"
+              className="input-control"
+              value={visibility}
+              onChange={(event) => setVisibility(event.target.value as MeetingVisibility)}
+            >
+              <option value="ORG_ALL">Toàn nhóm / tổ chức (Mặc định)</option>
+              {(departments.length > 0 || user?.departmentId) && (
+                <option value="DEPARTMENT">Chỉ trong phòng ban</option>
+              )}
+              <option value="PRIVATE">Riêng tư (chỉ người tạo &amp; Quản trị viên)</option>
+            </select>
+          </div>
+        )}
+
+        {!projectId && visibility === "DEPARTMENT" && (
           <div className="field-group">
             <label className="field-label" htmlFor="meeting-dept">
               Phòng ban được phép xem
@@ -389,12 +465,18 @@ export function NewMeetingForm() {
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => router.push("/meetings" as Route)}
+            onClick={() =>
+              router.push((projectId ? `/projects/${projectId}` : "/meetings") as Route)
+            }
             disabled={isSubmitting}
           >
             Hủy
           </button>
-          <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={isSubmitting || !title.trim() || (mode === "upload" && !selectedFile)}
+          >
             {isSubmitting ? (
               <>
                 <Loader2 size={15} className="animate-spin" />

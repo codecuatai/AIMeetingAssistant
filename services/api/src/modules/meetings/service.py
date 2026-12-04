@@ -70,6 +70,7 @@ class MeetingApplicationService:
                 operational_mode=request.operational_mode,
                 organization_id=org_id,
                 created_by=created_by,
+                project_id=request.project_id,
                 department_id=department_id,
                 visibility=request.visibility.value,
             )
@@ -83,12 +84,24 @@ class MeetingApplicationService:
         return record
 
     @staticmethod
-    def authorize_access(record: MeetingRecord, actor: UserResponse) -> MeetingRecord:
-        """Kiểm tra quyền truy cập cuộc họp theo doanh nghiệp, phòng ban và phạm vi."""
+    def authorize_access(
+        record: MeetingRecord,
+        actor: UserResponse,
+        *,
+        allowed_project_ids: set[str] | None = None,
+    ) -> MeetingRecord:
+        """Kiểm tra quyền truy cập cuộc họp theo doanh nghiệp, dự án, phòng ban và phạm vi."""
         if record.organization_id != actor.organization_id:
             raise MeetingNotFound(record.meeting_id)
         if actor.role in {UserRole.OWNER, UserRole.ADMIN}:
             return record
+        if record.project_id is not None:
+            if (allowed_project_ids and record.project_id in allowed_project_ids) or record.created_by == actor.id:
+                return record
+            raise MeetingAccessDenied(
+                "PROJECT_ACCESS_DENIED",
+                "Cuộc họp này thuộc dự án bạn chưa được cấp quyền truy cập.",
+            )
         if record.visibility == MeetingVisibility.ORG_ALL.value or record.created_by == actor.id:
             return record
         if record.visibility == MeetingVisibility.DEPARTMENT.value:
@@ -103,10 +116,16 @@ class MeetingApplicationService:
             "Bạn không có quyền truy cập cuộc họp riêng tư này.",
         )
 
-    async def get_for_actor(self, meeting_id: str, actor: UserResponse) -> MeetingRecord:
-        """Đọc cuộc họp và xác thực quyền truy cập theo doanh nghiệp/phòng ban."""
+    async def get_for_actor(
+        self,
+        meeting_id: str,
+        actor: UserResponse,
+        *,
+        allowed_project_ids: set[str] | None = None,
+    ) -> MeetingRecord:
+        """Đọc cuộc họp và xác thực quyền truy cập theo doanh nghiệp/dự án/phòng ban."""
         record = await self.get(meeting_id)
-        return self.authorize_access(record, actor)
+        return self.authorize_access(record, actor, allowed_project_ids=allowed_project_ids)
 
     async def list(
         self,
@@ -114,8 +133,10 @@ class MeetingApplicationService:
         limit: int = 50,
         offset: int = 0,
         actor: UserResponse | None = None,
+        project_id: str | None = None,
+        allowed_project_ids: set[str] | None = None,
     ) -> List[MeetingRecord]:
-        """Liệt kê bản ghi theo bộ lọc tổ chức/phòng ban và giới hạn phân trang."""
+        """Liệt kê bản ghi theo bộ lọc tổ chức/dự án/phòng ban và giới hạn phân trang."""
         if actor is None:
             return await self._call(self.repository.list, limit=limit, offset=offset)
         return await self._call(
@@ -126,7 +147,45 @@ class MeetingApplicationService:
             actor_user_id=actor.id,
             actor_role=actor.role.value,
             actor_department_id=actor.department_id,
+            project_id=project_id,
+            allowed_project_ids=allowed_project_ids,
         )
+
+    async def list_for_project(
+        self,
+        organization_id: str,
+        project_id: str,
+        *,
+        limit: int = 100,
+    ) -> List[MeetingRecord]:
+        """Liệt kê toàn bộ cuộc họp thuộc một dự án trong tổ chức."""
+        return await self._call(
+            self.repository.list,
+            limit=limit,
+            offset=0,
+            organization_id=organization_id,
+            project_id=project_id,
+        )
+
+    async def update_metadata(
+        self,
+        meeting_id: str,
+        *,
+        title: str | None = None,
+        project_id_provided: bool = False,
+        project_id: str | None = None,
+    ) -> MeetingRecord:
+        """Cập nhật tiêu đề hoặc dự án của cuộc họp."""
+        updated = await self._call(
+            self.repository.update_meeting_metadata,
+            meeting_id,
+            title=title,
+            project_id_provided=project_id_provided,
+            project_id=project_id,
+        )
+        if updated is None:
+            raise MeetingNotFound(meeting_id)
+        return updated
 
     async def process(self, meeting_id: str, request: ProcessMeetingRequest) -> MeetingRecord:
         """Kiểm tra đầu vào và cập nhật nội dung đã xử lý của cuộc họp."""

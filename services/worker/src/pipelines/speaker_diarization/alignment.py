@@ -12,6 +12,18 @@ FILLER_WORDS_PATTERN = re.compile(
 )
 
 
+def _join_word_tokens(words: Iterable[dict[str, Any]]) -> str:
+    """Nối danh sách word tokens từ cả Whisper (có khoảng trắng đầu) lẫn Gemini (đã strip)."""
+    parts = [str(word.get("text", "")) for word in words if str(word.get("text", "")).strip()]
+    if not parts:
+        return ""
+    if any(part[:1].isspace() for part in parts[1:]):
+        joined = "".join(parts)
+    else:
+        joined = " ".join(part.strip() for part in parts)
+    return re.sub(r"\s+([,.!?;:…])", r"\1", " ".join(joined.split()))
+
+
 def majority_overlap_alignment(
     segments: Iterable[AlignedSegment], turns: Iterable[SpeakerTurn]
 ) -> list[AlignedSegment]:
@@ -84,7 +96,7 @@ def split_transcript_at_speaker_turns(
         groups = _smooth_word_groups(groups)
 
         for index, (speaker, group_words) in enumerate(groups, start=1):
-            text = " ".join("".join(str(word["text"]) for word in group_words).split())
+            text = _join_word_tokens(group_words)
             if not text:
                 continue
             result.append(
@@ -121,7 +133,7 @@ def _smooth_word_groups(
         curr_speaker, curr_words = groups[i]
         next_speaker, next_words = groups[i + 1]
         if prev_speaker == next_speaker and prev_speaker not in (None, "SPEAKER_UNKNOWN"):
-            curr_text = " ".join("".join(str(w.get("text", "")) for w in curr_words).split())
+            curr_text = _join_word_tokens(curr_words)
             curr_duration = max(w["endTime"] for w in curr_words) - min(w["startTime"] for w in curr_words)
             gap_prev = min(w["startTime"] for w in curr_words) - max(w["endTime"] for w in prev_words)
             gap_next = min(w["startTime"] for w in next_words) - max(w["endTime"] for w in curr_words)

@@ -1,9 +1,12 @@
 .page {
+  width: 100%;
+  box-sizing: border-box;
   padding: var(--space-8) var(--space-8) var(--space-12);
   max-width: 1120px;
   margin: 0 auto;
   display: grid;
   gap: var(--space-6);
+  align-content: start;
 }
 
 .header {
@@ -109,17 +112,26 @@
 .tabBtn {
   padding: 8px 14px;
   border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink-secondary);
+  cursor: pointer;
 }
 
-.tabBtn:hover {
+.tabBtn[aria-selected="false"] {
+  background-color: transparent;
+  color: var(--ink-secondary);
+}
+
+.tabBtn[aria-selected="false"]:hover {
   color: var(--ink-primary);
   background-color: var(--bg-subtle);
 }
 
-.tabBtnActive {
+.tabBtnActive,
+.tabBtn[aria-selected="true"] {
   color: var(--accent-primary);
   background-color: var(--accent-soft);
 }
@@ -130,18 +142,24 @@
   gap: var(--space-3);
 }
 
-.inlineForm input,
+.inlineForm input {
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+
 .inlineForm select {
-  flex: 0 1 240px;
+  flex: 0 1 220px;
   min-width: 180px;
 }
 
 .tableWrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .table {
   width: 100%;
+  min-width: 820px;
   border-collapse: collapse;
   font-size: var(--text-sm);
 }
@@ -152,6 +170,12 @@
   padding: 11px 10px;
   border-bottom: 1px solid var(--hairline);
   vertical-align: middle;
+  white-space: nowrap;
+}
+
+.table select {
+  min-width: 185px;
+  width: auto;
 }
 
 .table th {

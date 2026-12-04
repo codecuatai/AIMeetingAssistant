@@ -32,6 +32,7 @@ class CreateMeetingRequest(ApiModel):
     title: str = Field(min_length=1, max_length=200)
     anchor_datetime: datetime
     operational_mode: OperationalMode = OperationalMode.HYBRID_AUDIT
+    project_id: str | None = None
     department_id: str | None = None
     visibility: MeetingVisibility = MeetingVisibility.ORG_ALL
 
@@ -60,10 +61,19 @@ class SpeakerIdentityResponse(ApiModel):
 
 
 class AssignSpeakerRequest(ApiModel):
-    """Gán thủ công nhãn người nói trong cuộc họp sang nhân viên hoặc tên hiển thị."""
+    """Gán thủ công nhãn người nói trong cuộc họp sang nhân viên, hồ sơ Danh bạ giọng nói hoặc tên hiển thị."""
 
     user_id: str | None = None
+    voice_profile_id: str | None = None
     display_name: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class EnrollMeetingSpeakerRequest(ApiModel):
+    """Lưu giọng nói của một nhãn người nói trong cuộc họp vào Danh bạ giọng nói để tự nhận diện về sau."""
+
+    display_name: str = Field(min_length=1, max_length=100)
+    department_id: str | None = None
+    note: str | None = Field(default=None, max_length=200)
 
 
 class CandidateDecision(ApiModel):
@@ -110,9 +120,17 @@ class MeetingResponse(ApiModel):
     status: str
     pipeline_revision: int
     organization_id: str
+    project_id: str | None = None
     department_id: str | None = None
     visibility: MeetingVisibility = MeetingVisibility.ORG_ALL
     created_by: str
+
+
+class UpdateMeetingRequest(ApiModel):
+    """Cập nhật thông tin cơ bản hoặc gắn cuộc họp vào một Dự án."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    project_id: str | None = None
 
 
 class PipelineStageResponse(ApiModel):
@@ -231,6 +249,13 @@ class ActionCreateRequest(ApiModel):
     priority: str = Field(default="MEDIUM", pattern=r"^(HIGH|MEDIUM|LOW)$")
     category: str = Field(default="Thủ công", min_length=1, max_length=100)
     deadline_iso: datetime | None = None
+
+
+class DecisionCreateRequest(ApiModel):
+    """Tạo quyết định hoặc điểm bỏ ngỏ thủ công trong biên bản cuộc họp."""
+    title: str = Field(min_length=1, max_length=500)
+    status: str = Field(default="FINAL", pattern=r"^(FINAL|TENTATIVE|UNRESOLVED)$")
+    rationale: str | None = Field(default=None, max_length=1000)
 
 
 class ChatRequest(ApiModel):

@@ -34,6 +34,29 @@ def slice_wav(audio: bytes, start: float, end: float) -> bytes:
                                     int(end * params.framerate) * stride])
 
 
+_VI_DIACRITIC_RE = re.compile(
+    r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]",
+    re.IGNORECASE,
+)
+
+
+def has_collapsed_spacing(text: str) -> bool:
+    """Phát hiện chuỗi bị Gemini ASR dính chữ thiếu dấu cách (VD: 'QAtáchriêngralà...')."""
+    if not text:
+        return False
+    normalized = unicodedata.normalize("NFC", text)
+    for token in normalized.split():
+        lowered = token.casefold()
+        if "://" in lowered or "@" in lowered or "/" in lowered or "_" in lowered or lowered.startswith("www."):
+            continue
+        for run in re.findall(r"[^\W\d_]+", token):
+            if len(run) >= 14 and _VI_DIACRITIC_RE.search(run):
+                return True
+            if len(run) >= 26:
+                return True
+    return False
+
+
 def lexical(text: str) -> list[str]:
     return re.findall(r"\w+", unicodedata.normalize("NFC", text).casefold())
 
@@ -90,6 +113,8 @@ def parse_response(data: dict, duration: float) -> tuple[list[dict], list[str], 
         if word["start_time"] < high_water - 3:
             issues.append("timestamp_reset")
         high_water = max(high_water, word["start_time"])
+    if any(has_collapsed_spacing(w["text"]) for w in words) or any(has_collapsed_spacing(t) for t in texts):
+        issues.append("collapsed_spacing")
     return words, sorted(set(issues)), " ".join(texts).strip()
 
 

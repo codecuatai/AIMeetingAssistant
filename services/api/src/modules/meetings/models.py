@@ -20,6 +20,7 @@ class MeetingRecord:
     pipeline_revision: int = 1
     organization_id: str = "01918a22-0000-7000-8000-000000000000"
     created_by: str = "01918a22-0000-7000-8000-000000000001"
+    project_id: str | None = None
     department_id: str | None = None
     visibility: str = "ORG_ALL"
     summary: dict[str, object] | None = None

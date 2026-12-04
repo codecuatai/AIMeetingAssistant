@@ -2,12 +2,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ActionItem } from "@ai-meeting/contracts";
+import type { ActionItem, DecisionItem, OrgVoiceProfile, ProjectSummary } from "@ai-meeting/contracts";
 import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 import { api } from "../../features/meetings/api";
 import { AppShell } from "../layout/app-shell";
 import { AudioProcessingPanel } from "./AudioProcessingPanel";
-import { MeetingHeader } from "./MeetingHeader";
+import { MeetingHeader, type ExportActionKind } from "./MeetingHeader";
 import { TranscriptView } from "./TranscriptView";
 import { SummaryView } from "./SummaryView";
 import { ActionItemsView } from "./ActionItemsView";
@@ -458,19 +458,128 @@ export function MeetingWorkspace({
     await onRefresh?.();
   }
 
-  async function exportMeeting() {
-    const response = await api.exportMeeting(currentFixture.id, "markdown");
-    const blobUrl = URL.createObjectURL(
-      await api.downloadExport(currentFixture.id, response.asset.assetId),
-    );
+  const [voiceDirectory, setVoiceDirectory] = useState<OrgVoiceProfile[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .listVoiceDirectory()
+      .then((items) => {
+        if (active) setVoiceDirectory(items);
+      })
+      .catch(() => undefined);
+    api
+      .listProjects()
+      .then((items) => {
+        if (active) setProjects(Array.isArray(items) ? items : []);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [currentFixture.id]);
+
+  async function changeProject(projectId: string | null) {
+    await api.updateMeeting(currentFixture.id, { projectId });
+    setCurrentFixture((previous) => ({ ...previous, projectId }));
+    await onRefresh?.();
+  }
+
+  async function assignSpeaker(
+    speakerLabel: string,
+    payload: { voiceProfileId?: string | null; displayName?: string | null },
+  ) {
+    const assigned = await api.assignSpeaker(currentFixture.id, speakerLabel, payload);
+    setCurrentFixture((previous) => ({
+      ...previous,
+      transcript: previous.transcript.map((row) =>
+        row.speakerLabel.split(" · ")[0] === speakerLabel
+          ? {
+              ...row,
+              speakerDisplayName: assigned.displayName ?? payload.displayName ?? row.speakerDisplayName,
+              identitySource: assigned.identitySource,
+            }
+          : row,
+      ),
+    }));
+    await onRefresh?.();
+  }
+
+  async function enrollSpeakerVoice(
+    speakerLabel: string,
+    payload: { displayName: string; note?: string | null },
+  ) {
+    const created = await api.enrollMeetingSpeakerVoice(currentFixture.id, speakerLabel, payload);
+    setVoiceDirectory((previous) => [created, ...previous]);
+    setCurrentFixture((previous) => ({
+      ...previous,
+      transcript: previous.transcript.map((row) =>
+        row.speakerLabel.split(" · ")[0] === speakerLabel
+          ? {
+              ...row,
+              speakerDisplayName: created.displayName,
+              identitySource: "MANUAL",
+            }
+          : row,
+      ),
+    }));
+    await onRefresh?.();
+  }
+
+  async function exportMeeting(format: ExportActionKind) {
+    if (format === "print") {
+      window.print();
+      return;
+    }
+    const apiFormat = format === "json" ? "json" : "markdown";
+    const response = await api.exportMeeting(currentFixture.id, apiFormat);
+    const blob = await api.downloadExport(currentFixture.id, response.asset.assetId);
+    if (format === "copy") {
+      const text = await blob.text();
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = blobUrl;
-    link.download = `${currentFixture.title.replace(/[^\w\-\sÀ-ỹ]/g, "").trim() || "bien-ban-cuoc-hop"}.md`;
+    const ext = apiFormat === "json" ? "json" : "md";
+    link.download = `${currentFixture.title.replace(/[^\w\-\sÀ-ỹ]/g, "").trim() || "bien-ban-cuoc-hop"}.${ext}`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-    await onRefresh?.();
+  }
+
+  async function createDecision(payload: {
+    title: string;
+    status: "FINAL" | "TENTATIVE" | "UNRESOLVED";
+    rationale?: string | null;
+  }) {
+    const created = await api.createDecision(currentFixture.id, payload);
+    const item = created as unknown as DecisionItem;
+    setCurrentFixture((previous) => {
+      const groups = previous.output.executiveSummary8Groups;
+      return {
+        ...previous,
+        output: {
+          ...previous.output,
+          executiveSummary8Groups: {
+            ...groups,
+            finalDecisions:
+              payload.status === "FINAL" ? [...groups.finalDecisions, item] : groups.finalDecisions,
+            tentativeDecisions:
+              payload.status === "TENTATIVE"
+                ? [...groups.tentativeDecisions, item]
+                : groups.tentativeDecisions,
+            unresolvedIssues:
+              payload.status === "UNRESOLVED"
+                ? [...groups.unresolvedIssues, item]
+                : groups.unresolvedIssues,
+          },
+        },
+      };
+    });
   }
 
   async function updateAction(
@@ -536,13 +645,38 @@ export function MeetingWorkspace({
     ...output.unresolvedIssues,
   ];
 
+  const deepLinkAppliedRef = useRef(false);
+
+  useEffect(() => {
+    if (deepLinkAppliedRef.current || typeof window === "undefined") return;
+    const sourceParam = new URLSearchParams(window.location.search).get("source");
+    if (!sourceParam) return;
+    if (sourceTimeMap.has(sourceParam)) {
+      deepLinkAppliedRef.current = true;
+      setActiveTab("transcript");
+      setActiveSource(sourceParam);
+      const t = sourceTimeMap.get(sourceParam);
+      const audio = document.getElementById("original-meeting-audio") as HTMLAudioElement | null;
+      if (t !== undefined && audio) {
+        audio.currentTime = t;
+      }
+    }
+  }, [sourceTimeMap]);
+
   return (
     <AppShell>
       <div className={styles.workspace}>
-        <div className={styles.workspaceInner}>
+        <div
+          className={styles.workspaceInner}
+          style={originalAudioUrl && !recordingActive ? { paddingBottom: 104 } : undefined}
+        >
           <MeetingHeader
             fixture={displayFixture}
             speakerCount={speakerCount}
+            actionCount={output.actionItems.length}
+            unassignedCount={output.unassignedAlerts.length}
+            projects={projects}
+            onChangeProject={changeProject}
             setActiveTab={changeTab}
             onApprove={approveMeeting}
             onExport={exportMeeting}
@@ -562,7 +696,7 @@ export function MeetingWorkspace({
                     type="button"
                     role="tab"
                     aria-selected={activeTab === tab.key}
-                    aria-label={`${label}: ${progressLabels[progress]}`}
+                    aria-label={label}
                     title={`${tab.description} (${progressLabels[progress]})`}
                     className={`${styles.tabButton} ${activeTab === tab.key ? styles.active : ""} ${progress === "failed" ? styles.failed : ""}`}
                     onClick={() => changeTab(tab.key)}
@@ -579,14 +713,15 @@ export function MeetingWorkspace({
                       )}
                     </span>
                     <span>{label}</span>
-                    {tab.key === "actions" && (
+                    {tab.key === "actions" && output.actionItems.length > 0 && (
                       <span className={styles.tabCount}>{output.actionItems.length}</span>
                     )}
-                    {progress !== "pending" && (
+                    {tab.key === "decisions" && allDecisions.length > 0 && (
+                      <span className={styles.tabCount}>{allDecisions.length}</span>
+                    )}
+                    {(progress === "processing" || progress === "failed") && (
                       <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center" }}>
-                        {progress === "complete" ? (
-                          <CheckCircle2 size={13} color="var(--status-ok)" />
-                        ) : progress === "processing" ? (
+                        {progress === "processing" ? (
                           <Loader2 size={13} className="animate-spin" color="var(--accent-primary)" />
                         ) : (
                           <AlertCircle size={13} color="var(--status-err)" />
@@ -733,6 +868,17 @@ export function MeetingWorkspace({
                       ? correctUtteranceSpeaker
                       : undefined
                   }
+                  voiceDirectory={voiceDirectory}
+                  onAssignSpeaker={
+                    ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status)
+                      ? assignSpeaker
+                      : undefined
+                  }
+                  onEnrollSpeakerVoice={
+                    ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status)
+                      ? enrollSpeakerVoice
+                      : undefined
+                  }
                   autoMergeSpeakers={currentFixture.aiCapabilities?.speakerAutoMerge}
                   liveRecording={currentFixture.status === "RECORDING"}
                   speechProcessing={
@@ -785,6 +931,8 @@ export function MeetingWorkspace({
                   decisions={allDecisions}
                   sourceTimeMap={sourceTimeMap}
                   onSeekTo={seekTo}
+                  isProcessed={["VERIFIED_READY", "EXPORTED"].includes(currentFixture.status)}
+                  onCreate={createDecision}
                 />
               )}
 

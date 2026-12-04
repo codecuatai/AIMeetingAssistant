@@ -145,6 +145,23 @@ export interface VoiceProfileResponse {
   updatedAt?: string | null;
 }
 
+/** Một hồ sơ người nói trong Danh bạ giọng nói nội bộ (không cần tài khoản riêng). */
+export interface OrgVoiceProfile {
+  id: string;
+  displayName: string;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  note?: string | null;
+  linkedUserId?: string | null;
+  sampleAvailable: boolean;
+  sampleDurationSeconds?: number | null;
+  sampleRms?: number | null;
+  sampleQuality: VoiceSampleQuality;
+  embeddingModel?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
 /** Ánh xạ nhãn người nói sang nhân viên thật trong cuộc họp. */
 export interface SpeakerIdentity {
   providerLabel: string;

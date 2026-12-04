@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  Briefcase,
   Building2,
   FolderKanban,
   LogIn,
@@ -20,6 +21,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import type { ProjectSummary } from "@ai-meeting/contracts";
 import type { MeetingFixture } from "../../features/meetings/model";
 import { api, toMeetingFixture } from "../../features/meetings/api";
 import { useAuth } from "../../features/auth/auth-context";
@@ -50,6 +52,7 @@ export function AppShell({
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [searchQuery, setSearchQuery] = useState("");
   const [loadedMeetings, setLoadedMeetings] = useState<MeetingFixture[]>(suppliedMeetings ?? []);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -101,6 +104,20 @@ export function AppShell({
   }, [suppliedMeetings]);
 
   useEffect(() => {
+    if (!user || user.membershipStatus !== "ACTIVE") return;
+    let active = true;
+    api
+      .listProjects()
+      .then((rows) => {
+        if (active) setProjects(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  useEffect(() => {
     const current = document.documentElement.getAttribute("data-theme");
     if (current === "dark" || current === "light") {
       setTheme(current);
@@ -136,17 +153,26 @@ export function AppShell({
     localStorage.setItem("ai_meeting_theme", next);
   };
 
+  const activeProjectMatch = pathname.match(/^\/projects\/([^/]+)/);
+  const activeProjectId = activeProjectMatch ? activeProjectMatch[1] : null;
+  const projectLabelById = new Map(
+    projects.map((p) => [p.id, p.code || p.name]),
+  );
+
   const meetings = suppliedMeetings ?? loadedMeetings;
-  const filteredMeetings = meetings.filter((meeting) =>
+  const scopedMeetings = activeProjectId
+    ? meetings.filter((meeting) => meeting.projectId === activeProjectId)
+    : meetings;
+  const filteredMeetings = scopedMeetings.filter((meeting) =>
     meeting.title.toLowerCase().includes(searchQuery.toLowerCase().trim()),
   );
 
-  const isOverviewActive = pathname === "/" || pathname === "/meetings";
+  const isOverviewActive = pathname === "/meetings";
 
   const renderRailContent = (isMobileDrawer: boolean) => (
     <>
       <div className={styles.railHeader}>
-        <Link className={styles.brandLink} href={"/meetings" as Route}>
+        <Link className={styles.brandLink} href={"/projects" as Route}>
           <BrandMark size={30} />
           <span className={styles.brandText}>
             <strong>Trợ lý họp</strong>
@@ -181,12 +207,21 @@ export function AppShell({
       </Link>
 
       <nav className={styles.navList} aria-label="Điều hướng chính">
+        {user && user.membershipStatus === "ACTIVE" && (
+          <Link
+            className={`${styles.navItem} ${pathname.startsWith("/projects") ? styles.active : ""}`}
+            href={"/projects" as Route}
+          >
+            <Briefcase size={16} />
+            <span>Dự án</span>
+          </Link>
+        )}
         <Link
           className={`${styles.navItem} ${isOverviewActive ? styles.active : ""}`}
           href={"/meetings" as Route}
         >
           <FolderKanban size={16} />
-          <span>Tổng quan cuộc họp</span>
+          <span>Tất cả cuộc họp</span>
         </Link>
         {user && user.membershipStatus === "ACTIVE" && (
           <Link
@@ -194,7 +229,7 @@ export function AppShell({
             href={"/chat" as Route}
           >
             <MessageSquare size={16} />
-            <span style={{ flex: 1 }}>Trò chuyện</span>
+            <span style={{ flex: 1 }}>Chat nội bộ</span>
             {chatUnreadCount > 0 && (
               <span className={styles.navBadge}>
                 {chatUnreadCount > 99 ? "99+" : chatUnreadCount}
@@ -208,7 +243,7 @@ export function AppShell({
             href={"/onboarding/voice" as Route}
           >
             <Mic size={16} />
-            <span>Hồ sơ giọng nói</span>
+            <span>Danh bạ giọng nói</span>
           </Link>
         )}
         {user && (user.role === "OWNER" || user.role === "ADMIN") && (
@@ -217,18 +252,18 @@ export function AppShell({
             href={"/org/admin" as Route}
           >
             <Building2 size={16} />
-            <span>Quản trị doanh nghiệp</span>
+            <span>Thành viên &amp; Cài đặt</span>
           </Link>
         )}
       </nav>
 
       <div className={styles.meetingsSection}>
         <div className={styles.meetingsHeading}>
-          <span>Cuộc họp gần đây</span>
-          <span className={styles.meetingsCount}>{meetings.length}</span>
+          <span>{activeProjectId ? "Cuộc họp dự án này" : "Cuộc họp gần đây"}</span>
+          <span className={styles.meetingsCount}>{scopedMeetings.length}</span>
         </div>
 
-        {meetings.length > 3 && (
+        {scopedMeetings.length > 3 && pathname !== "/meetings" && (
           <div className={styles.filterWrap}>
             <Search size={13} className={styles.filterIcon} aria-hidden="true" />
             <input
@@ -243,16 +278,22 @@ export function AppShell({
         )}
 
         <div className={styles.meetingsList}>
-          {filteredMeetings.map((meeting) => (
-            <Link
-              key={meeting.id}
-              href={`/meetings/${meeting.id}` as Route}
-              className={`${styles.meetingRow} ${pathname === `/meetings/${meeting.id}` ? styles.active : ""}`}
-            >
-              <span className={styles.meetingRowTitle}>{meeting.title}</span>
-              <span className={styles.meetingRowDate}>{formatShortDate(meeting.anchorDatetime)}</span>
-            </Link>
-          ))}
+          {filteredMeetings.map((meeting) => {
+            const projTag = meeting.projectId ? projectLabelById.get(meeting.projectId) : null;
+            return (
+              <Link
+                key={meeting.id}
+                href={`/meetings/${meeting.id}` as Route}
+                className={`${styles.meetingRow} ${pathname === `/meetings/${meeting.id}` ? styles.active : ""}`}
+              >
+                <span className={styles.meetingRowTitle}>{meeting.title}</span>
+                <span className={styles.meetingRowDate}>
+                  {!activeProjectId && projTag ? `[${projTag}] · ` : ""}
+                  {formatShortDate(meeting.anchorDatetime)}
+                </span>
+              </Link>
+            );
+          })}
         </div>
       </div>
 
@@ -303,7 +344,7 @@ export function AppShell({
           >
             <Menu size={18} />
           </button>
-          <Link href={"/meetings" as Route} className={styles.mobileLeft}>
+          <Link href={"/projects" as Route} className={styles.mobileLeft}>
             <BrandMark size={24} />
             <span className={styles.mobileTitle}>Trợ lý họp</span>
           </Link>
@@ -318,10 +359,12 @@ export function AppShell({
           >
             {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
           </button>
-          <Link className="btn btn-primary btn-sm" href={"/meetings/new" as Route}>
-            <Plus size={14} />
-            <span>Tạo mới</span>
-          </Link>
+          {pathname !== "/meetings/new" && (
+            <Link className="btn btn-primary btn-sm" href={"/meetings/new" as Route}>
+              <Plus size={14} />
+              <span>Tạo mới</span>
+            </Link>
+          )}
         </div>
       </header>
 

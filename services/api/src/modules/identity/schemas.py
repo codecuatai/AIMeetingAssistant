@@ -238,3 +238,29 @@ class VoiceProfileResponse(ApiModel):
     sample_rms: float | None = None
     updated_at: datetime | None = None
 
+
+class OrgVoiceProfileResponse(ApiModel):
+    """Một mục trong Danh bạ giọng nói nội bộ (không bắt buộc có tài khoản riêng)."""
+
+    id: str
+    display_name: str
+    department_id: str | None = None
+    department_name: str | None = None
+    note: str | None = None
+    linked_user_id: str | None = None
+    sample_available: bool = False
+    sample_duration_seconds: float | None = None
+    sample_rms: float | None = None
+    sample_quality: VoiceSampleQuality = VoiceSampleQuality.MISSING
+    embedding_model: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class UpdateOrgVoiceProfileRequest(ApiModel):
+    """Cập nhật tên, phòng ban hoặc ghi chú cho hồ sơ trong Danh bạ giọng nói."""
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    department_id: str | None = None
+    note: str | None = Field(default=None, max_length=200)
+

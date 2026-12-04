@@ -21,6 +21,27 @@ class VoiceProfileRecord:
 
 
 @dataclass(slots=True)
+class OrgVoiceProfileRecord:
+    """Hồ sơ giọng nói trong Danh bạ giọng nói tổ chức (không bắt buộc có tài khoản riêng)."""
+
+    id: str
+    organization_id: str
+    display_name: str
+    department_id: str | None
+    department_name: str | None
+    note: str | None
+    linked_user_id: str | None
+    created_by: str | None
+    sample_object_key: str | None
+    embedding: list[float]
+    embedding_model: str
+    sample_duration_seconds: float
+    sample_rms: float
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(slots=True)
 class DepartmentRecord:
     """Biểu diễn phòng ban trong doanh nghiệp."""
 

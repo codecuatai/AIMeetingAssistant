@@ -49,6 +49,7 @@ export function toMeetingFixture(
     : "AUDIO";
   return {
     id: meeting.meetingId,
+    projectId: meeting.projectId ?? null,
     title: meeting.title,
     anchorDatetime: meeting.anchorDatetime,
     operationalMode: meeting.operationalMode,

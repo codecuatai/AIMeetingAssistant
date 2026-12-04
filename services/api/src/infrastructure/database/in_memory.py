@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import UTC, datetime
 from typing import List
 
 from modules.identity.models import UserRecord, VoiceProfileRecord
@@ -50,16 +51,29 @@ class InMemoryMeetingRepository:
         actor_user_id: str | None = None,
         actor_role: str | None = None,
         actor_department_id: str | None = None,
+        project_id: str | None = None,
+        allowed_project_ids: set[str] | None = None,
     ) -> List[MeetingRecord]:
-        """Liệt kê bản ghi theo bộ lọc tổ chức, phòng ban và giới hạn phân trang tại bộ nhớ."""
-        records = sorted(self._records.values(), key=lambda row: row.meeting_id, reverse=True)
+        """Liệt kê bản ghi theo bộ lọc tổ chức, dự án, phòng ban và giới hạn phân trang tại bộ nhớ."""
+        records = sorted(
+            self._records.values(),
+            key=lambda row: (row.anchor_datetime.timestamp(), row.meeting_id),
+            reverse=True,
+        )
         if organization_id is not None:
             filtered: list[MeetingRecord] = []
             for row in records:
                 if row.organization_id != organization_id:
                     continue
+                if project_id is not None:
+                    if row.project_id == project_id:
+                        filtered.append(row)
+                    continue
                 if actor_role in {"OWNER", "ADMIN"}:
                     filtered.append(row)
+                elif row.project_id is not None:
+                    if allowed_project_ids and row.project_id in allowed_project_ids:
+                        filtered.append(row)
                 elif row.visibility == "ORG_ALL" or row.created_by == actor_user_id:
                     filtered.append(row)
                 elif (
@@ -70,6 +84,23 @@ class InMemoryMeetingRepository:
                     filtered.append(row)
             records = filtered
         return records[offset : offset + limit]
+
+    def update_meeting_metadata(
+        self,
+        meeting_id: str,
+        *,
+        title: str | None = None,
+        project_id_provided: bool = False,
+        project_id: str | None = None,
+    ) -> MeetingRecord | None:
+        record = self._records.get(meeting_id)
+        if record is None:
+            return None
+        if title is not None:
+            record.title = title
+        if project_id_provided:
+            record.project_id = project_id
+        return record
 
     def save(self, record: MeetingRecord) -> MeetingRecord:
         """Ghi trạng thái mới của bản ghi vào repository tại bộ nhớ."""
@@ -226,6 +257,7 @@ class InMemoryIdentityRepository:
         self._orgs: dict[str, OrganizationRecord] = {}
         self._org_codes: dict[str, str] = {}
         self._voice_profiles: dict[tuple[str, str], VoiceProfileRecord] = {}
+        self._org_voice_profiles: dict[tuple[str, str], object] = {}
 
         default_org = OrganizationRecord(
             id="01918a22-0000-7000-8000-000000000000",
@@ -509,7 +541,7 @@ class InMemoryIdentityRepository:
         *,
         embedding_model: str = "pyannote/wespeaker-voxceleb-resnet34-LM",
     ) -> list[dict[str, object]]:
-        """Lấy toàn bộ voiceprint của nhân viên ACTIVE trong đúng tổ chức."""
+        """Lấy toàn bộ voiceprint của nhân viên ACTIVE và Danh bạ giọng nói trong đúng tổ chức."""
         results: list[dict[str, object]] = []
         for member in sorted(self._org_members(organization_id), key=lambda m: m.display_name):
             if member.membership_status != "ACTIVE":
@@ -520,12 +552,79 @@ class InMemoryIdentityRepository:
             results.append(
                 {
                     "userId": member.id,
+                    "profileId": f"user:{member.id}",
                     "displayName": member.display_name,
                     "departmentId": member.department_id,
                     "embedding": list(profile.embedding),
                 }
             )
+        dir_profiles = [
+            p
+            for (org_id, _pid), p in self._org_voice_profiles.items()
+            if org_id == organization_id and p.embedding_model == embedding_model and p.embedding
+        ]
+        for p in sorted(dir_profiles, key=lambda item: item.display_name):
+            results.append(
+                {
+                    "userId": p.linked_user_id,
+                    "profileId": p.id,
+                    "displayName": p.display_name,
+                    "departmentId": p.department_id,
+                    "embedding": list(p.embedding),
+                }
+            )
         return results
+
+    def _enrich_org_voice_profile(self, profile):
+        dept = self._departments.get(profile.department_id) if profile.department_id else None
+        profile.department_name = dept.name if dept else None
+        return profile
+
+    def create_org_voice_profile(self, profile):
+        self._org_voice_profiles[(profile.organization_id, profile.id)] = profile
+        return self._enrich_org_voice_profile(profile)
+
+    def list_org_voice_profiles(self, organization_id: str) -> list:
+        items = [
+            self._enrich_org_voice_profile(p)
+            for (org_id, _pid), p in self._org_voice_profiles.items()
+            if org_id == organization_id
+        ]
+        items.sort(key=lambda p: (p.updated_at, p.display_name), reverse=True)
+        return items
+
+    def get_org_voice_profile(self, organization_id: str, profile_id: str):
+        found = self._org_voice_profiles.get((organization_id, profile_id))
+        return self._enrich_org_voice_profile(found) if found is not None else None
+
+    def update_org_voice_profile(
+        self,
+        organization_id: str,
+        profile_id: str,
+        *,
+        display_name: str | None = None,
+        department_id_provided: bool = False,
+        department_id: str | None = None,
+        note_provided: bool = False,
+        note: str | None = None,
+    ):
+        found = self._org_voice_profiles.get((organization_id, profile_id))
+        if found is None:
+            return None
+        if display_name is not None:
+            found.display_name = display_name
+        if department_id_provided:
+            found.department_id = department_id
+        if note_provided:
+            found.note = note
+        found.updated_at = datetime.now(UTC)
+        return self._enrich_org_voice_profile(found)
+
+    def delete_org_voice_profile(self, organization_id: str, profile_id: str) -> str | None:
+        removed = self._org_voice_profiles.pop((organization_id, profile_id), None)
+        if removed is None:
+            return None
+        return removed.sample_object_key or ""
 
     def list_organization_voice_profile_details(self, organization_id: str) -> list[dict[str, object]]:
         """Đọc metadata chất lượng mẫu giọng + vector nội bộ của toàn bộ nhân viên chưa bị xóa trong tổ chức."""
@@ -578,7 +677,7 @@ class InMemoryIdentityRepository:
         organization_name: str | None = None,
     ):
         """Tạo bản ghi mới theo flow đăng ký cơ bản (TEAM mặc định)."""
-        org_name = organization_name or f"{display_name}'s Team"
+        org_name = organization_name or f"Nhóm của {display_name}"
         return self.create_organization_account(
             workspace_type="TEAM",
             organization_name=org_name,

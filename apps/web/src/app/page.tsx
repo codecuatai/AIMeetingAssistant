@@ -90,7 +90,7 @@ export default function LandingPage() {
 
           <div className={styles.navActions}>
             {isAuthenticated ? (
-              <Link href={"/meetings" as Route} className="btn btn-primary btn-sm">
+              <Link href={"/projects" as Route} className="btn btn-primary btn-sm">
                 Mở không gian làm việc ({user?.displayName})
               </Link>
             ) : (
@@ -130,7 +130,7 @@ export default function LandingPage() {
             <div className={styles.mobileMenuActions}>
               {isAuthenticated ? (
                 <Link
-                  href={"/meetings" as Route}
+                  href={"/projects" as Route}
                   className="btn btn-primary btn-sm"
                   onClick={() => setMobileMenuOpen(false)}
                 >
@@ -172,7 +172,7 @@ export default function LandingPage() {
             </p>
             <div className={styles.heroCtas}>
               <Link
-                href={(isAuthenticated ? "/meetings" : "/login") as Route}
+                href={(isAuthenticated ? "/projects" : "/login") as Route}
                 className="btn btn-primary btn-lg"
               >
                 {isAuthenticated ? "Vào danh sách cuộc họp" : "Đăng nhập để bắt đầu"}
