@@ -7,10 +7,17 @@ import math
 import struct
 import wave
 
+import pytest
 from fastapi.testclient import TestClient
 
+from core.config import settings
 from main import app
 from modules.voice import enrollment as voice_enrollment
+
+
+@pytest.fixture(autouse=True)
+def _enable_public_reg_for_legacy_chat_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "public_registration_enabled", True)
 
 
 def _make_wav(duration_seconds: float = 6.0, sample_rate: int = 16_000) -> bytes:

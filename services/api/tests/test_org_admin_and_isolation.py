@@ -1,8 +1,15 @@
 """Kiểm thử quản trị doanh nghiệp (phòng ban, duyệt/xóa nhân viên) và cô lập dữ liệu cuộc họp."""
 
+import pytest
 from fastapi.testclient import TestClient
 
+from core.config import settings
 from main import app
+
+
+@pytest.fixture(autouse=True)
+def _enable_public_reg_for_org_isolation_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "public_registration_enabled", True)
 
 
 def _register_enterprise(

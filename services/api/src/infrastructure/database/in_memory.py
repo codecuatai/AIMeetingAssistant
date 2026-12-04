@@ -69,7 +69,7 @@ class InMemoryMeetingRepository:
                     if row.project_id == project_id:
                         filtered.append(row)
                     continue
-                if actor_role in {"OWNER", "ADMIN"}:
+                if actor_role == "ADMIN":
                     filtered.append(row)
                 elif row.project_id is not None:
                     if allowed_project_ids and row.project_id in allowed_project_ids:
@@ -279,7 +279,7 @@ class InMemoryIdentityRepository:
             display_name="Duy Lead",
             organization_id=default_org.id,
             organization_name=default_org.name,
-            role="OWNER",
+            role="ADMIN",
             workspace_type=default_org.workspace_type,
             company_code=default_org.company_code,
             membership_status="ACTIVE",
@@ -303,7 +303,7 @@ class InMemoryIdentityRepository:
             user.organization_name = org.name
             user.workspace_type = org.workspace_type
             user.company_code = org.company_code
-            user.voice_enrollment_required = org.require_voice_enrollment and user.role not in {"OWNER", "ADMIN"}
+            user.voice_enrollment_required = org.require_voice_enrollment and user.role != "ADMIN"
             if user.department_id:
                 dept = next((d for d in org.departments if d.id == user.department_id), None)
                 user.department_name = dept.name if dept else None
@@ -490,10 +490,10 @@ class InMemoryIdentityRepository:
             return None
         if member.membership_status == "REMOVED":
             raise ValueError("MEMBER_REMOVED")
-        if role is not None and member.role in {"OWNER", "ADMIN"} and role not in {"OWNER", "ADMIN"}:
+        if role is not None and member.role == "ADMIN" and role != "ADMIN":
             active_admins = [
                 m for m in self._org_members(org_id)
-                if m.membership_status == "ACTIVE" and m.role in {"OWNER", "ADMIN"}
+                if m.membership_status == "ACTIVE" and m.role == "ADMIN"
             ]
             if len(active_admins) <= 1:
                 raise ValueError("LAST_ADMIN_CANNOT_BE_DEMOTED")
@@ -510,10 +510,10 @@ class InMemoryIdentityRepository:
         member = self.get_member(org_id, user_id)
         if member is None:
             return None
-        if member.role in {"OWNER", "ADMIN"} and member.membership_status == "ACTIVE":
+        if member.role == "ADMIN" and member.membership_status == "ACTIVE":
             active_admins = [
                 m for m in self._org_members(org_id)
-                if m.membership_status == "ACTIVE" and m.role in {"OWNER", "ADMIN"}
+                if m.membership_status == "ACTIVE" and m.role == "ADMIN"
             ]
             if len(active_admins) <= 1:
                 raise ValueError("LAST_ADMIN_CANNOT_BE_REMOVED")
@@ -687,7 +687,7 @@ class InMemoryIdentityRepository:
             display_name=display_name,
             require_member_approval=False,
             require_voice_enrollment=False,
-            role="OWNER",
+            role="ADMIN",
         )
 
     def create_organization_account(
@@ -762,14 +762,20 @@ class InMemoryIdentityRepository:
         password_hash: str,
         display_name: str,
         membership_status: str,
-        role: str = "PARTICIPANT",
+        role: str = "MEMBER",
+        must_change_password: bool = False,
+        actor_user_id: str | None = None,
     ):
         """Tạo tài khoản nhân viên/thành viên tham gia tổ chức hiện có."""
         from uuid import uuid4
         from modules.identity.models import UserRecord
 
         org = self._orgs[organization_id]
-        department = next((d for d in org.departments if d.id == department_id), None)
+        department = None
+        if department_id is not None:
+            department = next((d for d in org.departments if d.id == department_id), None)
+            if department is None:
+                raise ValueError("DEPARTMENT_NOT_FOUND")
         record = UserRecord(
             id=str(uuid4()),
             email=email.lower(),
@@ -783,8 +789,59 @@ class InMemoryIdentityRepository:
             department_id=department.id if department else None,
             department_name=department.name if department else None,
             membership_status=membership_status,
-            voice_enrollment_required=org.require_voice_enrollment,
+            voice_enrollment_required=org.require_voice_enrollment and role != "ADMIN",
             voice_enrollment_completed=False,
+            must_change_password=must_change_password,
         )
         self._users[email.lower()] = record
+        if actor_user_id:
+            self.record_audit_event(
+                organization_id,
+                actor_user_id,
+                "MEMBER_CREATED",
+                {
+                    "createdUserId": record.id,
+                    "email": record.email,
+                    "role": role,
+                    "departmentId": record.department_id,
+                },
+            )
         return record
+
+    def update_user_password(
+        self,
+        user_id: str,
+        *,
+        password_hash: str,
+        must_change_password: bool,
+    ) -> bool:
+        """Cập nhật mật khẩu và cờ bắt buộc đổi mật khẩu của người dùng."""
+        user = next((u for u in self._users.values() if u.id == user_id), None)
+        if user is None or user.membership_status == "REMOVED":
+            return False
+        user.password_hash = password_hash
+        user.must_change_password = must_change_password
+        return True
+
+    def ensure_bootstrap_admin(
+        self,
+        *,
+        org_name: str,
+        email: str,
+        password_hash: str,
+        display_name: str,
+    ):
+        existing = self.get_by_email(email)
+        if existing is not None:
+            return existing
+        return self.create_organization_account(
+            workspace_type="ENTERPRISE",
+            organization_name=org_name,
+            departments=["Ban Công nghệ thông tin", "Ban Hành chính - Nhân sự"],
+            email=email,
+            password_hash=password_hash,
+            display_name=display_name,
+            require_member_approval=False,
+            require_voice_enrollment=True,
+            role="ADMIN",
+        )

@@ -17,12 +17,10 @@ class ApiModel(BaseModel):
 
 
 class UserRole(str, Enum):
-    """Định nghĩa người dùng role cho thành phần này."""
-    OWNER = "OWNER"
+    """Ba vai trò chuẩn trong doanh nghiệp: Admin doanh nghiệp, Quản lý và Nhân viên."""
     ADMIN = "ADMIN"
-    HOST = "HOST"
-    PARTICIPANT = "PARTICIPANT"
-    REVIEWER = "REVIEWER"
+    MANAGER = "MANAGER"
+    MEMBER = "MEMBER"
 
 
 class WorkspaceType(str, Enum):
@@ -119,6 +117,7 @@ class UserResponse(ApiModel):
     membership_status: MembershipStatus = MembershipStatus.ACTIVE
     voice_enrollment_required: bool = False
     voice_enrollment_completed: bool = False
+    must_change_password: bool = False
 
 
 class AuthTokenResponse(ApiModel):
@@ -206,6 +205,56 @@ class OrganizationMemberResponse(ApiModel):
     voice_sample_quality: VoiceSampleQuality = VoiceSampleQuality.MISSING
     voice_sample_updated_at: datetime | None = None
     voice_collision_warnings: list[VoiceCollisionWarningResponse] = Field(default_factory=list)
+    must_change_password: bool = False
+
+
+class AdminCreateMemberRequest(ApiModel):
+    """Admin doanh nghiệp tạo trực tiếp tài khoản nhân viên mới."""
+
+    email: str = Field(min_length=3, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    display_name: str = Field(min_length=2, max_length=120)
+    department_id: str | None = Field(default=None, max_length=64)
+    role: UserRole = UserRole.MEMBER
+    temporary_password: str | None = Field(default=None, min_length=8, max_length=128)
+    must_change_password: bool = True
+
+
+class AdminCreateMemberResponse(ApiModel):
+    """Kết quả tạo tài khoản nhân viên kèm mật khẩu tạm (chỉ hiển thị 1 lần)."""
+
+    member: OrganizationMemberResponse
+    temporary_password: str
+
+
+class AdminResetPasswordRequest(ApiModel):
+    """Admin đặt lại mật khẩu tạm cho nhân viên."""
+
+    temporary_password: str | None = Field(default=None, min_length=8, max_length=128)
+    must_change_password: bool = True
+
+
+class AdminResetPasswordResponse(ApiModel):
+    """Phản hồi cấp lại mật khẩu tạm (hiển thị 1 lần để bàn giao)."""
+
+    user_id: str
+    email: str
+    temporary_password: str
+    must_change_password: bool = True
+
+
+class ChangePasswordRequest(ApiModel):
+    """Yêu cầu tự đổi mật khẩu của người dùng đã đăng nhập."""
+
+    current_password: str = Field(min_length=6, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ChangePasswordResponse(ApiModel):
+    """Kết quả đổi mật khẩu thành công kèm hồ sơ người dùng đã cập nhật."""
+
+    changed: bool = True
+    must_change_password: bool = False
+    user: UserResponse
 
 
 class ResetMemberVoiceProfileRequest(ApiModel):

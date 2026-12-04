@@ -95,7 +95,7 @@ function ChatWorkspaceInner() {
     activeChannelIdRef.current = activeChannelId;
   }, [activeChannelId]);
 
-  const isOrgAdmin = user?.role === "OWNER" || user?.role === "ADMIN";
+  const isOrgAdmin = user?.role === "ADMIN";
 
   const loadChannels = useCallback(async () => {
     try {
@@ -665,8 +665,11 @@ function ChatWorkspaceInner() {
                               <span className={styles.msgSender}>
                                 {msg.senderDisplayName || "Thành viên"}
                               </span>
-                              {(msg.senderRole === "OWNER" || msg.senderRole === "ADMIN") && (
-                                <span className={styles.roleTag}>Quản trị</span>
+                              {msg.senderRole === "ADMIN" && (
+                                <span className={styles.roleTag}>Admin</span>
+                              )}
+                              {msg.senderRole === "MANAGER" && (
+                                <span className={styles.roleTag}>Quản lý</span>
                               )}
                               <span>{formatMsgTime(msg.createdAt)}</span>
                             </div>
@@ -780,9 +783,11 @@ function ChatWorkspaceInner() {
                       {member.userId === user?.id ? " (Bạn)" : ""}
                     </strong>
                     <small>
-                      {member.role === "OWNER" || member.role === "ADMIN"
-                        ? "Quản trị viên"
-                        : member.departmentName || "Thành viên"}
+                      {member.role === "ADMIN"
+                        ? "Admin doanh nghiệp"
+                        : member.role === "MANAGER"
+                          ? "Quản lý"
+                          : member.departmentName || "Nhân viên"}
                     </small>
                   </span>
                   {member.voiceEnrollmentCompleted && (

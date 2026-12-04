@@ -52,7 +52,7 @@ class ChatApplicationService:
     @staticmethod
     def _is_org_admin(role: str | UserRole) -> bool:
         value = role.value if isinstance(role, UserRole) else str(role)
-        return value in {"OWNER", "ADMIN"}
+        return value == "ADMIN"
 
     def _can_access_channel(self, user: UserResponse, channel: ChatChannelRecord) -> bool:
         if channel.organization_id != user.organization_id:
@@ -128,7 +128,7 @@ class ChatApplicationService:
             return sum(
                 1
                 for m in active_members
-                if m.department_id == channel.department_id or m.role in {"OWNER", "ADMIN"}
+                if m.department_id == channel.department_id or m.role == "ADMIN"
             )
         return 0
 
@@ -207,13 +207,13 @@ class ChatApplicationService:
             if channel.channel_type == "ORG_GENERAL"
             or (
                 channel.channel_type == "DEPARTMENT"
-                and (m.department_id == channel.department_id or m.role in {"OWNER", "ADMIN"})
+                and (m.department_id == channel.department_id or m.role == "ADMIN")
             )
         ]
         matched.sort(
             key=lambda m: (
                 0 if self.broker.is_user_online(m.id) else 1,
-                0 if m.role in {"OWNER", "ADMIN"} else 1,
+                0 if m.role == "ADMIN" else 1,
                 m.display_name.lower(),
             )
         )
@@ -462,7 +462,7 @@ class ChatApplicationService:
         # Cập nhật subscription WS cho các Admin đang online để thấy ngay kênh phòng ban mới
         active_members = await self._active_org_members(org_id)
         for member in active_members:
-            if member.role in {"OWNER", "ADMIN"} and self.broker.is_user_online(member.id):
+            if member.role == "ADMIN" and self.broker.is_user_online(member.id):
                 profile = await self.identity_service.get_user_profile(member.id)
                 ids = await self.get_allowed_channel_ids(profile)
                 await self.broker.update_user_channels(member.id, ids)

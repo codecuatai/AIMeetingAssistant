@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from core.config import settings
-from dependencies import get_active_user, identity_service, object_storage
+from dependencies import get_active_user, identity_service, object_storage, require_meeting_manager
 from modules.identity.schemas import (
     OrgVoiceProfileResponse,
     UpdateOrgVoiceProfileRequest,
@@ -46,7 +46,7 @@ async def create_voice_directory_entry(
     display_name: str | None = Query(default=None, alias="displayName"),
     department_id: str | None = Query(default=None, alias="departmentId"),
     note: str | None = Query(default=None),
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> OrgVoiceProfileResponse:
     """Nhận file ghi âm (multipart hoặc raw audio) kèm tên người nói, trích xuất WeSpeaker và lưu vào Danh bạ."""
     content_type = request.headers.get("content-type", "application/octet-stream")
@@ -140,7 +140,7 @@ async def stream_voice_directory_sample(
 async def update_voice_directory_entry(
     profile_id: str,
     request: UpdateOrgVoiceProfileRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> OrgVoiceProfileResponse:
     """Cập nhật thông tin hiển thị cho hồ sơ trong Danh bạ giọng nói."""
     return await identity_service.update_org_voice_profile(
@@ -158,7 +158,7 @@ async def update_voice_directory_entry(
 )
 async def delete_voice_directory_entry(
     profile_id: str,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> None:
     """Xóa hồ sơ trong DB và dọn file âm thanh mẫu trên object storage."""
     object_key = await identity_service.delete_org_voice_profile(

@@ -8,6 +8,7 @@ import { Briefcase, ChevronRight, FileText, Plus, Search, Trash2 } from "lucide-
 import type { ProjectSummary } from "@ai-meeting/contracts";
 import { getMeetingStatusMeta, type MeetingFixture } from "../../features/meetings/model";
 import { api } from "../../features/meetings/api";
+import { useAuth } from "../../features/auth/auth-context";
 import { AppShell } from "../layout/app-shell";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import styles from "./Dashboard.module.css";
@@ -43,6 +44,8 @@ export function MeetingDashboard({
   loading?: boolean;
   onDelete?: (meeting: MeetingFixture) => Promise<void>;
 }) {
+  const { user } = useAuth();
+  const canManageMeetings = user?.role === "ADMIN" || user?.role === "MANAGER";
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [projectFilter, setProjectFilter] = useState<string>("");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -140,10 +143,12 @@ export function MeetingDashboard({
               Tổng hợp toàn bộ cuộc họp xuyên suốt các dự án và các cuộc họp lẻ chưa gắn dự án.
             </p>
           </div>
-          <Link className="btn btn-primary" href={"/meetings/new" as Route}>
-            <Plus size={16} />
-            <span>Tạo cuộc họp</span>
-          </Link>
+          {canManageMeetings && (
+            <Link className="btn btn-primary" href={"/meetings/new" as Route}>
+              <Plus size={16} />
+              <span>Tạo cuộc họp</span>
+            </Link>
+          )}
         </header>
 
         <section className={styles.statStrip} aria-label="Tổng hợp số liệu">
@@ -293,7 +298,7 @@ export function MeetingDashboard({
                       >
                         <ChevronRight size={16} />
                       </Link>
-                      {onDelete && (
+                      {onDelete && canManageMeetings && (
                         <button
                           type="button"
                           className={`${styles.rowIconBtn} ${styles.isDelete}`}
@@ -323,10 +328,12 @@ export function MeetingDashboard({
                     : "Thử xóa từ khóa tìm kiếm hoặc chuyển sang nhóm trạng thái khác."}
                 </p>
                 {meetings.length === 0 ? (
-                  <Link href={"/meetings/new" as Route} className="btn btn-primary btn-sm">
-                    <Plus size={14} />
-                    <span>Tạo cuộc họp đầu tiên</span>
-                  </Link>
+                  canManageMeetings ? (
+                    <Link href={"/meetings/new" as Route} className="btn btn-primary btn-sm">
+                      <Plus size={14} />
+                      <span>Tạo cuộc họp đầu tiên</span>
+                    </Link>
+                  ) : null
                 ) : (
                   <button
                     type="button"

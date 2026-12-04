@@ -1,6 +1,6 @@
 /** Định nghĩa hợp đồng auth, tổ chức và voice enrollment dùng chung giữa frontend và backend. */
-/** Định nghĩa dữ liệu user role truyền giữa các thành phần. */
-export type UserRole = "OWNER" | "ADMIN" | "HOST" | "PARTICIPANT" | "REVIEWER";
+/** Định nghĩa dữ liệu user role truyền giữa các thành phần (3 vai trò doanh nghiệp). */
+export type UserRole = "ADMIN" | "MANAGER" | "MEMBER";
 
 /** Loại không gian làm việc: Doanh nghiệp có phòng ban hoặc Teamwork tự do. */
 export type WorkspaceType = "ENTERPRISE" | "TEAM";
@@ -26,6 +26,7 @@ export interface User {
   membershipStatus?: MembershipStatus;
   voiceEnrollmentRequired?: boolean;
   voiceEnrollmentCompleted?: boolean;
+  mustChangePassword?: boolean;
 }
 
 /** Định nghĩa dữ liệu auth token response truyền giữa các thành phần. */
@@ -117,6 +118,48 @@ export interface VoiceCollisionWarning {
   similarity: number;
 }
 
+/** Yêu cầu Admin doanh nghiệp tạo tài khoản nhân viên mới. */
+export interface AdminCreateMemberRequest {
+  displayName: string;
+  email: string;
+  departmentId?: string | null;
+  role?: UserRole;
+  temporaryPassword?: string | null;
+  mustChangePassword?: boolean;
+}
+
+/** Kết quả Admin tạo tài khoản nhân viên mới (trả mật khẩu tạm 1 lần duy nhất). */
+export interface AdminCreateMemberResponse {
+  member: OrganizationMember;
+  temporaryPassword: string;
+}
+
+/** Yêu cầu Admin đặt lại mật khẩu tạm cho nhân viên. */
+export interface AdminResetPasswordRequest {
+  temporaryPassword?: string | null;
+  mustChangePassword?: boolean;
+}
+
+/** Kết quả Admin đặt lại mật khẩu tạm (trả 1 lần duy nhất). */
+export interface AdminResetPasswordResponse {
+  userId: string;
+  email: string;
+  temporaryPassword: string;
+  mustChangePassword: boolean;
+}
+
+/** Yêu cầu nhân viên tự đổi mật khẩu của chính mình. */
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
+/** Kết quả đổi mật khẩu thành công. */
+export interface ChangePasswordResponse {
+  changed: boolean;
+  user: User;
+}
+
 /** Thông tin thành viên hiển thị trong trang quản trị doanh nghiệp. */
 export interface OrganizationMember {
   userId: string;
@@ -126,6 +169,7 @@ export interface OrganizationMember {
   departmentId?: string | null;
   departmentName?: string | null;
   membershipStatus: MembershipStatus;
+  mustChangePassword?: boolean;
   voiceEnrollmentCompleted: boolean;
   voiceSampleAvailable?: boolean;
   voiceSampleDurationSeconds?: number | null;

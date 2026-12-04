@@ -12,6 +12,7 @@ export default function ProjectsLayout({ children }: { children: React.ReactNode
   const router = useRouter();
   const pathname = usePathname();
 
+  const needsPasswordChange = Boolean(user?.mustChangePassword);
   const needsVoiceEnrollment = Boolean(
     user && user.voiceEnrollmentRequired && !user.voiceEnrollmentCompleted,
   );
@@ -23,10 +24,14 @@ export default function ProjectsLayout({ children }: { children: React.ReactNode
       router.replace(redirectUrl as Route);
       return;
     }
+    if (!isLoading && isAuthenticated && needsPasswordChange) {
+      router.replace("/account/password" as Route);
+      return;
+    }
     if (!isLoading && isAuthenticated && !isPendingApproval && needsVoiceEnrollment) {
       router.replace("/onboarding/voice" as Route);
     }
-  }, [isLoading, isAuthenticated, isPendingApproval, needsVoiceEnrollment, router, pathname]);
+  }, [isLoading, isAuthenticated, isPendingApproval, needsPasswordChange, needsVoiceEnrollment, router, pathname]);
 
   if (isLoading) {
     return (
@@ -39,7 +44,7 @@ export default function ProjectsLayout({ children }: { children: React.ReactNode
     );
   }
 
-  if (!isAuthenticated || !user || isPendingApproval || needsVoiceEnrollment) {
+  if (!isAuthenticated || !user || isPendingApproval || needsPasswordChange || needsVoiceEnrollment) {
     return null;
   }
 

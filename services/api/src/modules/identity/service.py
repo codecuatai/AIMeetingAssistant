@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 import inspect
 import math
+import secrets
 from typing import Any
 from fastapi import HTTPException, status
 
@@ -18,7 +19,13 @@ from modules.identity.models import (
     VoiceProfileRecord,
 )
 from modules.identity.schemas import (
+    AdminCreateMemberRequest,
+    AdminCreateMemberResponse,
+    AdminResetPasswordRequest,
+    AdminResetPasswordResponse,
     AuthTokenResponse,
+    ChangePasswordRequest,
+    ChangePasswordResponse,
     CreateDepartmentRequest,
     DepartmentAdminResponse,
     DepartmentResponse,
@@ -43,6 +50,26 @@ from modules.identity.schemas import (
     VoiceSampleQuality,
     WorkspaceType,
 )
+
+_TEMP_PASS_UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+_TEMP_PASS_LOWER = "abcdefghjkmnpqrstuvwxyz"
+_TEMP_PASS_DIGITS = "23456789"
+_TEMP_PASS_SYMBOLS = "@#%!"
+_TEMP_PASS_ALL = _TEMP_PASS_UPPER + _TEMP_PASS_LOWER + _TEMP_PASS_DIGITS + _TEMP_PASS_SYMBOLS
+
+
+def _generate_temporary_password(length: int = 12) -> str:
+    """Sinh mật khẩu tạm ngẫu nhiên đủ mạnh, dễ đọc để Admin cấp cho nhân viên."""
+    length = max(10, length)
+    chars = [
+        secrets.choice(_TEMP_PASS_UPPER),
+        secrets.choice(_TEMP_PASS_LOWER),
+        secrets.choice(_TEMP_PASS_DIGITS),
+        secrets.choice(_TEMP_PASS_SYMBOLS),
+        *(secrets.choice(_TEMP_PASS_ALL) for _ in range(length - 4)),
+    ]
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
 
 
 def _classify_voice_quality(
@@ -126,7 +153,7 @@ class IdentityApplicationService:
 
     @staticmethod
     def _to_user_response(user: UserRecord) -> UserResponse:
-        is_org_admin = user.role in {UserRole.OWNER.value, UserRole.ADMIN.value}
+        is_org_admin = user.role == UserRole.ADMIN.value
         return UserResponse(
             id=str(user.id),
             email=user.email,
@@ -141,6 +168,7 @@ class IdentityApplicationService:
             membership_status=MembershipStatus(user.membership_status),
             voice_enrollment_required=user.voice_enrollment_required,
             voice_enrollment_completed=user.voice_enrollment_completed,
+            must_change_password=user.must_change_password,
         )
 
     def _build_token_response(self, user: UserRecord) -> AuthTokenResponse:
@@ -186,7 +214,7 @@ class IdentityApplicationService:
         is_enterprise = request.workspace_type == WorkspaceType.ENTERPRISE
         approval = request.require_member_approval if request.require_member_approval is not None else is_enterprise
         voice_required = request.require_voice_enrollment if request.require_voice_enrollment is not None else is_enterprise
-        admin_role = UserRole.ADMIN.value if is_enterprise else UserRole.OWNER.value
+        admin_role = UserRole.ADMIN.value
         hashed = hash_password(request.password)
 
         user = await _resolve(
@@ -271,7 +299,7 @@ class IdentityApplicationService:
                 password_hash=hashed,
                 display_name=request.display_name.strip(),
                 membership_status=membership_status,
-                role=UserRole.PARTICIPANT.value,
+                role=UserRole.MEMBER.value,
             )
         )
         return self._build_token_response(user)
@@ -305,6 +333,148 @@ class IdentityApplicationService:
                 detail={"code": "ACCOUNT_REMOVED", "message": "Tài khoản đã bị quản trị viên doanh nghiệp vô hiệu hóa."},
             )
         return self._to_user_response(user)
+
+    async def create_member_by_admin(
+        self,
+        organization_id: str,
+        request: AdminCreateMemberRequest,
+        *,
+        actor_user_id: str,
+    ) -> AdminCreateMemberResponse:
+        """Admin doanh nghiệp chủ động tạo tài khoản cho nhân viên và nhận mật khẩu tạm 1 lần."""
+        await self._ensure_email_available(str(request.email))
+        temp_password = (
+            request.temporary_password.strip()
+            if request.temporary_password and request.temporary_password.strip()
+            else _generate_temporary_password()
+        )
+        hashed = hash_password(temp_password)
+        try:
+            user: UserRecord = await _resolve(
+                self.repository.create_member_account(
+                    organization_id=organization_id,
+                    department_id=request.department_id or None,
+                    email=str(request.email).lower(),
+                    password_hash=hashed,
+                    display_name=request.display_name.strip(),
+                    membership_status=MembershipStatus.ACTIVE.value,
+                    role=request.role.value,
+                    must_change_password=request.must_change_password,
+                    actor_user_id=actor_user_id,
+                )
+            )
+        except ValueError as exc:
+            if str(exc) == "DEPARTMENT_NOT_FOUND":
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={"code": "DEPARTMENT_NOT_FOUND", "message": "Phòng ban không thuộc doanh nghiệp này."},
+                ) from None
+            raise
+        return AdminCreateMemberResponse(
+            member=self._to_member_response(user),
+            temporary_password=temp_password,
+        )
+
+    async def reset_member_password(
+        self,
+        organization_id: str,
+        user_id: str,
+        request: AdminResetPasswordRequest | None = None,
+    ) -> AdminResetPasswordResponse:
+        """Admin đặt lại mật khẩu tạm cho nhân viên cùng doanh nghiệp."""
+        target: UserRecord | None = await self.get_member_in_organization(organization_id, user_id)
+        if target is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "MEMBER_NOT_FOUND", "message": "Không tìm thấy nhân viên trong doanh nghiệp."},
+            )
+        if target.membership_status == MembershipStatus.REMOVED.value:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "MEMBER_REMOVED", "message": "Không thể đặt lại mật khẩu cho nhân viên đã bị xóa."},
+            )
+        temp_password = (
+            request.temporary_password.strip()
+            if request and request.temporary_password and request.temporary_password.strip()
+            else _generate_temporary_password()
+        )
+        must_change = request.must_change_password if request is not None else True
+        await _resolve(
+            self.repository.update_user_password(
+                target.id,
+                password_hash=hash_password(temp_password),
+                must_change_password=must_change,
+            )
+        )
+        return AdminResetPasswordResponse(
+            user_id=target.id,
+            email=target.email,
+            temporary_password=temp_password,
+            must_change_password=must_change,
+        )
+
+    async def change_password(
+        self,
+        current_user: UserResponse,
+        request: ChangePasswordRequest,
+    ) -> ChangePasswordResponse:
+        """Nhân viên tự đổi mật khẩu của chính mình và gỡ cờ bắt buộc đổi mật khẩu."""
+        user: UserRecord | None = await _resolve(self.repository.get_by_id(current_user.id))
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "USER_NOT_FOUND", "message": "Không tìm thấy người dùng."},
+            )
+        if not user.password_hash or not verify_password(request.current_password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "INVALID_CURRENT_PASSWORD", "message": "Mật khẩu hiện tại không chính xác."},
+            )
+        if request.new_password == request.current_password:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "PASSWORD_SAME_AS_CURRENT", "message": "Mật khẩu mới không được trùng với mật khẩu hiện tại."},
+            )
+        ok = await _resolve(
+            self.repository.update_user_password(
+                user.id,
+                password_hash=hash_password(request.new_password),
+                must_change_password=False,
+            )
+        )
+        if not ok:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "USER_NOT_FOUND", "message": "Không tìm thấy người dùng."},
+            )
+        updated: UserRecord | None = await _resolve(self.repository.get_by_id(user.id))
+        if updated is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "USER_NOT_FOUND", "message": "Không tìm thấy người dùng."},
+            )
+        return ChangePasswordResponse(changed=True, user=self._to_user_response(updated))
+
+    async def ensure_bootstrap_admin(
+        self,
+        *,
+        organization_name: str,
+        email: str,
+        password: str,
+        display_name: str,
+    ) -> UserRecord | None:
+        """Khởi tạo tài khoản Admin doanh nghiệp đầu tiên từ biến môi trường nếu DB chưa có."""
+        bootstrap_fn = getattr(self.repository, "ensure_bootstrap_admin", None)
+        if bootstrap_fn is None:
+            return None
+        return await _resolve(
+            bootstrap_fn(
+                org_name=organization_name.strip() or "AI Meeting Enterprise",
+                email=email.strip().lower(),
+                password_hash=hash_password(password),
+                display_name=display_name.strip() or "Quản trị viên",
+            )
+        )
 
     @staticmethod
     def _to_org_detail_response(org: OrganizationRecord) -> OrganizationDetailResponse:
@@ -355,6 +525,7 @@ class IdentityApplicationService:
             department_id=user.department_id,
             department_name=user.department_name,
             membership_status=MembershipStatus(user.membership_status),
+            must_change_password=user.must_change_password,
             voice_enrollment_completed=user.voice_enrollment_completed,
             voice_sample_available=bool(sample_key),
             voice_sample_duration_seconds=duration,
@@ -886,7 +1057,7 @@ class IdentityApplicationService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={"code": "VOICE_PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ giọng nói."},
             )
-        if actor.role not in {UserRole.OWNER, UserRole.ADMIN} and existing.created_by != actor.id:
+        if actor.role != UserRole.ADMIN and existing.created_by != actor.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={"code": "VOICE_PROFILE_FORBIDDEN", "message": "Chỉ người tạo hoặc quản trị viên mới được sửa hồ sơ này."},
@@ -941,7 +1112,7 @@ class IdentityApplicationService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={"code": "VOICE_PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ giọng nói."},
             )
-        if actor.role not in {UserRole.OWNER, UserRole.ADMIN} and existing.created_by != actor.id:
+        if actor.role != UserRole.ADMIN and existing.created_by != actor.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={"code": "VOICE_PROFILE_FORBIDDEN", "message": "Chỉ người tạo hoặc quản trị viên mới được xóa hồ sơ này."},

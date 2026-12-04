@@ -5,7 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from core.config import settings
-from dependencies import get_active_user, identity_service, project_service, rag_service
+from dependencies import (
+    get_active_user,
+    identity_service,
+    project_service,
+    rag_service,
+    require_meeting_manager,
+)
 from modules.identity.schemas import UserResponse
 from modules.meetings.schemas import MeetingResponse, MeetingVisibility
 from modules.intelligence.chat import ChatLlmError
@@ -46,7 +52,7 @@ async def list_projects(
 )
 async def create_project(
     request: CreateProjectRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> ProjectDetailResponse:
     return await project_service.create_project(current_user, request)
 

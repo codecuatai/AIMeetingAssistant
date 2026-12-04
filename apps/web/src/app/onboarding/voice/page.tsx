@@ -106,13 +106,18 @@ export default function VoiceEnrollmentPage() {
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.replace("/login?redirect=/onboarding/voice" as Route);
+      return;
     }
-  }, [isLoading, isAuthenticated, router]);
+    if (!isLoading && isAuthenticated && user?.mustChangePassword) {
+      router.replace("/account/password" as Route);
+    }
+  }, [isLoading, isAuthenticated, user, router]);
 
   useEffect(() => {
     if (!user || tabInitializedRef.current) return;
     tabInitializedRef.current = true;
-    setActiveTab(canEnterMeetings ? "directory" : "self");
+    const canManageDirectory = user.role === "ADMIN" || user.role === "MANAGER";
+    setActiveTab(canEnterMeetings && canManageDirectory ? "directory" : "self");
   }, [user, canEnterMeetings]);
 
   const loadDirectory = useCallback(async () => {

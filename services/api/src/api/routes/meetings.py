@@ -17,7 +17,16 @@ from ai_runtime import diarization_capabilities
 from ai_runtime.meeting_export import render_meeting_markdown
 
 from core.config import settings
-from dependencies import get_active_user, get_active_user_sse, identity_service, meeting_service, object_storage, project_service, rag_service
+from dependencies import (
+    get_active_user,
+    get_active_user_sse,
+    identity_service,
+    meeting_service,
+    object_storage,
+    project_service,
+    rag_service,
+    require_meeting_manager,
+)
 from infrastructure.events.hub import event_hub
 from modules.identity.schemas import OrgVoiceProfileResponse, UserResponse, UserRole
 from modules.media.policy import UploadPolicy, InvalidUpload, validate_media_signature, validate_upload_filename, validate_upload_size
@@ -104,17 +113,9 @@ async def _record(meeting_id: str, actor: UserResponse):
 @router.post("", response_model=MeetingResponse, status_code=status.HTTP_201_CREATED)
 async def create_meeting(
     request: CreateMeetingRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> MeetingResponse:
-    """Tạo cuộc họp từ dữ liệu đầu vào thuộc doanh nghiệp/dự án của người dùng."""
-    if current_user.role == UserRole.REVIEWER:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "MEETING_WRITE_FORBIDDEN",
-                "message": "Vai trò Người xem không có quyền tạo cuộc họp mới.",
-            },
-        )
+    """Tạo cuộc họp từ dữ liệu đầu vào thuộc doanh nghiệp/dự án (chỉ ADMIN hoặc MANAGER)."""
     if request.project_id:
         await project_service.require_project_access(
             current_user, request.project_id, require_write=True
@@ -179,7 +180,7 @@ async def get_meeting(
 async def update_meeting(
     meeting_id: str,
     request: UpdateMeetingRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> MeetingResponse:
     """Cập nhật tiêu đề hoặc gắn/chuyển cuộc họp vào một Dự án."""
     record = await _record(meeting_id, current_user)
@@ -214,11 +215,11 @@ async def list_pipeline_stages(
 @router.delete("/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_meeting(
     meeting_id: str,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> None:
-    """Xóa tài sản lưu trữ và dữ liệu cuộc họp (chỉ người tạo, Manager dự án hoặc Quản trị viên)."""
+    """Xóa tài sản lưu trữ và dữ liệu cuộc họp (chỉ người tạo, Manager dự án hoặc Admin doanh nghiệp)."""
     record = await _record(meeting_id, current_user)
-    is_org_admin = current_user.role in {UserRole.OWNER, UserRole.ADMIN}
+    is_org_admin = current_user.role == UserRole.ADMIN
     is_creator = record.created_by == current_user.id
     if record.project_id:
         _, project_role = await project_service.require_project_access(
@@ -250,7 +251,7 @@ async def delete_meeting(
 @router.post("/{meeting_id}/recording/start", response_model=MeetingResponse)
 async def start_recording(
     meeting_id: str,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> MeetingResponse:
     """Chuyển cuộc họp sang trạng thái ghi âm và công bố thay đổi."""
     record = await _record(meeting_id, current_user)
@@ -267,7 +268,7 @@ async def start_recording(
 async def stop_recording(
     meeting_id: str,
     request: ProcessMeetingRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> ProcessMeetingResponse:
     """Dừng ghi âm và xử lý nội dung đã ghi theo yêu cầu."""
     return await process_meeting(meeting_id, request, current_user=current_user)
@@ -277,7 +278,7 @@ async def stop_recording(
 async def process_meeting(
     meeting_id: str,
     request: ProcessMeetingRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> ProcessMeetingResponse:
     """Kiểm tra và lưu đầu ra cuộc họp từ dữ liệu đầu vào có bằng chứng."""
     await _record(meeting_id, current_user)
@@ -295,7 +296,7 @@ async def process_meeting(
 @router.post("/{meeting_id}/pipeline", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
 async def dispatch_pipeline(
     meeting_id: str,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> PipelineDispatchResponse:
     """Đưa cuộc họp vào hàng đợi xử lý batch và trả trạng thái dispatch."""
     record = await _record(meeting_id, current_user)
@@ -329,7 +330,7 @@ async def dispatch_pipeline(
 @router.post("/{meeting_id}/summary/retry", response_model=PipelineDispatchResponse, status_code=status.HTTP_202_ACCEPTED)
 async def retry_summary(
     meeting_id: str,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> PipelineDispatchResponse:
     """Tạo biên bản từ bản ghi đã có hoặc chạy lại bước AI gặp lỗi."""
     record = await _record(meeting_id, current_user)
@@ -366,7 +367,7 @@ async def retry_summary(
 async def retry_diarization(
     meeting_id: str,
     request: DiarizationRetryRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> PipelineDispatchResponse:
     """Run the selected diarizer again, reusing saved audio and ASR."""
     capabilities = diarization_capabilities(settings.diarization_provider)
@@ -467,7 +468,7 @@ async def assign_speaker(
     meeting_id: str,
     speaker_label: str,
     request: AssignSpeakerRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> SpeakerIdentityResponse:
     """Gán thủ công một nhãn speaker (SPEAKER_XX) tới nhân viên, hồ sơ Danh bạ giọng nói hoặc tên hiển thị."""
     await _record(meeting_id, current_user)
@@ -519,7 +520,7 @@ async def enroll_meeting_speaker_voice(
     meeting_id: str,
     speaker_label: str,
     request: EnrollMeetingSpeakerRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> OrgVoiceProfileResponse:
     """Trích đoạn âm thanh của một nhãn người nói trong cuộc họp để lưu vào Danh bạ giọng nói và gán tên ngay."""
     from contextlib import suppress
@@ -617,7 +618,7 @@ async def enroll_meeting_speaker_voice(
 async def merge_speakers(
     meeting_id: str,
     request: SpeakerMergeRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> SpeakerMergeResponse:
     await _record(meeting_id, current_user)
     try:
@@ -638,7 +639,7 @@ async def merge_speakers(
 async def correct_utterance_speaker(
     meeting_id: str,
     request: SpeakerUtteranceCorrectionRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> SpeakerUtteranceCorrectionResponse:
     await _record(meeting_id, current_user)
     try:
@@ -675,7 +676,7 @@ async def list_assets(
 async def upload_asset(
     meeting_id: str,
     request: Request,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> AssetResponse:
     """Nhận media tải lên, kiểm tra chính sách và lưu tệp gốc."""
     await _record(meeting_id, current_user)
@@ -715,7 +716,7 @@ async def upload_asset(
 async def create_upload_session(
     meeting_id: str,
     request: UploadSessionRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> UploadSessionResponse:
     """Tạo phiên tải lên và URL ký trước cho media của cuộc họp."""
     await _record(meeting_id, current_user)
@@ -750,7 +751,7 @@ async def create_upload_session(
 async def complete_upload(
     meeting_id: str,
     request: UploadCompleteRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> AssetResponse:
     """Xác nhận tệp đã tải lên và gắn metadata vào cuộc họp."""
     await _record(meeting_id, current_user)
@@ -768,7 +769,7 @@ async def complete_upload(
 async def review_summary(
     meeting_id: str,
     request: ReviewRequest,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> MeetingResponse:
     """Ghi nhận chỉnh sửa của người duyệt đối với biên bản."""
     record = await _record(meeting_id, current_user)
@@ -790,7 +791,7 @@ async def review_summary(
 @router.post("/{meeting_id}/confirm", response_model=MeetingResponse)
 async def confirm_summary(
     meeting_id: str,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> MeetingResponse:
     """Chốt biên bản khi các điều kiện xác nhận được đáp ứng."""
     return await review_summary(meeting_id, ReviewRequest(decision="CONFIRM"), current_user=current_user)

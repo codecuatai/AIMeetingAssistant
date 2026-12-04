@@ -4,64 +4,78 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from core.security import hash_password
+from dependencies import identity_repository
 from main import app
 
 
-def _register_org(client: TestClient, email: str, org_name: str) -> tuple[str, str, dict[str, str]]:
-    res = client.post(
-        "/api/v1/auth/register-organization",
-        json={
-            "workspaceType": "ENTERPRISE",
-            "organizationName": org_name,
-            "departments": ["Kỹ thuật", "Kinh doanh"],
-            "adminEmail": email,
-            "password": "Password123!",
-            "displayName": "Admin Org",
-            "requireMemberApproval": False,
-            "requireVoiceEnrollment": False,
-        },
+def _bootstrap_org(client: TestClient, email: str, org_name: str) -> tuple[str, dict[str, str]]:
+    admin = identity_repository.create_organization_account(
+        workspace_type="ENTERPRISE",
+        organization_name=org_name,
+        departments=["Kỹ thuật", "Kinh doanh"],
+        email=email,
+        password_hash=hash_password("Password123!"),
+        display_name="Admin Org",
+        require_member_approval=False,
+        require_voice_enrollment=False,
+        role="ADMIN",
     )
-    assert res.status_code == 201, res.text
-    body = res.json()
-    return (
-        body["user"]["organizationId"],
-        body["user"]["companyCode"],
-        {"Authorization": f"Bearer {body['accessToken']}"},
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Password123!"},
     )
+    assert login.status_code == 200, login.text
+    return admin.organization_id, {"Authorization": f"Bearer {login.json()['accessToken']}"}
 
 
-def _register_member(
+def _provision_member(
     client: TestClient,
-    company_code: str,
+    admin_headers: dict[str, str],
     department_id: str,
     email: str,
     display_name: str,
+    *,
+    role: str = "MEMBER",
 ) -> tuple[str, dict[str, str]]:
     res = client.post(
-        "/api/v1/auth/register-member",
+        "/api/v1/org/members",
+        headers=admin_headers,
         json={
-            "companyCode": company_code,
-            "departmentId": department_id,
-            "email": email,
-            "password": "Password123!",
             "displayName": display_name,
+            "email": email,
+            "departmentId": department_id,
+            "role": role,
+            "temporaryPassword": "Password123!",
+            "mustChangePassword": False,
         },
     )
     assert res.status_code == 201, res.text
-    body = res.json()
-    return body["user"]["id"], {"Authorization": f"Bearer {body['accessToken']}"}
+    member_id = res.json()["member"]["userId"]
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Password123!"},
+    )
+    assert login.status_code == 200, login.text
+    return member_id, {"Authorization": f"Bearer {login.json()['accessToken']}"}
 
 
 def test_projects_permissions_rollup_and_project_rag() -> None:
     client = TestClient(app)
-    _org_id, code, admin_headers = _register_org(client, "proj-admin@example.com", "Công ty Dự án Test")
+    _org_id, admin_headers = _bootstrap_org(client, "proj-admin@example.com", "Công ty Dự án Test")
 
     org_detail = client.get("/api/v1/org", headers=admin_headers).json()
     dept_id = org_detail["departments"][0]["id"]
 
-    mgr_a_id, mgr_a_headers = _register_member(client, code, dept_id, "mgr-a@example.com", "Manager A")
-    mgr_b_id, mgr_b_headers = _register_member(client, code, dept_id, "mgr-b@example.com", "Manager B")
-    viewer_id, viewer_headers = _register_member(client, code, dept_id, "viewer@example.com", "Viewer A")
+    mgr_a_id, mgr_a_headers = _provision_member(
+        client, admin_headers, dept_id, "mgr-a@example.com", "Manager A", role="MANAGER"
+    )
+    mgr_b_id, mgr_b_headers = _provision_member(
+        client, admin_headers, dept_id, "mgr-b@example.com", "Manager B", role="MANAGER"
+    )
+    viewer_id, viewer_headers = _provision_member(
+        client, admin_headers, dept_id, "viewer@example.com", "Viewer A", role="MEMBER"
+    )
 
     # 1. Admin creates Project A (assigned to Manager A) and Project B (assigned to Manager B)
     proj_a_res = client.post(

@@ -28,7 +28,7 @@ export default function ProjectsPage() {
   const [creating, setCreating] = useState(false);
 
   const canCreate = Boolean(
-    user && (user.role === "OWNER" || user.role === "ADMIN" || user.role === "HOST"),
+    user && (user.role === "ADMIN" || user.role === "MANAGER"),
   );
 
   const loadData = useCallback(async () => {

@@ -10,7 +10,8 @@ import wave
 import pytest
 from fastapi.testclient import TestClient
 
-from dependencies import identity_service, object_storage
+from core.security import hash_password
+from dependencies import identity_repository, identity_service, object_storage
 from main import app
 from modules.voice import enrollment as voice_enrollment_module
 
@@ -35,20 +36,23 @@ async def _fake_embed(_pcm: bytes, _sr: int) -> list[float]:
 
 
 def _register_org(client: TestClient, email: str, org_name: str) -> tuple[str, dict[str, str]]:
-    res = client.post(
-        "/api/v1/auth/register-organization",
-        json={
-            "workspaceType": "ENTERPRISE",
-            "organizationName": org_name,
-            "departments": ["Kỹ thuật"],
-            "adminEmail": email,
-            "password": "Password123!",
-            "displayName": "Manager Demo",
-        },
+    admin = identity_repository.create_organization_account(
+        workspace_type="ENTERPRISE",
+        organization_name=org_name,
+        departments=["Kỹ thuật"],
+        email=email,
+        password_hash=hash_password("Password123!"),
+        display_name="Manager Demo",
+        require_member_approval=False,
+        require_voice_enrollment=False,
+        role="ADMIN",
     )
-    assert res.status_code == 201, res.text
-    body = res.json()
-    return body["user"]["organizationId"], {"Authorization": f"Bearer {body['accessToken']}"}
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Password123!"},
+    )
+    assert login.status_code == 200, login.text
+    return admin.organization_id, {"Authorization": f"Bearer {login.json()['accessToken']}"}
 
 
 def test_voice_directory_crud_and_cross_org_isolation(monkeypatch: pytest.MonkeyPatch) -> None:

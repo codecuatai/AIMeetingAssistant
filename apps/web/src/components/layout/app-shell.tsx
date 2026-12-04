@@ -9,6 +9,7 @@ import {
   Briefcase,
   Building2,
   FolderKanban,
+  KeyRound,
   LogIn,
   LogOut,
   Menu,
@@ -168,6 +169,7 @@ export function AppShell({
   );
 
   const isOverviewActive = pathname === "/meetings";
+  const canManageMeetings = user?.role === "ADMIN" || user?.role === "MANAGER";
 
   const renderRailContent = (isMobileDrawer: boolean) => (
     <>
@@ -201,10 +203,12 @@ export function AppShell({
         )}
       </div>
 
-      <Link className={styles.primaryAction} href={"/meetings/new" as Route}>
-        <Plus size={16} />
-        <span>Cuộc họp mới</span>
-      </Link>
+      {canManageMeetings && (
+        <Link className={styles.primaryAction} href={"/meetings/new" as Route}>
+          <Plus size={16} />
+          <span>Cuộc họp mới</span>
+        </Link>
+      )}
 
       <nav className={styles.navList} aria-label="Điều hướng chính">
         {user && user.membershipStatus === "ACTIVE" && (
@@ -246,13 +250,22 @@ export function AppShell({
             <span>Danh bạ giọng nói</span>
           </Link>
         )}
-        {user && (user.role === "OWNER" || user.role === "ADMIN") && (
+        {user && user.role === "ADMIN" && (
           <Link
             className={`${styles.navItem} ${pathname === "/org/admin" ? styles.active : ""}`}
             href={"/org/admin" as Route}
           >
             <Building2 size={16} />
-            <span>Thành viên &amp; Cài đặt</span>
+            <span>Quản trị doanh nghiệp</span>
+          </Link>
+        )}
+        {user && (
+          <Link
+            className={`${styles.navItem} ${pathname === "/account/password" ? styles.active : ""}`}
+            href={"/account/password" as Route}
+          >
+            <KeyRound size={16} />
+            <span>Đổi mật khẩu</span>
           </Link>
         )}
       </nav>
@@ -359,7 +372,7 @@ export function AppShell({
           >
             {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
           </button>
-          {pathname !== "/meetings/new" && (
+          {canManageMeetings && pathname !== "/meetings/new" && (
             <Link className="btn btn-primary btn-sm" href={"/meetings/new" as Route}>
               <Plus size={14} />
               <span>Tạo mới</span>

@@ -7,7 +7,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.router import api_router
 from core.config import settings
-from dependencies import chat_broker, chat_repository, meeting_repository, object_storage
+from dependencies import (
+    chat_broker,
+    chat_repository,
+    chat_service,
+    identity_service,
+    meeting_repository,
+    object_storage,
+)
 
 
 @asynccontextmanager
@@ -19,6 +26,17 @@ async def lifespan(_: FastAPI):
     chat_init = getattr(chat_repository, "initialize", None)
     if chat_init is not None:
         await chat_init()
+    if settings.bootstrap_admin_email and settings.bootstrap_admin_password:
+        bootstrapped = await identity_service.ensure_bootstrap_admin(
+            organization_name=settings.bootstrap_org_name,
+            email=settings.bootstrap_admin_email,
+            password=settings.bootstrap_admin_password,
+            display_name=settings.bootstrap_admin_name,
+        )
+        if bootstrapped is not None:
+            await chat_service.on_organization_created(
+                bootstrapped.organization_id, created_by=bootstrapped.id
+            )
     await chat_broker.start()
     storage_initialize = getattr(object_storage, "initialize", None)
     if storage_initialize is not None:
