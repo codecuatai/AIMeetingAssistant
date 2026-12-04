@@ -86,3 +86,4 @@ class UserRecord:
     membership_status: str = "ACTIVE"
     voice_enrollment_required: bool = False
     voice_enrollment_completed: bool = False
+    must_change_password: bool = False

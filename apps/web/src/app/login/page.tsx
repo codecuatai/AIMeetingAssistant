@@ -14,7 +14,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = searchParams.get("redirect") || "/projects";
-  const { login, error, clearError, isAuthenticated } = useAuth();
+  const { user, login, error, clearError, isAuthenticated } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,18 +23,26 @@ function LoginForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      router.replace(redirectTarget as Route);
+    if (isAuthenticated && user) {
+      if (user.mustChangePassword) {
+        router.replace("/account/password" as Route);
+      } else {
+        router.replace(redirectTarget as Route);
+      }
     }
-  }, [isAuthenticated, redirectTarget, router]);
+  }, [isAuthenticated, user, redirectTarget, router]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!email.trim() || !password) return;
     setIsSubmitting(true);
     try {
-      await login({ email: email.trim(), password });
-      router.push(redirectTarget as Route);
+      const loggedInUser = await login({ email: email.trim(), password });
+      if (loggedInUser.mustChangePassword) {
+        router.push("/account/password" as Route);
+      } else {
+        router.push(redirectTarget as Route);
+      }
     } catch {
       // Lỗi được lưu trong auth context để hiển thị trên giao diện.
     } finally {
@@ -140,8 +148,8 @@ function LoginForm() {
           </div>
           {showForgotHelp && (
             <div className={styles.noticeBanner} role="status" style={{ marginTop: 6 }}>
-              Vui lòng liên hệ Quản trị viên tổ chức (Chủ doanh nghiệp / Quản lý) để được cấp lại
-              mật khẩu đăng nhập nội bộ.
+              Vui lòng liên hệ <strong>Admin doanh nghiệp</strong> để được đặt lại mật khẩu tạm đăng
+              nhập nội bộ.
             </div>
           )}
         </div>
@@ -170,17 +178,7 @@ function LoginForm() {
 
       <div className={styles.footerLinks}>
         <span>
-          Chưa có tài khoản?{" "}
-          <Link
-            href={
-              (searchParams.get("redirect")
-                ? `/register?redirect=${encodeURIComponent(redirectTarget)}`
-                : "/register") as Route
-            }
-            className={styles.inlineLink}
-          >
-            Tạo tài khoản mới
-          </Link>
+          Tài khoản được cấp nội bộ bởi <strong>Admin doanh nghiệp</strong>.
         </span>
         <Link href="/" className={styles.backHome}>
           <ArrowLeft size={13} />

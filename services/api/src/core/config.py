@@ -76,7 +76,12 @@ class Settings(BaseSettings):
     default_organization_slug: str = "local"
     default_organization_name: str = "Local organization"
     default_user_email: str = "owner@local.invalid"
-    default_user_name: str = "Local Owner"
+    default_user_name: str = "Local Admin"
+    public_registration_enabled: bool = False
+    bootstrap_org_name: str = "Doanh nghiệp mặc định"
+    bootstrap_admin_email: str = ""
+    bootstrap_admin_password: str = Field(default="", repr=False)
+    bootstrap_admin_name: str = "Quản trị viên"
 
     model_config = SettingsConfigDict(env_file=str(DEFAULT_ENV_FILE), env_file_encoding="utf-8", extra="ignore")
 

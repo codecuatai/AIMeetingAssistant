@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  KeyRound,
   Loader2,
   MessageSquare,
   Mic,
@@ -23,6 +24,7 @@ import {
   Square,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
   Volume2,
   X,
@@ -59,7 +61,24 @@ export default function OrgAdminPage() {
   const [orgNameDraft, setOrgNameDraft] = useState("");
   const [orgSaveNotice, setOrgSaveNotice] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
+
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberEmail, setNewMemberEmail] = useState("");
+  const [newMemberDeptId, setNewMemberDeptId] = useState("");
+  const [newMemberRole, setNewMemberRole] = useState<UserRole>("MEMBER");
+  const [newMemberTempPassword, setNewMemberTempPassword] = useState("");
+  const [newMemberMustChange, setNewMemberMustChange] = useState(true);
+
+  const [issuedCredential, setIssuedCredential] = useState<{
+    title: string;
+    displayName: string;
+    email: string;
+    temporaryPassword: string;
+    mustChangePassword: boolean;
+  } | null>(null);
+  const [copiedCredential, setCopiedCredential] = useState(false);
+  const [memberToResetPassword, setMemberToResetPassword] = useState<OrganizationMember | null>(null);
 
   const [memberToRemove, setMemberToRemove] = useState<OrganizationMember | null>(null);
   const [deptToDelete, setDeptToDelete] = useState<DepartmentAdmin | null>(null);
@@ -126,13 +145,17 @@ export default function OrgAdminPage() {
     }
   };
 
-  const isOrgAdmin = user?.role === "OWNER" || user?.role === "ADMIN";
+  const isOrgAdmin = user?.role === "ADMIN";
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.replace("/login?redirect=/org/admin" as Route);
+      return;
     }
-  }, [isLoading, isAuthenticated, router]);
+    if (!isLoading && isAuthenticated && user?.mustChangePassword) {
+      router.replace("/account/password" as Route);
+    }
+  }, [isLoading, isAuthenticated, user, router]);
 
   const loadData = useCallback(async () => {
     if (!isAuthenticated || !isOrgAdmin) return;
@@ -160,38 +183,91 @@ export default function OrgAdminPage() {
     void loadData();
   }, [loadData]);
 
-  const handleCopyCode = async () => {
-    if (!org?.companyCode) return;
-    await navigator.clipboard.writeText(org.companyCode).catch(() => undefined);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
-  };
-
-  const handleRotateCode = async () => {
-    setBusyAction(true);
-    setError(null);
-    try {
-      const updated = await api.rotateCompanyCode();
-      setOrg(updated);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Không thể tạo lại mã doanh nghiệp.");
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const handleTogglePolicy = async (field: "requireMemberApproval" | "requireVoiceEnrollment") => {
+  const handleToggleVoicePolicy = async () => {
     if (!org) return;
     setBusyAction(true);
     setError(null);
     try {
-      const updated = await api.updateOrganization({ [field]: !org[field] });
+      const updated = await api.updateOrganization({
+        requireVoiceEnrollment: !org.requireVoiceEnrollment,
+      });
       setOrg(updated);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Không thể cập nhật chính sách.");
     } finally {
       setBusyAction(false);
     }
+  };
+
+  const handleCreateMemberSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!newMemberName.trim() || !newMemberEmail.trim()) return;
+    setBusyAction(true);
+    setError(null);
+    try {
+      const created = await api.createMember({
+        displayName: newMemberName.trim(),
+        email: newMemberEmail.trim(),
+        departmentId: newMemberDeptId || null,
+        role: newMemberRole,
+        temporaryPassword: newMemberTempPassword.trim() || null,
+        mustChangePassword: newMemberMustChange,
+      });
+      setCreateModalOpen(false);
+      setNewMemberName("");
+      setNewMemberEmail("");
+      setNewMemberDeptId("");
+      setNewMemberRole("MEMBER");
+      setNewMemberTempPassword("");
+      setNewMemberMustChange(true);
+      setIssuedCredential({
+        title: "Đã tạo tài khoản nhân viên thành công",
+        displayName: created.member.displayName,
+        email: created.member.email,
+        temporaryPassword: created.temporaryPassword,
+        mustChangePassword: Boolean(created.member.mustChangePassword),
+      });
+      setCopiedCredential(false);
+      await loadData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể tạo tài khoản nhân viên.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleConfirmResetPassword = async () => {
+    if (!memberToResetPassword) return;
+    setBusyAction(true);
+    setError(null);
+    try {
+      const result = await api.resetMemberPassword(memberToResetPassword.userId, {
+        mustChangePassword: true,
+      });
+      const targetName = memberToResetPassword.displayName;
+      setMemberToResetPassword(null);
+      setIssuedCredential({
+        title: "Đã đặt lại mật khẩu tạm",
+        displayName: targetName,
+        email: result.email,
+        temporaryPassword: result.temporaryPassword,
+        mustChangePassword: result.mustChangePassword,
+      });
+      setCopiedCredential(false);
+      await loadData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không thể đặt lại mật khẩu cho nhân viên.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleCopyIssuedCredential = async () => {
+    if (!issuedCredential) return;
+    const text = `Email: ${issuedCredential.email}\nMật khẩu tạm: ${issuedCredential.temporaryPassword}`;
+    await navigator.clipboard.writeText(text).catch(() => undefined);
+    setCopiedCredential(true);
+    setTimeout(() => setCopiedCredential(false), 2500);
   };
 
   const handleSaveOrgName = async (event: React.FormEvent) => {
@@ -212,8 +288,8 @@ export default function OrgAdminPage() {
     }
   };
 
-  const ownerCount = members.filter(
-    (m) => m.role === "OWNER" && m.membershipStatus === "ACTIVE",
+  const adminCount = members.filter(
+    (m) => m.role === "ADMIN" && m.membershipStatus === "ACTIVE",
   ).length;
 
   const filteredMembers = members.filter((m) => {
@@ -316,21 +392,36 @@ export default function OrgAdminPage() {
       <div className={styles.page}>
         <header className={styles.header}>
           <div>
-            <h1>Thành viên &amp; Cài đặt</h1>
+            <h1>Quản trị doanh nghiệp &amp; Nhân sự</h1>
             <p>
-              Quản lý mã mời, phòng ban, phê duyệt nhân viên và cấu hình không gian làm việc{" "}
+              Cấp tài khoản nội bộ, phân quyền 3 vai trò, quản lý phòng ban và cấu hình không gian làm việc{" "}
               <strong>{org?.organizationName ?? user.organizationName}</strong>.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => void loadData()}
-            disabled={loading}
-          >
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            <span>Làm mới</span>
-          </button>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            {isOrgAdmin && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setError(null);
+                  setCreateModalOpen(true);
+                }}
+              >
+                <UserPlus size={14} />
+                <span>Tạo tài khoản nhân viên</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void loadData()}
+              disabled={loading}
+            >
+              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+              <span>Làm mới</span>
+            </button>
+          </div>
         </header>
 
         {!isOrgAdmin ? (
@@ -340,8 +431,8 @@ export default function OrgAdminPage() {
               <strong>Không đủ quyền truy cập</strong>
             </div>
             <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
-              Chỉ tài khoản Quản trị viên nội bộ (`ADMIN` / `OWNER`) của doanh nghiệp mới có thể
-              quản lý phòng ban và nhân sự.
+              Chỉ tài khoản <strong>Admin doanh nghiệp</strong> (`ADMIN`) mới có thể cấp tài khoản,
+              quản lý phòng ban và phân quyền nhân sự.
             </p>
           </div>
         ) : (
@@ -364,68 +455,47 @@ export default function OrgAdminPage() {
                 <>
                   <div className={styles.topGrid}>
                     <section className={styles.card}>
-                      <h2 className={styles.cardTitle}>Mã doanh nghiệp / Mã mời nhân viên</h2>
-                      <div className={styles.codeBox}>
-                        <span className={styles.codeText}>{org.companyCode}</span>
-                        <div className={styles.cellActions}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={handleCopyCode}
-                          >
-                            {copiedCode ? (
-                              <Check size={14} color="var(--status-ok)" />
-                            ) : (
-                              <Copy size={14} />
-                            )}
-                            <span>{copiedCode ? "Đã chép" : "Sao chép"}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={handleRotateCode}
-                            disabled={busyAction}
-                          >
-                            <RefreshCw size={14} />
-                            <span>Đổi mã mới</span>
-                          </button>
-                        </div>
-                      </div>
+                      <h2 className={styles.cardTitle}>Tổng quan doanh nghiệp</h2>
+                      <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+                        Đăng ký công khai đã được tắt. Mọi tài khoản nhân viên đều do Admin doanh nghiệp
+                        trực tiếp khởi tạo và cấp mật khẩu tạm.
+                      </p>
                       <div className={styles.statRow}>
                         <span>
                           Đang hoạt động: <strong>{org.memberCount}</strong>
                         </span>
                         <span>
-                          Chờ duyệt: <strong>{org.pendingCount}</strong>
-                        </span>
-                        <span>
                           Phòng ban: <strong>{org.departments.length}</strong>
                         </span>
+                        {org.pendingCount > 0 && (
+                          <span>
+                            Chờ duyệt: <strong>{org.pendingCount}</strong>
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            setError(null);
+                            setCreateModalOpen(true);
+                          }}
+                        >
+                          <UserPlus size={14} />
+                          <span>Cấp tài khoản nhân viên mới</span>
+                        </button>
                       </div>
                     </section>
 
                     <section className={styles.card}>
-                      <h2 className={styles.cardTitle}>Chính sách tham gia</h2>
-                      <div className={styles.toggleRow}>
-                        <div>
-                          <strong>Yêu cầu Quản lý duyệt nhân viên mới</strong>
-                          <small>Nhân viên nhập mã mời sẽ chờ duyệt trước khi vào không gian họp.</small>
-                        </div>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${org.requireMemberApproval ? "btn-primary" : "btn-secondary"}`}
-                          onClick={() => handleTogglePolicy("requireMemberApproval")}
-                          disabled={busyAction}
-                        >
-                          {org.requireMemberApproval ? "Đang bật" : "Đang tắt"}
-                        </button>
-                      </div>
+                      <h2 className={styles.cardTitle}>Chính sách giọng nói</h2>
                       <div className={styles.toggleRow}>
                         <div>
                           <strong>Bắt buộc nhân viên tự thu mẫu giọng nói</strong>
                           <small>
-                            Áp dụng cho nhân viên đăng nhập bằng tài khoản (Quản trị viên được miễn).
-                            Hoặc bạn có thể tự thêm giọng bất kỳ ai trong{" "}
+                            Áp dụng cho Quản lý &amp; Nhân viên khi đăng nhập (Admin doanh nghiệp được miễn).
+                            Hoặc bạn có thể thêm giọng bất kỳ ai trong{" "}
                             <button
                               type="button"
                               style={{
@@ -447,7 +517,7 @@ export default function OrgAdminPage() {
                         <button
                           type="button"
                           className={`btn btn-sm ${org.requireVoiceEnrollment ? "btn-primary" : "btn-secondary"}`}
-                          onClick={() => handleTogglePolicy("requireVoiceEnrollment")}
+                          onClick={() => void handleToggleVoicePolicy()}
                           disabled={busyAction}
                         >
                           {org.requireVoiceEnrollment ? "Đang bật" : "Đang tắt"}
@@ -586,13 +656,22 @@ export default function OrgAdminPage() {
                           </thead>
                           <tbody>
                             {filteredMembers.map((member) => {
-                              const isSelfSoleOwner =
-                                member.userId === user.id && member.role === "OWNER" && ownerCount <= 1;
+                              const isSelfSoleAdmin =
+                                member.userId === user.id && member.role === "ADMIN" && adminCount <= 1;
                               return (
                               <tr key={member.userId}>
                                 <td>
                                   <strong>{member.displayName}</strong>
                                   <div className="field-hint">{member.email}</div>
+                                  {member.mustChangePassword && member.membershipStatus === "ACTIVE" && (
+                                    <span
+                                      className="status-badge is-accent"
+                                      style={{ marginTop: 4 }}
+                                      title="Nhân viên sẽ được yêu cầu đổi mật khẩu tạm ở lần đăng nhập kế tiếp"
+                                    >
+                                      Chờ đổi mật khẩu
+                                    </span>
+                                  )}
                                 </td>
                                 <td>
                                   {member.membershipStatus === "REMOVED" ? (
@@ -624,19 +703,17 @@ export default function OrgAdminPage() {
                                       onChange={(e) =>
                                         void handleChangeMemberRole(member, e.target.value as UserRole)
                                       }
-                                      disabled={busyAction || isSelfSoleOwner}
+                                      disabled={busyAction || isSelfSoleAdmin}
                                       title={
-                                        isSelfSoleOwner
-                                          ? "Cần ít nhất 1 Chủ doanh nghiệp hoạt động trong tổ chức"
+                                        isSelfSoleAdmin
+                                          ? "Cần ít nhất 1 Admin doanh nghiệp hoạt động trong tổ chức"
                                           : "Phân quyền vai trò cho thành viên"
                                       }
                                       aria-label={`Vai trò của ${member.displayName}`}
                                     >
-                                      <option value="OWNER">Chủ doanh nghiệp</option>
-                                      <option value="ADMIN">Quản lý</option>
-                                      <option value="HOST">Điều phối họp</option>
-                                      <option value="PARTICIPANT">Nhân viên</option>
-                                      <option value="REVIEWER">Người xem</option>
+                                      <option value="ADMIN">Admin doanh nghiệp</option>
+                                      <option value="MANAGER">Quản lý</option>
+                                      <option value="MEMBER">Nhân viên</option>
                                     </select>
                                   )}
                                 </td>
@@ -749,15 +826,27 @@ export default function OrgAdminPage() {
                                       <span className="field-hint">(Bạn)</span>
                                     ) : (
                                       member.membershipStatus !== "REMOVED" && (
-                                        <button
-                                          type="button"
-                                          className="btn btn-ghost btn-sm"
-                                          onClick={() => setMemberToRemove(member)}
-                                          disabled={busyAction}
-                                        >
-                                          <Trash2 size={14} color="var(--status-err)" />
-                                          <span>Xóa</span>
-                                        </button>
+                                        <>
+                                          <button
+                                            type="button"
+                                            className="btn btn-secondary btn-sm"
+                                            onClick={() => setMemberToResetPassword(member)}
+                                            disabled={busyAction}
+                                            title="Cấp mật khẩu tạm mới cho nhân viên này"
+                                          >
+                                            <KeyRound size={13} />
+                                            <span>Đặt lại MK</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="btn btn-ghost btn-sm"
+                                            onClick={() => setMemberToRemove(member)}
+                                            disabled={busyAction}
+                                          >
+                                            <Trash2 size={14} color="var(--status-err)" />
+                                            <span>Xóa</span>
+                                          </button>
+                                        </>
                                       )
                                     )}
                                   </div>
@@ -769,7 +858,7 @@ export default function OrgAdminPage() {
                         </table>
                       </div>
                       <p className="field-hint" style={{ margin: "10px 0 0", fontSize: "var(--text-xs)" }}>
-                        <strong>Giải thích vai trò:</strong> Chủ doanh nghiệp / Quản lý (toàn quyền tổ chức) · Điều phối họp (tạo dự án &amp; cuộc họp) · Nhân viên (tham gia &amp; sửa biên bản) · Người xem (chỉ xem &amp; hỏi đáp).
+                        <strong>Giải thích 3 vai trò:</strong> Admin doanh nghiệp (toàn quyền tổ chức, phòng ban, cấp tài khoản) · Quản lý (tạo &amp; chủ trì cuộc họp, tạo dự án, duyệt biên bản) · Nhân viên (xem cuộc họp được phân quyền, cập nhật đầu việc, hỏi đáp AI &amp; chat nội bộ).
                       </p>
                     </section>
                   ) : activeTab === "departments" ? (
@@ -939,6 +1028,198 @@ export default function OrgAdminPage() {
         onConfirm={() => void handleDeleteDepartment()}
         onCancel={() => setDeptToDelete(null)}
       />
+
+      <ConfirmDialog
+        open={Boolean(memberToResetPassword)}
+        title="Đặt lại mật khẩu tạm cho nhân viên?"
+        description={
+          memberToResetPassword
+            ? `Hệ thống sẽ sinh mật khẩu tạm mới cho ${memberToResetPassword.displayName} (${memberToResetPassword.email}) và yêu cầu đổi mật khẩu ở lần đăng nhập kế tiếp.`
+            : ""
+        }
+        confirmLabel="Tạo mật khẩu tạm mới"
+        busy={busyAction}
+        onConfirm={() => void handleConfirmResetPassword()}
+        onCancel={() => setMemberToResetPassword(null)}
+      />
+
+      {createModalOpen && (
+        <div
+          className={styles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-member-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !busyAction) {
+              setCreateModalOpen(false);
+            }
+          }}
+        >
+          <div className={styles.modalCard}>
+            <h3 id="create-member-title">Tạo tài khoản nhân viên mới</h3>
+            <p>
+              Tài khoản được kích hoạt ngay ở trạng thái <strong>Đang hoạt động</strong> và tự động
+              tham gia nhóm chat doanh nghiệp / phòng ban.
+            </p>
+            <form
+              onSubmit={(e) => void handleCreateMemberSubmit(e)}
+              style={{ display: "grid", gap: 12 }}
+            >
+              <label style={{ display: "grid", gap: 4, fontSize: "var(--text-xs)" }}>
+                <span>Họ và tên *</span>
+                <input
+                  type="text"
+                  className="input-control"
+                  required
+                  placeholder="Ví dụ: Nguyễn Văn An"
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  disabled={busyAction}
+                />
+              </label>
+              <label style={{ display: "grid", gap: 4, fontSize: "var(--text-xs)" }}>
+                <span>Email đăng nhập *</span>
+                <input
+                  type="email"
+                  className="input-control"
+                  required
+                  placeholder="an.nguyen@congty.vn"
+                  value={newMemberEmail}
+                  onChange={(e) => setNewMemberEmail(e.target.value)}
+                  disabled={busyAction}
+                />
+              </label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <label style={{ display: "grid", gap: 4, fontSize: "var(--text-xs)" }}>
+                  <span>Vai trò</span>
+                  <select
+                    className="input-control"
+                    value={newMemberRole}
+                    onChange={(e) => setNewMemberRole(e.target.value as UserRole)}
+                    disabled={busyAction}
+                  >
+                    <option value="MEMBER">Nhân viên</option>
+                    <option value="MANAGER">Quản lý</option>
+                    <option value="ADMIN">Admin doanh nghiệp</option>
+                  </select>
+                </label>
+                <label style={{ display: "grid", gap: 4, fontSize: "var(--text-xs)" }}>
+                  <span>Phòng ban</span>
+                  <select
+                    className="input-control"
+                    value={newMemberDeptId}
+                    onChange={(e) => setNewMemberDeptId(e.target.value)}
+                    disabled={busyAction}
+                  >
+                    <option value="">Chưa gắn phòng ban</option>
+                    {org?.departments.map((dept) => (
+                      <option key={dept.id} value={dept.id}>
+                        {dept.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label style={{ display: "grid", gap: 4, fontSize: "var(--text-xs)" }}>
+                <span>Mật khẩu tạm (để trống để hệ thống tự sinh ngẫu nhiên)</span>
+                <input
+                  type="text"
+                  className="input-control"
+                  minLength={8}
+                  placeholder="Tự động sinh mật khẩu mạnh 12 ký tự"
+                  value={newMemberTempPassword}
+                  onChange={(e) => setNewMemberTempPassword(e.target.value)}
+                  disabled={busyAction}
+                />
+              </label>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: "var(--text-xs)",
+                  color: "var(--ink-secondary)",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={newMemberMustChange}
+                  onChange={(e) => setNewMemberMustChange(e.target.checked)}
+                  disabled={busyAction}
+                />
+                <span>Bắt buộc nhân viên đổi mật khẩu ở lần đăng nhập đầu tiên</span>
+              </label>
+              <div className={styles.modalActions}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setCreateModalOpen(false)}
+                  disabled={busyAction}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={busyAction || !newMemberName.trim() || !newMemberEmail.trim()}
+                >
+                  {busyAction ? "Đang tạo..." : "Tạo tài khoản"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {issuedCredential && (
+        <div
+          className={styles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="issued-credential-title"
+        >
+          <div className={styles.modalCard}>
+            <h3 id="issued-credential-title">{issuedCredential.title}</h3>
+            <p>
+              Gửi thông tin đăng nhập bên dưới cho <strong>{issuedCredential.displayName}</strong>.
+              Mật khẩu tạm này chỉ hiển thị <strong>duy nhất 1 lần</strong>.
+            </p>
+            <div className={styles.codeBox} style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+              <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+                Email: <strong style={{ color: "var(--ink-primary)" }}>{issuedCredential.email}</strong>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span className={styles.codeText} style={{ fontSize: "var(--text-md)" }}>
+                  {issuedCredential.temporaryPassword}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleCopyIssuedCredential()}
+                >
+                  {copiedCredential ? <Check size={14} color="var(--status-ok)" /> : <Copy size={14} />}
+                  <span>{copiedCredential ? "Đã sao chép" : "Sao chép"}</span>
+                </button>
+              </div>
+            </div>
+            {issuedCredential.mustChangePassword && (
+              <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>
+                Nhân viên sẽ được chuyển tới màn hình đổi mật khẩu ngay khi đăng nhập lần đầu.
+              </p>
+            )}
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setIssuedCredential(null)}
+              >
+                Tôi đã lưu lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {memberToResetVoice && (
         <div

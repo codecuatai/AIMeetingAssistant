@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { ActionItem, DecisionItem, OrgVoiceProfile, ProjectSummary } from "@ai-meeting/contracts";
 import type { MeetingFixture, MeetingTab } from "../../features/meetings/model";
 import { api } from "../../features/meetings/api";
+import { useAuth } from "../../features/auth/auth-context";
 import { AppShell } from "../layout/app-shell";
 import { AudioProcessingPanel } from "./AudioProcessingPanel";
 import { MeetingHeader, type ExportActionKind } from "./MeetingHeader";
@@ -275,6 +276,8 @@ export function MeetingWorkspace({
   onRefresh?: () => Promise<void>;
   onDelete: () => Promise<void>;
 }) {
+  const { user } = useAuth();
+  const canManageMeeting = user?.role === "ADMIN" || user?.role === "MANAGER";
   const [currentFixture, setCurrentFixture] = useState(fixture);
   const [activeTab, setActiveTab] = useState<MeetingTab>(() =>
     tabFromHash(defaultTabForFixture(fixture)),
@@ -682,6 +685,7 @@ export function MeetingWorkspace({
             onExport={exportMeeting}
             onDelete={onDelete}
             isSaving={false}
+            canManageMeeting={canManageMeeting}
           />
 
           <div className={styles.tabRailWrap}>

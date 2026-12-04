@@ -2,7 +2,50 @@
 
 from fastapi.testclient import TestClient
 
+from core.config import settings
 from main import app
+
+
+def test_public_registration_and_lookup_disabled_by_default() -> None:
+    """Mặc định chế độ doanh nghiệp tắt hoàn toàn tự đăng ký công khai và tra cứu mã công ty."""
+    with TestClient(app) as client:
+        for path, payload in (
+            (
+                "/api/v1/auth/register",
+                {
+                    "email": "blocked1@local.dev",
+                    "password": "Password123!",
+                    "displayName": "Blocked",
+                },
+            ),
+            (
+                "/api/v1/auth/register-organization",
+                {
+                    "workspaceType": "ENTERPRISE",
+                    "organizationName": "Blocked Corp",
+                    "departments": ["IT"],
+                    "adminEmail": "blocked2@local.dev",
+                    "password": "Password123!",
+                    "displayName": "Blocked Admin",
+                },
+            ),
+            (
+                "/api/v1/auth/register-member",
+                {
+                    "companyCode": "ENT-TEST",
+                    "email": "blocked3@local.dev",
+                    "password": "Password123!",
+                    "displayName": "Blocked Member",
+                },
+            ),
+        ):
+            resp = client.post(path, json=payload)
+            assert resp.status_code == 403, f"{path}: {resp.text}"
+            assert resp.json()["detail"]["code"] == "REGISTRATION_DISABLED"
+
+        lookup = client.get("/api/v1/organizations/lookup?code=ENT-TEST")
+        assert lookup.status_code == 403
+        assert lookup.json()["detail"]["code"] == "REGISTRATION_DISABLED"
 
 
 def test_login_success() -> None:
@@ -21,7 +64,7 @@ def test_login_success() -> None:
         assert data["tokenType"] == "Bearer"
         assert data["user"]["email"] == "duy.lead@local.dev"
         assert data["user"]["displayName"] == "Duy Lead"
-        assert data["user"]["role"] == "OWNER"
+        assert data["user"]["role"] == "ADMIN"
 
 
 def test_login_invalid_password() -> None:
@@ -52,8 +95,9 @@ def test_login_nonexistent_email() -> None:
         assert response.json()["detail"]["code"] == "INVALID_CREDENTIALS"
 
 
-def test_register_and_authenticate_flow() -> None:
-    """Kiểm tra đăng ký and authenticate flow theo hợp đồng của hệ thống."""
+def test_register_and_authenticate_flow(monkeypatch) -> None:
+    """Kiểm tra đăng ký and authenticate flow khi bật public_registration_enabled."""
+    monkeypatch.setattr(settings, "public_registration_enabled", True)
     with TestClient(app) as client:
         # Register new user
         reg_response = client.post(
@@ -94,8 +138,9 @@ def test_register_and_authenticate_flow() -> None:
         assert "accessToken" in login_response.json()
 
 
-def test_register_duplicate_email() -> None:
-    """Kiểm tra đăng ký duplicate email theo hợp đồng của hệ thống."""
+def test_register_duplicate_email(monkeypatch) -> None:
+    """Kiểm tra đăng ký duplicate email khi bật public_registration_enabled."""
+    monkeypatch.setattr(settings, "public_registration_enabled", True)
     with TestClient(app) as client:
         response = client.post(
             "/api/v1/auth/register",
@@ -128,8 +173,9 @@ def test_get_me_invalid_token() -> None:
         assert response.json()["detail"]["code"] == "AUTH_REQUIRED"
 
 
-def test_register_enterprise_lookup_and_member_pending_flow() -> None:
-    """Kiểm tra đăng ký doanh nghiệp, tra cứu mã và nhân viên tự đăng ký vào phòng ban."""
+def test_register_enterprise_lookup_and_member_pending_flow(monkeypatch) -> None:
+    """Kiểm tra đăng ký doanh nghiệp, tra cứu mã và nhân viên tự đăng ký khi bật chế độ mở."""
+    monkeypatch.setattr(settings, "public_registration_enabled", True)
     with TestClient(app) as client:
         org_resp = client.post(
             "/api/v1/auth/register-organization",
@@ -192,7 +238,7 @@ def test_register_enterprise_lookup_and_member_pending_flow() -> None:
         assert member_resp.status_code == 201, member_resp.text
         member_data = member_resp.json()
         member_user = member_data["user"]
-        assert member_user["role"] == "PARTICIPANT"
+        assert member_user["role"] == "MEMBER"
         assert member_user["departmentId"] == it_dept_id
         assert member_user["departmentName"] == "Ban Công nghệ thông tin"
         assert member_user["membershipStatus"] == "PENDING"
@@ -210,8 +256,9 @@ def test_register_enterprise_lookup_and_member_pending_flow() -> None:
         assert me_resp.json()["departmentName"] == "Ban Công nghệ thông tin"
 
 
-def test_register_enterprise_requires_department() -> None:
+def test_register_enterprise_requires_department(monkeypatch) -> None:
     """Doanh nghiệp không khai báo phòng ban sẽ bị từ chối với 422."""
+    monkeypatch.setattr(settings, "public_registration_enabled", True)
     with TestClient(app) as client:
         resp = client.post(
             "/api/v1/auth/register-organization",
@@ -227,8 +274,9 @@ def test_register_enterprise_requires_department() -> None:
         assert resp.status_code == 422
 
 
-def test_register_team_and_member_join_flow() -> None:
+def test_register_team_and_member_join_flow(monkeypatch) -> None:
     """Teamwork tự do không bắt buộc phòng ban, vào thẳng ACTIVE và giọng nói tùy chọn."""
+    monkeypatch.setattr(settings, "public_registration_enabled", True)
     with TestClient(app) as client:
         team_resp = client.post(
             "/api/v1/auth/register-organization",
@@ -243,7 +291,7 @@ def test_register_team_and_member_join_flow() -> None:
         assert team_resp.status_code == 201, team_resp.text
         team_user = team_resp.json()["user"]
         team_code = team_user["companyCode"]
-        assert team_user["role"] == "OWNER"
+        assert team_user["role"] == "ADMIN"
         assert team_user["workspaceType"] == "TEAM"
         assert team_code.startswith("TEAM-")
 
@@ -263,18 +311,20 @@ def test_register_team_and_member_join_flow() -> None:
         assert member["departmentId"] is None
 
 
-def test_lookup_unknown_company_code_returns_404() -> None:
-    """Tra cứu mã doanh nghiệp không tồn tại trả về 404."""
+def test_lookup_unknown_company_code_returns_404(monkeypatch) -> None:
+    """Tra cứu mã doanh nghiệp không tồn tại trả về 404 khi bật chế độ mở."""
+    monkeypatch.setattr(settings, "public_registration_enabled", True)
     with TestClient(app) as client:
         resp = client.get("/api/v1/organizations/lookup?code=ENT-NOTFND")
         assert resp.status_code == 404
         assert resp.json()["detail"]["code"] == "ORGANIZATION_NOT_FOUND"
 
 
-def test_removed_member_is_blocked_on_login_and_me() -> None:
+def test_removed_member_is_blocked_on_login_and_me(monkeypatch) -> None:
     """Nhân viên đã bị xóa (REMOVED) không thể đăng nhập hoặc dùng token cũ."""
     from dependencies import identity_repository
 
+    monkeypatch.setattr(settings, "public_registration_enabled", True)
     with TestClient(app) as client:
         org_resp = client.post(
             "/api/v1/auth/register-organization",

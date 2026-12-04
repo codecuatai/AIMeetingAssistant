@@ -46,7 +46,7 @@ class ProjectApplicationService:
 
     @staticmethod
     def _is_org_admin(user: UserResponse) -> bool:
-        return user.role in {UserRole.OWNER, UserRole.ADMIN}
+        return user.role == UserRole.ADMIN
 
     async def get_user_project_roles(self, user: UserResponse) -> dict[str, str]:
         """Trả ánh xạ {project_id: project_role} của người dùng trong tổ chức."""
@@ -164,12 +164,12 @@ class ProjectApplicationService:
         user: UserResponse,
         request: CreateProjectRequest,
     ) -> ProjectDetailResponse:
-        if user.role not in {UserRole.OWNER, UserRole.ADMIN, UserRole.HOST}:
+        if user.role not in {UserRole.ADMIN, UserRole.MANAGER}:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={
-                    "code": "PROJECT_CREATE_FORBIDDEN",
-                    "message": "Chỉ Quản trị viên hoặc Điều phối/Manager mới được tạo dự án mới.",
+                    "code": "MANAGER_OR_ADMIN_REQUIRED",
+                    "message": "Chỉ Quản lý hoặc Admin doanh nghiệp mới được tạo dự án mới.",
                 },
             )
         manager_id = request.manager_user_id or user.id

@@ -4,10 +4,8 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import type {
   AuthTokenResponse,
+  ChangePasswordRequest,
   LoginRequest,
-  RegisterMemberRequest,
-  RegisterOrganizationRequest,
-  RegisterRequest,
   User,
 } from "@ai-meeting/contracts";
 import { createConfiguredApiClient, setAuthToken, ApiError } from "../../lib/api-client";
@@ -20,9 +18,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   error: string | null;
   login: (credentials: LoginRequest) => Promise<User>;
-  register: (payload: RegisterRequest) => Promise<User>;
-  registerOrganization: (payload: RegisterOrganizationRequest) => Promise<User>;
-  registerMember: (payload: RegisterMemberRequest) => Promise<User>;
+  changePassword: (payload: ChangePasswordRequest) => Promise<User>;
   refreshUser: () => Promise<User | null>;
   logout: () => void;
   clearError: () => void;
@@ -33,7 +29,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const TOKEN_KEY = "ai_meeting_auth_token";
 const USER_KEY = "ai_meeting_auth_user";
 
-/** Lưu phiên người dùng và cung cấp thao tác đăng nhập, đăng ký doanh nghiệp/thành viên. */
+/** Lưu phiên người dùng và cung cấp thao tác đăng nhập, đổi mật khẩu nội bộ doanh nghiệp. */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -121,58 +117,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  /** Tạo tài khoản cơ bản và lưu phiên người dùng. */
-  const register = async (payload: RegisterRequest): Promise<User> => {
+  /** Đổi mật khẩu tài khoản đang đăng nhập và cập nhật cờ mustChangePassword cục bộ. */
+  const changePassword = async (payload: ChangePasswordRequest): Promise<User> => {
     setError(null);
-    setIsLoading(true);
-    try {
-      const client = createConfiguredApiClient();
-      const response = await client.register(payload);
-      return persistSession(response);
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Đăng ký không thành công. Vui lòng thử lại.";
-      setError(message);
-      throw err;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  /** Đăng ký Doanh nghiệp hoặc Teamwork tự do mới kèm tài khoản quản trị nội bộ. */
-  const registerOrganization = async (payload: RegisterOrganizationRequest): Promise<User> => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      const client = createConfiguredApiClient();
-      const response = await client.registerOrganization(payload);
-      return persistSession(response);
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Không thể đăng ký tổ chức. Vui lòng thử lại.";
-      setError(message);
-      throw err;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  /** Nhân viên/thành viên tự tạo tài khoản và tham gia tổ chức bằng mã doanh nghiệp. */
-  const registerMember = async (payload: RegisterMemberRequest): Promise<User> => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      const client = createConfiguredApiClient();
-      const response = await client.registerMember(payload);
-      return persistSession(response);
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Không thể tham gia tổ chức. Vui lòng thử lại.";
-      setError(message);
-      throw err;
-    } finally {
-      setIsLoading(false);
-    }
+    const client = createConfiguredApiClient();
+    const response = await client.changePassword(payload);
+    setUser(response.user);
+    localStorage.setItem(USER_KEY, JSON.stringify(response.user));
+    return response.user;
   };
 
   return (
@@ -184,9 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!token && !!user,
         error,
         login,
-        register,
-        registerOrganization,
-        registerMember,
+        changePassword,
         refreshUser,
         logout,
         clearError,

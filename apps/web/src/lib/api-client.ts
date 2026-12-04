@@ -113,7 +113,13 @@ export interface ApiChatResponse {
 }
 
 import type {
+  AdminCreateMemberRequest,
+  AdminCreateMemberResponse,
+  AdminResetPasswordRequest,
+  AdminResetPasswordResponse,
   AuthTokenResponse,
+  ChangePasswordRequest,
+  ChangePasswordResponse,
   ChatChannel,
   ChatChannelMember,
   ChatMessage,
@@ -350,6 +356,11 @@ export function createApiClient(baseUrl: string) {
         `/v1/organizations/lookup?code=${encodeURIComponent(code.trim())}`,
       ),
     getMe: () => request<User>("/v1/auth/me"),
+    changePassword: (payload: ChangePasswordRequest) =>
+      request<ChangePasswordResponse>("/v1/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
     getMyVoiceProfile: () => request<VoiceProfileResponse>("/v1/users/me/voice-profile"),
     uploadMyVoiceProfile: (audio: Blob, contentType?: string) =>
       request<VoiceProfileResponse>("/v1/users/me/voice-profile", {
@@ -396,6 +407,16 @@ export function createApiClient(baseUrl: string) {
       const query = params.toString();
       return request<OrganizationMember[]>(`/v1/org/members${query ? `?${query}` : ""}`);
     },
+    createMember: (payload: AdminCreateMemberRequest) =>
+      request<AdminCreateMemberResponse>("/v1/org/members", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    resetMemberPassword: (userId: string, payload?: AdminResetPasswordRequest) =>
+      request<AdminResetPasswordResponse>(`/v1/org/members/${userId}/reset-password`, {
+        method: "POST",
+        body: JSON.stringify(payload ?? {}),
+      }),
     approveMember: (userId: string) =>
       request<OrganizationMember>(`/v1/org/members/${userId}/approve`, { method: "POST" }),
     updateMember: (

@@ -161,8 +161,12 @@ export default function ProjectDetailPage() {
     void loadAll();
   }, [loadAll]);
 
+  const isOrgAdmin = user?.role === "ADMIN";
+  const canManageMeetings = user?.role === "ADMIN" || user?.role === "MANAGER";
   const isManager = project?.myRole === "MANAGER";
-  const canWrite = project?.myRole === "MANAGER" || project?.myRole === "MEMBER";
+  const canWrite = Boolean(
+    canManageMeetings && (project?.myRole === "MANAGER" || project?.myRole === "MEMBER"),
+  );
 
   const handleSaveProject = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -369,14 +373,16 @@ export default function ProjectDetailPage() {
                       <Pencil size={14} />
                       <span>Sửa dự án</span>
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => setConfirmDeleteOpen(true)}
-                    >
-                      <Trash2 size={14} />
-                      <span>Xóa</span>
-                    </button>
+                    {isOrgAdmin && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => setConfirmDeleteOpen(true)}
+                      >
+                        <Trash2 size={14} />
+                        <span>Xóa</span>
+                      </button>
+                    )}
                   </>
                 )}
                 {canWrite && (

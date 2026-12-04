@@ -98,6 +98,14 @@ async def get_active_user(
                 "message": "Tài khoản đã bị quản trị viên doanh nghiệp vô hiệu hóa.",
             },
         )
+    if current_user.must_change_password:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "PASSWORD_CHANGE_REQUIRED",
+                "message": "Vui lòng đổi mật khẩu tạm trước khi sử dụng hệ thống.",
+            },
+        )
     if current_user.voice_enrollment_required and not current_user.voice_enrollment_completed:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -122,13 +130,28 @@ async def get_active_user_sse(
 async def require_org_admin(
     current_user: UserResponse = Depends(get_active_user),
 ) -> UserResponse:
-    """Chỉ cho phép OWNER hoặc ADMIN của chính doanh nghiệp/team thực hiện thao tác quản trị."""
-    if current_user.role not in {UserRole.OWNER, UserRole.ADMIN}:
+    """Chỉ cho phép ADMIN doanh nghiệp thực hiện thao tác quản trị tổ chức và nhân sự."""
+    if current_user.role != UserRole.ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
                 "code": "ORG_ADMIN_REQUIRED",
-                "message": "Chỉ quản trị viên doanh nghiệp mới có quyền thực hiện thao tác này.",
+                "message": "Chỉ Admin doanh nghiệp mới có quyền thực hiện thao tác này.",
+            },
+        )
+    return current_user
+
+
+async def require_meeting_manager(
+    current_user: UserResponse = Depends(get_active_user),
+) -> UserResponse:
+    """Chỉ cho phép ADMIN hoặc MANAGER tạo/ghi âm/tải lên/xử lý/duyệt cuộc họp và tạo dự án."""
+    if current_user.role not in {UserRole.ADMIN, UserRole.MANAGER}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "MANAGER_OR_ADMIN_REQUIRED",
+                "message": "Chỉ Quản lý hoặc Admin doanh nghiệp mới có quyền thực hiện thao tác này.",
             },
         )
     return current_user

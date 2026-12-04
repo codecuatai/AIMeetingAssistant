@@ -187,6 +187,41 @@ class PostgresMeetingRepository:
                     "ADD COLUMN IF NOT EXISTS chunk_type TEXT NOT NULL DEFAULT 'TRANSCRIPT';"
                 )
             )
+            await connection.execute(
+                text(
+                    "ALTER TABLE users "
+                    "ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE, "
+                    "ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;"
+                )
+            )
+            await connection.execute(
+                text(
+                    "DO $$ DECLARE con_name TEXT; BEGIN "
+                    "FOR con_name IN "
+                    "  SELECT conname FROM pg_constraint "
+                    "  WHERE conrelid = 'organization_memberships'::regclass "
+                    "    AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%role%' "
+                    "LOOP EXECUTE format('ALTER TABLE organization_memberships DROP CONSTRAINT IF EXISTS %I', con_name); "
+                    "END LOOP; END $$;"
+                )
+            )
+            await connection.execute(
+                text(
+                    "UPDATE organization_memberships "
+                    "SET role = CASE "
+                    "  WHEN role IN ('OWNER', 'ADMIN') THEN 'ADMIN' "
+                    "  WHEN role = 'HOST' THEN 'MANAGER' "
+                    "  ELSE 'MEMBER' END "
+                    "WHERE role NOT IN ('ADMIN', 'MANAGER', 'MEMBER');"
+                )
+            )
+            await connection.execute(
+                text(
+                    "ALTER TABLE organization_memberships "
+                    "ADD CONSTRAINT organization_memberships_role_check "
+                    "CHECK (role IN ('ADMIN', 'MANAGER', 'MEMBER'));"
+                )
+            )
             organization = (
                 await connection.execute(
                     text("SELECT id FROM organizations WHERE slug = :slug LIMIT 1"),
@@ -216,7 +251,7 @@ class PostgresMeetingRepository:
             await connection.execute(
                 text(
                     "INSERT INTO organization_memberships (organization_id, user_id, role) "
-                    "VALUES (:organization_id, :user_id, 'OWNER') ON CONFLICT DO NOTHING"
+                    "VALUES (:organization_id, :user_id, 'ADMIN') ON CONFLICT DO NOTHING"
                 ),
                 {"organization_id": organization, "user_id": user},
             )
@@ -241,7 +276,7 @@ class PostgresMeetingRepository:
                 await connection.execute(
                     text(
                         "INSERT INTO organization_memberships (organization_id, user_id, role) "
-                        "VALUES (:organization_id, :user_id, 'OWNER') ON CONFLICT DO NOTHING"
+                        "VALUES (:organization_id, :user_id, 'ADMIN') ON CONFLICT DO NOTHING"
                     ),
                     {"organization_id": organization, "user_id": lead_id},
                 )
@@ -341,7 +376,7 @@ class PostgresMeetingRepository:
             if project_id is not None:
                 conditions.append("project_id = :project_id")
                 params["project_id"] = UUID(project_id)
-            elif actor_role not in {"OWNER", "ADMIN"}:
+            elif actor_role != "ADMIN":
                 non_project_clauses = ["visibility = 'ORG_ALL'", "created_by = :actor_id"]
                 if actor_department_id is not None:
                     non_project_clauses.append("(visibility = 'DEPARTMENT' AND department_id = :dept_id)")
@@ -828,6 +863,7 @@ class PostgresIdentityRepository:
 
     _USER_SELECT = (
         "SELECT u.id, u.email, u.password_hash, u.display_name, u.deleted_at, "
+        "COALESCE(u.must_change_password, FALSE) AS must_change_password, "
         "m.organization_id, o.name AS organization_name, m.role, "
         "o.workspace_type, o.company_code, o.require_voice_enrollment, "
         "m.department_id, d.name AS department_name, m.status AS membership_status, "
@@ -847,8 +883,9 @@ class PostgresIdentityRepository:
     def _row_to_user_record(row) -> object:
         from modules.identity.models import UserRecord
 
-        role = str(row["role"])
-        require_voice = bool(row["require_voice_enrollment"]) and role not in {"OWNER", "ADMIN"}
+        raw_role = str(row["role"])
+        role = "ADMIN" if raw_role in {"OWNER", "ADMIN"} else ("MANAGER" if raw_role in {"HOST", "MANAGER"} else "MEMBER")
+        require_voice = bool(row["require_voice_enrollment"]) and role != "ADMIN"
         status_value = "REMOVED" if row["deleted_at"] is not None else str(row["membership_status"])
         return UserRecord(
             id=str(row["id"]),
@@ -865,6 +902,7 @@ class PostgresIdentityRepository:
             membership_status=status_value,
             voice_enrollment_required=require_voice,
             voice_enrollment_completed=bool(row["voice_enrollment_completed"]),
+            must_change_password=bool(row.get("must_change_password", False)),
         )
 
     async def get_by_email(self, email: str):
@@ -1209,12 +1247,12 @@ class PostgresIdentityRepository:
                 return None
             if row["status"] == "REMOVED":
                 raise ValueError("MEMBER_REMOVED")
-            if role is not None and row["role"] in {"OWNER", "ADMIN"} and role not in {"OWNER", "ADMIN"}:
+            if role is not None and row["role"] == "ADMIN" and role != "ADMIN":
                 admin_count = (
                     await connection.execute(
                         text(
                             "SELECT COUNT(*) FROM organization_memberships "
-                            "WHERE organization_id = :org_id AND status = 'ACTIVE' AND role IN ('OWNER', 'ADMIN')"
+                            "WHERE organization_id = :org_id AND status = 'ACTIVE' AND role = 'ADMIN'"
                         ),
                         {"org_id": UUID(org_id)},
                     )
@@ -1266,12 +1304,12 @@ class PostgresIdentityRepository:
             ).mappings().one_or_none()
             if row is None:
                 return None
-            if row["role"] in {"OWNER", "ADMIN"} and row["status"] == "ACTIVE":
+            if row["role"] == "ADMIN" and row["status"] == "ACTIVE":
                 admin_count = (
                     await connection.execute(
                         text(
                             "SELECT COUNT(*) FROM organization_memberships "
-                            "WHERE organization_id = :org_id AND status = 'ACTIVE' AND role IN ('OWNER', 'ADMIN')"
+                            "WHERE organization_id = :org_id AND status = 'ACTIVE' AND role = 'ADMIN'"
                         ),
                         {"org_id": UUID(org_id)},
                     )
@@ -1335,7 +1373,7 @@ class PostgresIdentityRepository:
             display_name=display_name,
             require_member_approval=False,
             require_voice_enrollment=False,
-            role="OWNER",
+            role="ADMIN",
         )
 
     async def create_organization_account(
@@ -1445,7 +1483,9 @@ class PostgresIdentityRepository:
         password_hash: str,
         display_name: str,
         membership_status: str,
-        role: str = "PARTICIPANT",
+        role: str = "MEMBER",
+        must_change_password: bool = False,
+        actor_user_id: str | None = None,
     ):
         """Tạo tài khoản nhân viên/thành viên tham gia tổ chức hiện có."""
         from modules.identity.models import UserRecord
@@ -1470,18 +1510,30 @@ class PostgresIdentityRepository:
                         ),
                         {"dept_id": dept_uuid, "org_id": UUID(organization_id)},
                     )
-                ).scalar_one()
+                ).scalar_one_or_none()
+                if dept_name is None:
+                    raise ValueError("DEPARTMENT_NOT_FOUND")
 
             user_id = (
                 await connection.execute(
-                    text("INSERT INTO users (email, display_name, password_hash) VALUES (:email, :name, :hash) RETURNING id"),
-                    {"email": email.lower(), "name": display_name, "hash": password_hash},
+                    text(
+                        "INSERT INTO users (email, display_name, password_hash, must_change_password) "
+                        "VALUES (:email, :name, :hash, :must_change) RETURNING id"
+                    ),
+                    {
+                        "email": email.lower(),
+                        "name": display_name,
+                        "hash": password_hash,
+                        "must_change": must_change_password,
+                    },
                 )
             ).scalar_one()
             await connection.execute(
                 text(
-                    "INSERT INTO organization_memberships (organization_id, user_id, department_id, role, status) "
-                    "VALUES (:org_id, :user_id, :dept_id, :role, :status)"
+                    "INSERT INTO organization_memberships "
+                    "(organization_id, user_id, department_id, role, status, approved_by, approved_at) "
+                    "VALUES (:org_id, :user_id, :dept_id, :role, :status, :approved_by, "
+                    "CASE WHEN :status = 'ACTIVE' THEN now() ELSE NULL END)"
                 ),
                 {
                     "org_id": UUID(organization_id),
@@ -1489,8 +1541,28 @@ class PostgresIdentityRepository:
                     "dept_id": dept_uuid,
                     "role": role,
                     "status": membership_status,
+                    "approved_by": UUID(actor_user_id) if actor_user_id else None,
                 },
             )
+            if actor_user_id:
+                await connection.execute(
+                    text(
+                        "INSERT INTO audit_events (organization_id, actor_user_id, event_type, payload) "
+                        "VALUES (:org_id, :actor_id, 'MEMBER_CREATED', CAST(:payload AS jsonb))"
+                    ),
+                    {
+                        "org_id": UUID(organization_id),
+                        "actor_id": UUID(actor_user_id),
+                        "payload": json.dumps(
+                            {
+                                "createdUserId": str(user_id),
+                                "email": email.lower(),
+                                "role": role,
+                                "departmentId": str(dept_uuid) if dept_uuid else None,
+                            }
+                        ),
+                    },
+                )
             return UserRecord(
                 id=str(user_id),
                 email=email.lower(),
@@ -1504,9 +1576,56 @@ class PostgresIdentityRepository:
                 department_id=str(dept_uuid) if dept_uuid else None,
                 department_name=str(dept_name) if dept_name else None,
                 membership_status=membership_status,
-                voice_enrollment_required=bool(org_row["require_voice_enrollment"]),
+                voice_enrollment_required=bool(org_row["require_voice_enrollment"]) and role != "ADMIN",
                 voice_enrollment_completed=False,
+                must_change_password=must_change_password,
             )
+
+    async def update_user_password(
+        self,
+        user_id: str,
+        *,
+        password_hash: str,
+        must_change_password: bool,
+    ) -> bool:
+        """Cập nhật mật khẩu và cờ bắt buộc đổi mật khẩu của người dùng."""
+        async with self.engine.begin() as connection:
+            res = await connection.execute(
+                text(
+                    "UPDATE users SET password_hash = :hash, must_change_password = :must_change, "
+                    "password_changed_at = now() WHERE id = :user_id AND deleted_at IS NULL"
+                ),
+                {
+                    "hash": password_hash,
+                    "must_change": must_change_password,
+                    "user_id": UUID(user_id),
+                },
+            )
+            return res.rowcount > 0
+
+    async def ensure_bootstrap_admin(
+        self,
+        *,
+        org_name: str,
+        email: str,
+        password_hash: str,
+        display_name: str,
+    ):
+        """Khởi tạo doanh nghiệp & tài khoản ADMIN đầu tiên nếu email bootstrap chưa tồn tại."""
+        existing = await self.get_by_email(email)
+        if existing is not None:
+            return existing
+        return await self.create_organization_account(
+            workspace_type="ENTERPRISE",
+            organization_name=org_name,
+            departments=["Ban Công nghệ thông tin", "Ban Hành chính - Nhân sự"],
+            email=email,
+            password_hash=password_hash,
+            display_name=display_name,
+            require_member_approval=False,
+            require_voice_enrollment=True,
+            role="ADMIN",
+        )
 
     async def get_voice_profile(self, user_id: str, organization_id: str):
         """Đọc hồ sơ giọng nói của nhân viên trong doanh nghiệp."""

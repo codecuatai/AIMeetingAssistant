@@ -25,6 +25,7 @@ interface MeetingHeaderProps {
   onExport: (format: ExportActionKind) => Promise<void>;
   onDelete: () => Promise<void>;
   isSaving: boolean;
+  canManageMeeting?: boolean;
 }
 
 /** Hiển thị metadata và các thao tác chính của cuộc họp. */
@@ -40,6 +41,7 @@ export function MeetingHeader({
   onExport,
   onDelete,
   isSaving,
+  canManageMeeting = true,
 }: MeetingHeaderProps) {
   const [isApproved, setIsApproved] = useState(fixture.status === "EXPORTED");
   const [isBusy, setIsBusy] = useState(false);
@@ -206,7 +208,7 @@ export function MeetingHeader({
               <Users size={13} />
               <span className="mono-num">{speakerCount} người nói</span>
             </span>
-            {onChangeProject && projects.length > 0 && (
+            {canManageMeeting && onChangeProject && projects.length > 0 && (
               <label
                 className={styles.metaItem}
                 style={{ gap: 6, cursor: "pointer" }}
@@ -312,16 +314,18 @@ export function MeetingHeader({
               )}
             </div>
           )}
-          <button
-            className="btn btn-danger btn-sm"
-            type="button"
-            onClick={() => setConfirmOpen(true)}
-            disabled={isSaving || isDeleting || isBusy}
-          >
-            <Trash2 size={14} />
-            <span>Xóa</span>
-          </button>
-          {canReview && (
+          {canManageMeeting && (
+            <button
+              className="btn btn-danger btn-sm"
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              disabled={isSaving || isDeleting || isBusy}
+            >
+              <Trash2 size={14} />
+              <span>Xóa</span>
+            </button>
+          )}
+          {canManageMeeting && canReview && (
             <button
               className={`btn btn-sm ${isApproved ? "btn-secondary" : "btn-primary"}`}
               type="button"

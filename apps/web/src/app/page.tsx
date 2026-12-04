@@ -94,14 +94,9 @@ export default function LandingPage() {
                 Mở không gian làm việc ({user?.displayName})
               </Link>
             ) : (
-              <>
-                <Link href={"/login" as Route} className="btn btn-ghost btn-sm">
-                  Đăng nhập
-                </Link>
-                <Link href={"/register" as Route} className="btn btn-primary btn-sm">
-                  Tạo tài khoản
-                </Link>
-              </>
+              <Link href={"/login" as Route} className="btn btn-primary btn-sm">
+                Đăng nhập
+              </Link>
             )}
           </div>
 
@@ -137,22 +132,13 @@ export default function LandingPage() {
                   Vào Workspace
                 </Link>
               ) : (
-                <>
-                  <Link
-                    href={"/login" as Route}
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setMobileMenuOpen(false)}
-                  >
-                    Đăng nhập
-                  </Link>
-                  <Link
-                    href={"/register" as Route}
-                    className="btn btn-primary btn-sm"
-                    onClick={() => setMobileMenuOpen(false)}
-                  >
-                    Tạo tài khoản
-                  </Link>
-                </>
+                <Link
+                  href={"/login" as Route}
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  Đăng nhập
+                </Link>
               )}
             </div>
           </div>

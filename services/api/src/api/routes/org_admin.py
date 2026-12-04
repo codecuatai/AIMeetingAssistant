@@ -8,6 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from dependencies import chat_service, identity_service, object_storage, require_org_admin
 from modules.identity.schemas import (
+    AdminCreateMemberRequest,
+    AdminCreateMemberResponse,
+    AdminResetPasswordRequest,
+    AdminResetPasswordResponse,
     CreateDepartmentRequest,
     DepartmentAdminResponse,
     MembershipStatus,
@@ -19,7 +23,6 @@ from modules.identity.schemas import (
     UpdateMemberRequest,
     UpdateOrganizationRequest,
     UserResponse,
-    UserRole,
 )
 
 router = APIRouter()
@@ -157,6 +160,50 @@ async def list_members(
 
 
 @router.post(
+    "/members",
+    response_model=AdminCreateMemberResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Admin doanh nghiệp chủ động cấp tài khoản cho nhân viên mới",
+)
+async def create_member(
+    request: AdminCreateMemberRequest,
+    current_admin: UserResponse = Depends(require_org_admin),
+) -> AdminCreateMemberResponse:
+    """Tạo tài khoản nhân viên ở trạng thái ACTIVE, trả mật khẩu tạm 1 lần và đồng bộ nhóm chat."""
+    created = await identity_service.create_member_by_admin(
+        current_admin.organization_id,
+        request,
+        actor_user_id=current_admin.id,
+    )
+    await chat_service.on_member_approved(
+        current_admin.organization_id,
+        user_id=created.member.user_id,
+        display_name=created.member.display_name,
+        department_id=created.member.department_id,
+        department_name=created.member.department_name,
+    )
+    return created
+
+
+@router.post(
+    "/members/{user_id}/reset-password",
+    response_model=AdminResetPasswordResponse,
+    summary="Admin đặt lại mật khẩu tạm cho nhân viên",
+)
+async def reset_member_password(
+    user_id: str,
+    request: AdminResetPasswordRequest | None = None,
+    current_admin: UserResponse = Depends(require_org_admin),
+) -> AdminResetPasswordResponse:
+    """Sinh mật khẩu tạm mới (hiển thị 1 lần) và yêu cầu nhân viên đổi lại khi đăng nhập."""
+    return await identity_service.reset_member_password(
+        current_admin.organization_id,
+        user_id,
+        request,
+    )
+
+
+@router.post(
     "/members/{user_id}/approve",
     response_model=OrganizationMemberResponse,
     summary="Phê duyệt nhân viên mới vào doanh nghiệp",
@@ -193,15 +240,6 @@ async def update_member(
 ) -> OrganizationMemberResponse:
     """Cập nhật phòng ban hoặc vai trò thành viên cùng doanh nghiệp và đồng bộ kênh chat."""
     before = await identity_service.get_member_in_organization(current_admin.organization_id, user_id)
-    if before is not None and current_admin.role == UserRole.ADMIN:
-        if before.role == UserRole.OWNER.value or request.role == UserRole.OWNER:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "code": "OWNER_PROTECTED",
-                    "message": "Quản lý không thể thay đổi hoặc gán vai trò Chủ doanh nghiệp.",
-                },
-            )
     prev_dept_id = before.department_id if before else None
     updated = await identity_service.update_member(current_admin.organization_id, user_id, request)
     await chat_service.on_member_updated(
@@ -225,15 +263,6 @@ async def remove_member(
     current_admin: UserResponse = Depends(require_org_admin),
 ) -> RemoveMemberResponse:
     """Vô hiệu hóa tài khoản nhân viên, xóa dữ liệu giọng nói và thu hồi phiên chat realtime."""
-    target = await identity_service.get_member_in_organization(current_admin.organization_id, user_id)
-    if target is not None and current_admin.role == UserRole.ADMIN and target.role == UserRole.OWNER.value:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "OWNER_PROTECTED",
-                "message": "Quản lý không thể xóa tài khoản Chủ doanh nghiệp.",
-            },
-        )
     result = await identity_service.remove_member(
         current_admin.organization_id,
         user_id,

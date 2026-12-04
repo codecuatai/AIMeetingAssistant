@@ -1,16 +1,19 @@
 /** Biểu mẫu tạo cuộc họp mới: tải tệp hoặc mở phòng ghi âm trực tiếp. */
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
 import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   FileAudio,
   Loader2,
   Mic,
+  ShieldAlert,
   ShieldCheck,
   Upload,
   X,
@@ -70,7 +73,8 @@ export function NewMeetingForm() {
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const isOrgAdmin = user?.role === "OWNER" || user?.role === "ADMIN";
+  const isOrgAdmin = user?.role === "ADMIN";
+  const canCreateMeeting = user?.role === "ADMIN" || user?.role === "MANAGER";
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -186,6 +190,39 @@ export function NewMeetingForm() {
       setError(reason instanceof Error ? reason.message : "Không thể tạo cuộc họp.");
       setIsSubmitting(false);
     }
+  }
+
+  if (user && !canCreateMeeting) {
+    return (
+      <section
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          border: "1px solid var(--hairline)",
+          borderRadius: "var(--radius-md)",
+          padding: "var(--space-6)",
+          display: "grid",
+          gap: "var(--space-3)",
+          maxWidth: 560,
+        }}
+        role="alert"
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <ShieldAlert size={20} color="var(--status-err)" />
+          <strong>Bạn không có quyền tạo cuộc họp mới</strong>
+        </div>
+        <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
+          Tài khoản vai trò <strong>Nhân viên</strong> chỉ có thể xem các cuộc họp được phân quyền,
+          theo dõi đầu việc, hỏi đáp AI và trao đổi trong chat nội bộ. Vui lòng liên hệ{" "}
+          <strong>Quản lý</strong> hoặc <strong>Admin doanh nghiệp</strong> nếu cần tạo cuộc họp mới.
+        </p>
+        <div>
+          <Link href={"/meetings" as Route} className="btn btn-secondary btn-sm">
+            <ArrowLeft size={14} />
+            <span>Quay lại danh sách cuộc họp</span>
+          </Link>
+        </div>
+      </section>
+    );
   }
 
   return (

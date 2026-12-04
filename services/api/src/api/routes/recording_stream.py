@@ -9,7 +9,14 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 
 from core.config import settings
-from dependencies import _authenticate_token, get_active_user, identity_service, meeting_service, project_service
+from dependencies import (
+    _authenticate_token,
+    get_active_user,
+    identity_service,
+    meeting_service,
+    project_service,
+    require_meeting_manager,
+)
 from modules.meetings.service import MeetingAccessDenied, MeetingNotFound
 from modules.realtime.gemini_live import LiveAsrError
 from modules.realtime.session import recording_sessions
@@ -42,6 +49,7 @@ async def recording_stream(
             try:
                 user = await _authenticate_token(raw_token)
                 active_user = await get_active_user(user)
+                await require_meeting_manager(active_user)
                 roles = await project_service.get_user_project_roles(active_user)
                 record = await meeting_service.get_for_actor(
                     meeting_id, active_user, allowed_project_ids=set(roles.keys())

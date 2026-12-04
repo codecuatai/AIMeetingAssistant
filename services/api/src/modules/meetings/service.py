@@ -93,7 +93,7 @@ class MeetingApplicationService:
         """Kiểm tra quyền truy cập cuộc họp theo doanh nghiệp, dự án, phòng ban và phạm vi."""
         if record.organization_id != actor.organization_id:
             raise MeetingNotFound(record.meeting_id)
-        if actor.role in {UserRole.OWNER, UserRole.ADMIN}:
+        if actor.role == UserRole.ADMIN:
             return record
         if record.project_id is not None:
             if (allowed_project_ids and record.project_id in allowed_project_ids) or record.created_by == actor.id:
