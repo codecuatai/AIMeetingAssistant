@@ -247,7 +247,7 @@ export function AppShell({
             href={"/onboarding/voice" as Route}
           >
             <Mic size={16} />
-            <span>Danh bạ giọng nói</span>
+            <span>{canManageMeetings ? "Danh bạ giọng nói" : "Giọng nói của tôi"}</span>
           </Link>
         )}
         {user && user.role === "ADMIN" && (

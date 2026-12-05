@@ -41,8 +41,8 @@
 | **Gán tên người nói / Gộp speaker / Duyệt chốt biên bản / Xóa họp** | Có | Có (cuộc họp do mình tạo hoặc thuộc dự án/phòng ban quản lý) | **Không (`403`)** |
 | **Xem biên bản, nghe audio gốc, xuất file, hỏi đáp AI/RAG** | Mọi cuộc họp trong công ty | Cuộc họp `ORG_ALL`, phòng ban mình, dự án mình tham gia, hoặc do mình tạo | Cuộc họp `ORG_ALL`, phòng ban mình, hoặc dự án mình tham gia |
 | **Cập nhật trạng thái Đầu việc (`Action Items`)** | Có | Có | Có (trên cuộc họp mình được xem) |
-| **Danh bạ giọng nói không tài khoản (`Voice Directory`)** | Thêm / Sửa / Xóa | Thêm / Sửa / Xóa | Chỉ xem |
-| **Hồ sơ giọng nói cá nhân (`/onboarding/voice`)** | Tự thu / Cập nhật / Xóa | Tự thu / Cập nhật / Xóa | Tự thu / Cập nhật / Xóa |
+| **Danh bạ giọng nói (`Voice Directory` — `/api/v1/voice-directory/*`)** | Xem / Nghe / Thêm / Sửa / Xóa | Xem / Nghe / Thêm / Sửa / Xóa | **Không (`403`)** — chỉ dùng *"Giọng nói của tôi"* |
+| **Hồ sơ giọng nói cá nhân (`Giọng nói của tôi` — `/api/v1/users/me/voice-profile`)** | Tự thu / Cập nhật / Xóa | Tự thu / Cập nhật / Xóa | Tự thu / Cập nhật / Xóa |
 | **Trò chuyện nội bộ (`/chat`)** | Nhắn tin ở `# Chung` & **tất cả** kênh phòng ban | Đọc `# Chung` (nhắn nếu mở), nhắn ở kênh phòng ban của mình | Đọc `# Chung` (nhắn nếu mở), nhắn ở kênh phòng ban của mình |
 | **Tự đổi mật khẩu cá nhân** | Có | Có | Có |
 
@@ -188,10 +188,11 @@ class UserRole(str, Enum):
    - Gắn nút **"Đổi mật khẩu"** (icon `KeyRound`) ở phần chân Sidebar (`AppShell.tsx`) cho mọi tài khoản (`ADMIN`, `MANAGER`, `MEMBER`).
    - Tại `meetings/layout.tsx`, `chat/layout.tsx`, `projects/layout.tsx`: nếu `user.mustChangePassword === true`, tự động điều hướng về `/account/password` trước khi cho vào các màn hình chính.
 4. **Ẩn thao tác bị cấm đối với `MEMBER`:**
-   - `AppShell.tsx`: chỉ hiện nút **"Cuộc họp mới"** khi `user.role === "ADMIN" || user.role === "MANAGER"`.
+   - `AppShell.tsx`: chỉ hiện nút **"Cuộc họp mới"** khi `user.role === "ADMIN" || user.role === "MANAGER"`, đồng thời hiển thị nhãn **"Giọng nói của tôi"** (thay cho *"Danh bạ giọng nói"*) đối với `MEMBER`.
+   - `/onboarding/voice`: đối với `MEMBER`, ẩn hẳn tab **Danh bạ người nói** và không gọi `GET /api/v1/voice-directory`; chỉ hiển thị phần **Giọng nói của tôi** để thu/cập nhật/xóa mẫu giọng cá nhân.
    - `/meetings/new`: nếu `user.role === "MEMBER"`, hiển thị thông báo không đủ quyền kèm nút quay lại `/meetings`.
    - `/projects`: chỉ hiện nút **"Tạo dự án mới"** với `ADMIN` và `MANAGER`.
-   - `MeetingWorkspace` / `MeetingHeader`: ẩn các nút ghi âm, tải file, chạy lại phân tách người nói, duyệt chốt biên bản, xóa cuộc họp khi `user.role === "MEMBER"`.
+   - `MeetingWorkspace` / `MeetingHeader` / `TranscriptView`: ẩn các nút ghi âm, tải file, chạy lại phân tách người nói, gán/gộp speaker, lưu vào Danh bạ giọng nói, duyệt chốt biên bản, xóa cuộc họp khi `user.role === "MEMBER"`.
 
 ---
 
@@ -210,8 +211,9 @@ class UserRole(str, Enum):
    - Nhân viên vừa được tạo (`mustChangePassword = true`) đăng nhập → gọi `/meetings` trả `403 PASSWORD_CHANGE_REQUIRED`.
    - Gọi `POST /auth/change-password` với mật khẩu cũ sai → `400`; với mật khẩu mới hợp lệ → `200`, `mustChangePassword` về `false`, đăng nhập lại bằng mật khẩu mới thành công và mật khẩu tạm cũ hết hiệu lực.
    - Admin gọi `POST /org/members/{id}/reset-password` → cấp mật khẩu tạm mới, `mustChangePassword` bật lại `true`.
-5. **Chặn `MEMBER` tạo/sửa/xóa cuộc họp và tạo Dự án:**
-   - `MEMBER` gọi `POST /api/v1/meetings`, `POST /api/v1/meetings/{id}/upload-session`, `POST /api/v1/meetings/{id}/review`, `DELETE /api/v1/meetings/{id}`, `POST /api/v1/projects` → tất cả đều trả `403 MANAGER_OR_ADMIN_REQUIRED`.
+5. **Chặn `MEMBER` tạo/sửa/xóa cuộc họp, tạo Dự án & truy cập Danh bạ giọng nói:**
+   - `MEMBER` gọi `POST /api/v1/meetings`, `POST /api/v1/meetings/{id}/upload-session`, `POST /api/v1/meetings/{id}/review`, `DELETE /api/v1/meetings/{id}`, `POST /api/v1/projects`, `GET/POST/PATCH/DELETE /api/v1/voice-directory*` → tất cả đều trả `403 MANAGER_OR_ADMIN_REQUIRED`.
+   - `MEMBER` vẫn truy cập bình thường `GET/POST/DELETE /api/v1/users/me/voice-profile` (*"Giọng nói của tôi"*).
    - `MANAGER` và `ADMIN` thực hiện các thao tác trên → `200/201` bình thường.
    - `MANAGER` gọi vào `/api/v1/org/*` → vẫn bị chặn `403 ORG_ADMIN_REQUIRED`.
 6. **Cập nhật bộ test cũ:** Cập nhật fixture tạo user/tổ chức trong các file `services/api/tests/` (dùng helper repository / bootstrap admin + `POST /api/v1/org/members`) để toàn bộ `pytest`, `ruff`, `pnpm typecheck`, `pnpm lint:web`, `pnpm build:web` pass 100%.

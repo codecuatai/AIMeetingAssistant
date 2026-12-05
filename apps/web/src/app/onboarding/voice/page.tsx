@@ -56,13 +56,16 @@ export default function VoiceEnrollmentPage() {
   const { user, isAuthenticated, isLoading, refreshUser, logout } = useAuth();
 
   const isPending = user?.membershipStatus === "PENDING";
+  const canAccessDirectory = Boolean(
+    user && (user.role === "ADMIN" || user.role === "MANAGER"),
+  );
   const canEnterMeetings = Boolean(
     user &&
       !isPending &&
       (!user.voiceEnrollmentRequired || user.voiceEnrollmentCompleted),
   );
 
-  const [activeTab, setActiveTab] = useState<VoiceTab>("directory");
+  const [activeTab, setActiveTab] = useState<VoiceTab>("self");
   const tabInitializedRef = useRef(false);
 
   // Personal voice profile state
@@ -116,12 +119,11 @@ export default function VoiceEnrollmentPage() {
   useEffect(() => {
     if (!user || tabInitializedRef.current) return;
     tabInitializedRef.current = true;
-    const canManageDirectory = user.role === "ADMIN" || user.role === "MANAGER";
-    setActiveTab(canEnterMeetings && canManageDirectory ? "directory" : "self");
-  }, [user, canEnterMeetings]);
+    setActiveTab(canEnterMeetings && canAccessDirectory ? "directory" : "self");
+  }, [user, canEnterMeetings, canAccessDirectory]);
 
   const loadDirectory = useCallback(async () => {
-    if (!canEnterMeetings) return;
+    if (!canEnterMeetings || !canAccessDirectory) return;
     setLoadingDirectory(true);
     try {
       const items = await api.listVoiceDirectory();
@@ -131,7 +133,7 @@ export default function VoiceEnrollmentPage() {
     } finally {
       setLoadingDirectory(false);
     }
-  }, [canEnterMeetings]);
+  }, [canEnterMeetings, canAccessDirectory]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -151,10 +153,10 @@ export default function VoiceEnrollmentPage() {
   }, [isAuthenticated]);
 
   useEffect(() => {
-    if (isAuthenticated && canEnterMeetings) {
+    if (isAuthenticated && canEnterMeetings && canAccessDirectory) {
       void loadDirectory();
     }
-  }, [isAuthenticated, canEnterMeetings, loadDirectory]);
+  }, [isAuthenticated, canEnterMeetings, canAccessDirectory, loadDirectory]);
 
   useEffect(() => {
     return () => {
@@ -429,7 +431,7 @@ export default function VoiceEnrollmentPage() {
       <div className="auth-guard-screen">
         <div className="auth-guard-card" role="status">
           <Loader2 size={18} className="animate-spin" color="var(--accent-primary)" />
-          <span>Đang tải danh bạ giọng nói...</span>
+          <span>{canAccessDirectory ? "Đang tải danh bạ giọng nói..." : "Đang tải hồ sơ giọng nói..."}</span>
         </div>
       </div>
     );
@@ -438,6 +440,8 @@ export default function VoiceEnrollmentPage() {
   if (!isAuthenticated || !user) {
     return null;
   }
+
+  const effectiveTab: VoiceTab = canEnterMeetings && canAccessDirectory ? activeTab : "self";
 
   const content = (
     <main className={canEnterMeetings ? styles.pageInShell : styles.page}>
@@ -456,16 +460,16 @@ export default function VoiceEnrollmentPage() {
             <h1>
               {!canEnterMeetings
                 ? "Đăng ký mẫu giọng nói"
-                : activeTab === "directory"
+                : effectiveTab === "directory"
                   ? "Danh bạ giọng nói"
                   : "Giọng nói của tôi"}
             </h1>
             <p>
               {!canEnterMeetings
                 ? "Thu một đoạn giọng nói (~10 giây) để hệ thống tự động nhận diện tên bạn trong cuộc họp."
-                : activeTab === "directory"
+                : effectiveTab === "directory"
                   ? "Lưu mẫu giọng cho đồng nghiệp, khách hàng hoặc người tham gia họp (không cần tạo tài khoản riêng) để hệ thống tự gán tên trong mọi cuộc họp."
-                  : "Mẫu giọng gắn trực tiếp với tài khoản cá nhân của bạn — dùng song song cùng Danh bạ người nói khi nhận diện trong cuộc họp."}
+                  : "Thu hoặc cập nhật mẫu giọng cá nhân để hệ thống tự động nhận diện tên bạn trong các cuộc họp."}
             </p>
           </div>
           {!canEnterMeetings && (
@@ -475,13 +479,13 @@ export default function VoiceEnrollmentPage() {
           )}
         </div>
 
-        {canEnterMeetings && (
+        {canEnterMeetings && canAccessDirectory && (
           <div className={styles.tabBar} role="tablist" aria-label="Chế độ quản lý giọng nói">
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === "directory"}
-              className={`${styles.tabBtn} ${activeTab === "directory" ? styles.tabBtnActive : ""}`}
+              aria-selected={effectiveTab === "directory"}
+              className={`${styles.tabBtn} ${effectiveTab === "directory" ? styles.tabBtnActive : ""}`}
               onClick={() => switchTab("directory")}
             >
               <Users size={15} />
@@ -490,8 +494,8 @@ export default function VoiceEnrollmentPage() {
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === "self"}
-              className={`${styles.tabBtn} ${activeTab === "self" ? styles.tabBtnActive : ""}`}
+              aria-selected={effectiveTab === "self"}
+              className={`${styles.tabBtn} ${effectiveTab === "self" ? styles.tabBtnActive : ""}`}
               onClick={() => switchTab("self")}
             >
               <Mic size={15} />
@@ -535,7 +539,7 @@ export default function VoiceEnrollmentPage() {
           </div>
         )}
 
-        {canEnterMeetings && activeTab === "directory" ? (
+        {effectiveTab === "directory" ? (
           <>
             <form className={styles.recorderBox} onSubmit={handleCreateDirectoryEntry}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
