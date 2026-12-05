@@ -466,12 +466,16 @@ export function MeetingWorkspace({
 
   useEffect(() => {
     let active = true;
-    api
-      .listVoiceDirectory()
-      .then((items) => {
-        if (active) setVoiceDirectory(items);
-      })
-      .catch(() => undefined);
+    if (canManageMeeting) {
+      api
+        .listVoiceDirectory()
+        .then((items) => {
+          if (active) setVoiceDirectory(items);
+        })
+        .catch(() => undefined);
+    } else {
+      setVoiceDirectory([]);
+    }
     api
       .listProjects()
       .then((items) => {
@@ -481,7 +485,7 @@ export function MeetingWorkspace({
     return () => {
       active = false;
     };
-  }, [currentFixture.id]);
+  }, [currentFixture.id, canManageMeeting]);
 
   async function changeProject(projectId: string | null) {
     await api.updateMeeting(currentFixture.id, { projectId });
@@ -855,12 +859,13 @@ export function MeetingWorkspace({
                   progress={tabProgress.transcript}
                   pipelineStages={currentFixture.pipelineStages}
                   diarizationCapabilities={currentFixture.aiCapabilities?.diarization}
-                  onRetryDiarization={retryDiarization}
+                  onRetryDiarization={canManageMeeting ? retryDiarization : undefined}
                   retryingSpeakers={
                     isRetryingSpeakers || currentFixture.status === "ALIGNING_SPEAKERS"
                   }
                   speakerRetryError={speakerRetryError}
                   onMergeSpeakers={
+                    canManageMeeting &&
                     ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(
                       currentFixture.status,
                     )
@@ -868,17 +873,20 @@ export function MeetingWorkspace({
                       : undefined
                   }
                   onCorrectUtteranceSpeaker={
+                    canManageMeeting &&
                     ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status)
                       ? correctUtteranceSpeaker
                       : undefined
                   }
-                  voiceDirectory={voiceDirectory}
+                  voiceDirectory={canManageMeeting ? voiceDirectory : []}
                   onAssignSpeaker={
+                    canManageMeeting &&
                     ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status)
                       ? assignSpeaker
                       : undefined
                   }
                   onEnrollSpeakerVoice={
+                    canManageMeeting &&
                     ["TRANSCRIPT_READY", "VERIFIED_READY", "EXPORTED"].includes(currentFixture.status)
                       ? enrollSpeakerVoice
                       : undefined

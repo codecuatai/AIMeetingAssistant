@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from core.config import settings
-from dependencies import get_active_user, identity_service, object_storage, require_meeting_manager
+from dependencies import identity_service, object_storage, require_meeting_manager
 from modules.identity.schemas import (
     OrgVoiceProfileResponse,
     UpdateOrgVoiceProfileRequest,
@@ -29,9 +29,9 @@ router = APIRouter()
     summary="Liệt kê Danh bạ giọng nói của tổ chức",
 )
 async def list_voice_directory(
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> list[OrgVoiceProfileResponse]:
-    """Trả danh sách toàn bộ hồ sơ người nói đã lưu trong tổ chức hiện tại."""
+    """Trả danh sách toàn bộ hồ sơ người nói đã lưu trong tổ chức hiện tại (chỉ ADMIN hoặc MANAGER)."""
     return await identity_service.list_org_voice_profiles(current_user.organization_id)
 
 
@@ -110,9 +110,9 @@ async def create_voice_directory_entry(
 )
 async def stream_voice_directory_sample(
     profile_id: str,
-    current_user: UserResponse = Depends(get_active_user),
+    current_user: UserResponse = Depends(require_meeting_manager),
 ) -> Response:
-    """Phát lại file WAV mẫu giọng nói thuộc cùng tổ chức."""
+    """Phát lại file WAV mẫu giọng nói thuộc cùng tổ chức (chỉ ADMIN hoặc MANAGER)."""
     object_key = await identity_service.get_org_voice_sample_key(current_user.organization_id, profile_id)
     try:
         audio_bytes = object_storage.get(object_key)

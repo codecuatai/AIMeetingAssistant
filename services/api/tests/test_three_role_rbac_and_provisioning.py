@@ -340,11 +340,18 @@ def test_three_role_permission_matrix_admin_manager_member() -> None:
                 headers=mem_headers,
                 json={"name": "Dự án trái phép"},
             ),
+            lambda: client.get("/api/v1/voice-directory", headers=mem_headers),
+            lambda: client.get("/api/v1/voice-directory/00000000-0000-0000-0000-000000000000/sample", headers=mem_headers),
         ]
         for call in member_forbidden_calls:
             res = call()
             assert res.status_code == 403, res.text
             assert res.json()["detail"]["code"] == "MANAGER_OR_ADMIN_REQUIRED"
+
+        # MANAGER & ADMIN vẫn truy cập được Danh bạ giọng nói; MEMBER vẫn truy cập được "Giọng nói của tôi"
+        assert client.get("/api/v1/voice-directory", headers=mgr_headers).status_code == 200
+        assert client.get("/api/v1/voice-directory", headers=admin_headers).status_code == 200
+        assert client.get("/api/v1/users/me/voice-profile", headers=mem_headers).status_code == 200
 
         # MEMBER cũng bị chặn khỏi /org
         org_res = client.get("/api/v1/org", headers=mem_headers)
